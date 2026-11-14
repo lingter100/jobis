@@ -51,7 +51,8 @@ let automation, googleOAuth, unregisterGoogleOAuthIpc, quitting = false;
 let needsInputSummary = null;
 const summarizeNeedsInput = value => value && Array.isArray(value.items) && (value.items.length || value.recalled || value.skipped) ?
   {jobId: value.jobId, items: value.items.filter(item => item.kind !== "file").map(item => ({fieldKey: String(item.fieldKey), label: String(item.label ?? "").slice(0, 60),
-    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80))})),
+    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80)),
+    ...(["date", "month"].includes(item.inputType) ? {inputType: item.inputType} : {})})),
     ...(value.recalled ? {recalled: {labels: value.recalled.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.recalled.at) || 0}} : {}),
     ...(value.skipped ? {skipped: {labels: value.skipped.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.skipped.at) || 0}} : {})} : null;
 const sendNeedsInput = () => { if (pet && !pet.isDestroyed()) pet.webContents.send("jobis:pet:needs-input", needsInputSummary); };

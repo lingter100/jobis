@@ -17,7 +17,9 @@ function genericFieldNeeds(snapshot,coverage){
     const options=choice?(meta.options?.length?meta.options.filter(option=>!option.disabled).map(option=>option.label):
       (target?.protocolBinding?.basic?.options??target?.protocolBinding?.complex?.options??[]).map(option=>option.label)):[];
     return {fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:field.kind==='file'?'file':choice?'select':'text',
-      options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60)};
+      options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60),
+      // 날짜 칸은 말풍선에서 달력으로 고르게 한다(연-월만 받는 칸은 달 고르기). 손으로 적은 여러 표기도 받는다.
+      ...(!choice&&field.kind!=='file'&&['date','month'].includes(meta.type)?{inputType:meta.type}:{})};
   });
 }
 
