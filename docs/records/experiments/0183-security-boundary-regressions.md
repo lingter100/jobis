@@ -1,9 +1,9 @@
 # EXP-0183: 전체 서비스 보안 경계 회귀 검증
 
-- 상태: 진행 중 (로컬 검증 완료, Linux 사전 검사·개발 반영 확인 대기)
+- 상태: 검증 완료 (개발 반영 확인 대기)
 - 날짜: 2026-11-14
 - 영역: API·AI·PC·runner·인프라
-- 관련: S15P31B103-390~394, TS-0111
+- 관련: S15P31B103-390~395, TS-0111, ADR-0174
 
 ## 1. 목적·질문
 
@@ -49,7 +49,7 @@ Windows·PowerShell·Git Bash, JDK 21.0.12.1, Maven 3.9.11, Node, 시스템 Chro
 | AI 인증 값·오류 진단 | 최초 보안 회귀 5개+추가 2개 실패 | 관련 통합 373개 통과, 추가 이미지 검사 포함 최종 관련 38개 통과 |
 | 목록 캐시 기간 | 1,000개 유지 | 최대 8개, 최근 사용 유지 |
 | 이미지 DNS 변경 | 검증 후 호스트로 재연결 | 검증 IP만 연결, 사설 변경 차단, TLS 원래 호스트 유지 |
-| 금지 redirect POST | 합성 307에서 1회 | 307/308 등 금지 전송 0회, runner native 포함 20개 통과 |
+| 금지 redirect POST | 합성 307에서 1회 | 307/308 등 금지 전송 0회, 최종 runner native 포함 22개 통과 |
 | OAuth 주 프레임 | 같은 origin만 확인 | 주 프레임 동일성 확인, 관련 8개 통과 |
 | 웹 검사 | 별도 기준선 전체 빌드 없음 | 60페이지 빌드, lint 오류 0·기존 경고 1 |
 | PC 파일 필터 | minimatch 9/10 | 11.0.1로 88개 사례 결과 동일 |
@@ -65,8 +65,30 @@ Windows·PowerShell·Git Bash, JDK 21.0.12.1, Maven 3.9.11, Node, 시스템 Chro
 
 ## 8. 한계·위협 요인
 
-전체 Windows 시험의 Chromium 부재·asyncio 및 기존 PC 수동 인계 정책과 시험 기대값 충돌을 추가 분류한다. 관련 회귀 통과를 전체 시험 통과로 바꾸어 적지 않는다. 실제 GPU 추론, 공유 MySQL, 실제 채용 사이트 제출, 운영 배포는 미실행이다. 공개 advisory 0은 취약점 부재를 보장하지 않는다.
+AI 최종 Windows UTF-8 전체 시험은 2,508개 통과·40개 실패·10개 skip이며 실패 40개는 모두 `WinError 10014`였다. 같은 실패 노드를 새 프로세스에서 실행하면 40개 모두 통과했다. UTF-8 미설정 시 cp949 오류 8개도 기준선에서 동일하게 재현했다. PC 전체 시험의 기존 수동 인계 정책과 기대값 불일치 19건도 기준선에서 재현했다. 관련 회귀 통과를 전체 시험 통과로 바꾸어 적지 않으며 Linux 결과를 별도로 확인한다. 실제 GPU 추론, 공유 MySQL, 실제 채용 사이트 제출, 운영 배포는 미실행이다. 공개 advisory 0은 취약점 부재를 보장하지 않는다.
 
 ## 9. 결론과 다음 행동
 
-코드·의존성 수정과 로컬 관련 검증을 완료했다. Linux 사전 검사, 최신 develop 통합, MR·개발 배포 결과 확인 후 최종 결과를 추가한다.
+코드·의존성 수정, 최신 develop 통합, 로컬 관련 검사와 Linux 전체 사전 검증을 완료했다. MR·개발 배포 결과 확인 후 최종 실행 기록을 추가한다.
+
+## 추가 수집 경계 실험 계획 (S15P31B103-395)
+
+- 목적: 이미지 중계와 별개인 HTTP·robots·원문 Chromium의 실제 연결 단계까지 사설 IP를 차단한다.
+- 가설: httpcore 검증 IP backend와 수집 전용 SOCKS5 경계를 사용하면 DNS 변경·redirect·브라우저 하위 요청을 차단하면서 정상 메서드·쿠키·robots·속도 제한을 보존한다.
+- 방법: 실제 DNS/socket 연결을 금지한 합성 transport로 private robots/content, public→private redirect, POST303, iframe 본문 선택을 재현한다. 새로 띄운 loopback-only 합성 서버로 HTTP100회·브라우저20회 지연을 전후 비교한다. 성능 비교에서 throttle만 양측 동일하게 제외하고 실제 throttle 계약은 별도 회귀로 검사한다.
+- 변경 전: HTTP p50 0.520ms/p95 0.698ms/합56.302ms. 브라우저 navigation+본문확인 p50 20.116ms/p95 24.523ms/합427.733ms. 실제 외부 사이트·운영 데이터는 사용하지 않았다.
+- 수정 후: HTTP p50 0.758ms/p95 0.978ms/합81.110ms. 브라우저 p50 23.194ms/p95 27.873ms/합499.334ms. HTTP100회는 TCP연결1개를 재사용했다. 평균 추가 지연은 HTTP0.248ms·브라우저3.58ms였으며 실제 외부망 성능으로 일반화하지 않는다.
+- 집중 회귀45개 통과: 공인/사설 혼합 DNS, IPv6, DNS 변경, robots·GET·POST redirect, TLS 원래 호스트, iframe/XHR/img/WS, file/ftp, 프록시 종료 뒤 직접 연결 차단, 혼합 배치 계속 처리, redirect history 보존을 확인했다. 새4파일 Ruff 오류0, 잠금 package(name,version) 목록은 변경 전과 동일하다.
+- 구현 방안과 한계: ADR-0174. 로컬 원본은 `.codex-build/security-ai/`와 `.codex-build/ai-ssrf.patch`에 보관했다. 실제 외부 사이트 전체 가용성은 검증하지 않았다. 연결 우회 fallback을 제거했으므로 과거 일부 사이트의 성공률이 달라질 수 있다.
+
+## 추가 자체 리뷰 결과
+
+- 파일명 검사에서 Git이 한글 경로를 인용하면 정규식이 놓치는 우회를 재현했다. NUL 구분 경로와 basename 검사로 수정하고 한글·공백·인용부호·개행 경로를 회귀에 포함했다(Windows가 허용하지 않는 이름은 Linux에서 검사).
+- Chromium OOPIF의 최초/중첩 프레임에서 기존 guard의 금지 요청2건을 재현했다. child CDP 연결을 실행 전에 설정하고 프로세스 복귀 전환은 검사를 잃기 전에 차단했다. 정상 최초 iframe은 유지하며 해당 프레임의 교차 출처 전환 일부는 보수적으로 거절한다.
+- 직접 URL popup은 최초 request에 Frame이 없어 일괄 차단되는 회귀를 발견했다. 네트워크를 보내지 않는 최초 GET bootstrap과 guard 설치 후 원래 GET 재개로 정상 팝업을 복구했다. 정상 GET·302는 각각 실제1회, 금지 목적지는0회였고 별도 에이전트의 자체 재검증도 같았다.
+- PC 관련 최종9개 회귀, runner22개 전체 및 타입 검사·PC 빌드 통과. 로그인 대기의 금지307 재전송0회→보존 창 수동 인계 후1회→자동 입력 재개 뒤 추가0회를 확인했다. 최신 develop6287a0c1을 통합한 루트에서도 핵심3개와 타입 검사·빌드를 통과했다.
+
+## Linux 통합 실행
+
+- 사전 검증1: `6ca3af5d0391907468063dbceea32b8296b90391`, 격리 Jenkins `jobis-security-390-validation` build1 SUCCESS. 인프라21개, API941개, AI2,505개(9skip·20subtests), runner native20개 통과. DB·배포 변경 없이 실행했다.
+- 최종 코드 `73962855e01e515d23f7158ea4a483527fa339d1`에는 추가 수집 경계·팝업·OOPIF·수동 인계 수정이 포함된다. 같은 job build2 SUCCESS, 954.355초. 인프라21개·API941개·AI2,550개(9skip·20subtests)·runner native22개와 웹 시험 이미지를 통과했다. runner 비루트 기본 시험은15통과·7개 명시적 native skip이다. 원격 로그 요약은 작업 일지의 `logs/`에 남긴다.

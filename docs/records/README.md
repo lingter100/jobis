@@ -133,7 +133,7 @@
 | [TS-0108](troubleshooting/0108-submit-only-photo-upload-unconfirmed.md) | 제출만 막기 모드에서 윈스 사진 업로드 확인 실패 | desktop | 해결 |
 | [TS-0109](troubleshooting/0109-wins-step1-next-and-step2-entry.md) | 윈스 1단계 다음 승인 거절과 2단계 진입 중단 | desktop | 진행 중 |
 | [TS-0110](troubleshooting/0110-public-form-toss-greeting-stalls.md) | 로그인 없는 공개 지원서(토스·그리팅) 자동 입력 중단 | desktop | 진행 중 |
-| [TS-0111](troubleshooting/0111-security-boundary-remediation.md) | 보안 경계 우회와 운영자 자격 증명 노출 해결 | project | 진행 중 |
+| [TS-0111](troubleshooting/0111-security-boundary-remediation.md) | 보안 경계 우회와 운영자 자격 증명 노출 해결 | project | 수정·검증 완료 |
 
 ## 실험
 
@@ -311,4 +311,4 @@
 | [EXP-0180](experiments/0180-local-model-concurrency.md) | 자동 입력 모델 호출 동시 실행 전환 | ai | 완료 |
 | [EXP-0181](experiments/0181-vllm-max-num-seqs.md) | 자동 입력 모델 서버 동시 처리 수 1→8 전환 | ai | 완료 |
 | [EXP-0182](experiments/0182-dev-fast-deploy.md) | 개발 배포 선배포·후검사 전환과 빌드 캐시 개선 | infra | 계획 |
-| [EXP-0183](experiments/0183-security-boundary-regressions.md) | 전체 서비스 보안 경계 회귀 검증 | project | 계획 |
+| [EXP-0183](experiments/0183-security-boundary-regressions.md) | 전체 서비스 보안 경계 회귀 검증 | project | 검증 완료 |
