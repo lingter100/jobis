@@ -755,6 +755,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           action:requiredAction,write_dispatched:false,instruction:'Use the indicated action for this observed field so the approved material is resolved and compared before selection. Do not click a raw option or invent a value.'}));
         await persist('action_reconsideration_pending');await snapshot.close();snapshot=null;continue;
       }
+      // 검색해서 고르는 입력 칸(role=combobox)에 글자만 넣으면 넣은 직후에는 값이 보여 확인됨으로 기록되지만, 사이트는 목록에서 고르지 않은
+      // 글자를 지운다(2026-11-14 그리팅 다우데이타 대학교 학교명·회사명·자격증명이 빈 채 남음). 넣지 않고 고르기(select) 동작을 쓰라고 알린다.
+      // 사이트 규약(MRS)이 검색 입력을 정한 칸과 이메일 칸은 그대로 둔다. 같은 칸에서 두 번 알려도 바뀌지 않으면 기존처럼 넣는다.
+      if(proposal.suggestion.action==='fill'&&chosen?.role==='combobox'&&chosen.tag==='input'&&chosen.type!=='email'&&!/e-?mail|이메일/i.test(chosen.name??'')&&
+        !snapshot.targets.get(chosen.ref)?.protocolBinding){
+        const field=coverage.field(snapshot,chosen.ref);journal.comboboxFillRejections??=[];
+        if(field&&journal.comboboxFillRejections.filter(row=>row.fieldKey===field.fieldKey).length<2){
+          journal.comboboxFillRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'search_selection_action_required',ref:chosen.ref,action:'select',write_dispatched:false,
+            instruction:'This is a search-and-pick field. Typed text alone is discarded by the site. Use the select action on this same field so the matching option is picked from its list.'}));
+          await persist('combobox_fill_rejected');await snapshot.close();snapshot=null;continue;
+        }
+      }
       // 선택 칸(combobox)을 '누르기'로 열지 않는다. 열면 목록 창의 이름 없는 칸·선택지가 관찰에 섞이고, 승인 자료 대조 없이 선택지를
       // 누르게 된다. 자료가 없다고 확인된 칸은 그대로 두라고 알리고, 그 밖에는 고르기(select) 동작을 쓰라고 알린다
       // (2026-11-14 토스 '채용 공고를 접한 경로': 자료 없는 선택 칸을 눌러 연 뒤 중단).
