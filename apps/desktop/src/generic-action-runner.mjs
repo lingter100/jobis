@@ -1041,7 +1041,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 스크롤/동적 로딩으로 오래된 관찰이 된 경우 새 판단을 받는다. 실행권 발급 뒤에는 재시도하지 않는다.
         if(['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error.code??error.message)&&!authorizationAttempted&&!snapshot.used){
           journal.staleObservationRetries??=[];
-          genericRequire(journal.staleObservationRetries.length<3,'PC_GENERIC_PAGE_UNSTABLE');
+          // 연달아 바뀔 때만 불안정한 화면으로 본다. 작업 전체의 누적 횟수로 세면 칸이 많은 양식은 띄엄띄엄 세 번 바뀐 것만으로
+          // 남은 칸을 두고 끝난다(2026-11-14 다우데이타 103칸: 6·31·37번째에 한 번씩 바뀐 뒤 63번째에서 종료).
+          genericRequire(journal.staleObservationRetries.filter(row=>row.sequence>=sequence-3).length<3,'PC_GENERIC_PAGE_UNSTABLE');
           journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
           history.push(JSON.stringify({event:'page_changed_before_authorization',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
           await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
