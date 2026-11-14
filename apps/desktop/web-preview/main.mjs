@@ -51,7 +51,8 @@ let automation, googleOAuth, unregisterGoogleOAuthIpc, quitting = false;
 let needsInputSummary = null;
 const summarizeNeedsInput = value => value && Array.isArray(value.items) && (value.items.length || value.recalled || value.skipped) ?
   {jobId: value.jobId, items: value.items.filter(item => item.kind !== "file").map(item => ({fieldKey: String(item.fieldKey), label: String(item.label ?? "").slice(0, 60),
-    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80))})),
+    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80)),
+    ...(["date", "month"].includes(item.inputType) ? {inputType: item.inputType} : {})})),
     ...(value.recalled ? {recalled: {labels: value.recalled.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.recalled.at) || 0}} : {}),
     ...(value.skipped ? {skipped: {labels: value.skipped.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.skipped.at) || 0}} : {})} : null;
 const sendNeedsInput = () => { if (pet && !pet.isDestroyed()) pet.webContents.send("jobis:pet:needs-input", needsInputSummary); };
@@ -237,6 +238,7 @@ if (!app.requestSingleInstanceLock()) {
           needsInputSummary = next;sendNeedsInput();
           // 입력 칸은 전체 보기에만 들어간다. 숨겼거나 작게 접어 둔 비스람쥐도 펴서 보여 준다.
           if (next && petControl && petControl.state().mode !== "full") petControl.setMode("full");
+          petControl?.setAsking(!!next);
         },
       });
       await window.loadURL(WEB_ORIGIN + "/");
@@ -346,6 +348,7 @@ if (!app.requestSingleInstanceLock()) {
         trayMenu();
         // 비스람쥐 창이 준비되기 전에 확인 필요 항목이 먼저 왔으면 펴 둔다.
         if (needsInputSummary && petControl.state().mode !== "full") petControl.setMode("full");
+        petControl.setAsking(!!needsInputSummary);
         void pet.loadURL(WEB_ORIGIN + "/pet/");
       }
     })

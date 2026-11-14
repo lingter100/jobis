@@ -5,6 +5,8 @@ import { dirname } from "node:path";
 
 export const PET_SIZES = {
   full: { width: 280, height: 270 },
+  // 확인이 필요한 칸을 묻는 동안의 크기. 질문 말풍선(제목·안내 2~3줄·입력칸·단추)이 280x270에는 들어가지 않아 제목 줄이 잘렸다.
+  ask: { width: 320, height: 400 },
   mini: { width: 76, height: 92 },
 };
 // 화면 구석에서 띄우는 간격 (오른쪽, 아래)
@@ -76,6 +78,7 @@ export function petBounds(size, anchor, workAreas) {
  */
 export function createPetController({ window, file, workAreas, onChange }) {
   let prefs = readPetPrefs(file);
+  let asking = false;
   const state = () => ({ mode: prefs.mode, shown: prefs.shown });
   const update = (next) => {
     prefs = { ...prefs, ...next };
@@ -84,7 +87,7 @@ export function createPetController({ window, file, workAreas, onChange }) {
   // 숨김 상태에서도 다음에 보일 크기로 맞춰 둔다.
   const place = () => {
     if (window.isDestroyed()) return;
-    window.setBounds(petBounds(PET_SIZES[prefs.shown], prefs.anchor, workAreas()));
+    window.setBounds(petBounds(PET_SIZES[asking && prefs.shown === "full" ? "ask" : prefs.shown], prefs.anchor, workAreas()));
   };
   const apply = () => {
     if (window.isDestroyed()) return;
@@ -102,6 +105,12 @@ export function createPetController({ window, file, workAreas, onChange }) {
       apply();
       onChange?.(state());
       return state();
+    },
+    /** 질문이 떠 있는 동안 창을 키우고, 끝나면 원래 크기로 돌린다. 오른쪽 아래 모서리는 그대로 둔다. */
+    setAsking(value) {
+      if (asking === !!value) return;
+      asking = !!value;
+      if (prefs.mode !== "hidden") place();
     },
     resetPosition() {
       update({ anchor: null });
