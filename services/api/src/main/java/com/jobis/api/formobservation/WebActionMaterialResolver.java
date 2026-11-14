@@ -84,6 +84,9 @@ public class WebActionMaterialResolver {
     // 이력 배정이 없는 학력 칸: 칸이 속한 묶음 이름이 학교 구분(고등학교·대학교·대학원)을 알려 주고, 승인 학력 가운데 그 구분의 이력이
     // 하나뿐이면 다른 학력 이력의 값은 후보에서 뺀다. 학력이 둘이면 '졸업구분'·'학교명'이 어느 이력의 값인지 가리지 못해
     // 저장한 값이 있는데도 사용자에게 물었다(2026-11-14 그리팅 다우데이타). 구분을 알 수 없거나 같은 구분이 여럿이면 그대로 둔다.
+    // 묶음이 가리키는 학교 구분의 승인 학력이 아예 없으면(대학원 묶음인데 저장한 학력은 고등학교·대학교뿐) 필수 표시가 있어도
+    // 묻지 않고 자료 없음으로 넘긴다. 쓰지 않을 묶음의 '학교명'을 사용자에게 물었다(2026-11-14 그리팅 다우데이타 대학원).
+    require(!(sourceRecord==null&&!file&&educationLevelAbsent(element,eligible)),"WEB_ACTION_MATERIAL_MISSING");
     if(sourceRecord==null&&!file)eligible=educationLevelScoped(element,eligible);
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
@@ -186,6 +189,19 @@ public class WebActionMaterialResolver {
     if(text.contains("고등학교")||text.contains("고교"))return "high";
     if(text.contains("대학")||text.contains("학사"))return "college";
     return null;
+  }
+  /** 칸의 묶음이 학교 구분을 알려 주는데, 승인 학력의 구분이 모두 밝혀져 있고 그 구분의 학력이 하나도 없다. */
+  static boolean educationLevelAbsent(WebActionInput.Element element,List<Map<String,Object>> eligible) {
+    String level=educationLevel(Objects.toString(element.context(),""));
+    if(level==null)return false;
+    var levels=new LinkedHashMap<String,String>();
+    for(var material:eligible) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record==null||!Objects.toString(material.get("label"),"").startsWith("학력 · "))continue;
+      levels.putIfAbsent(record,null);
+      if("degree".equals(material.get("fieldKey")))levels.put(record,educationLevel(Objects.toString(material.get("text"),"")));
+    }
+    return !levels.isEmpty()&&levels.values().stream().allMatch(Objects::nonNull)&&!levels.containsValue(level);
   }
   /** 칸의 묶음·이름이 가리키는 학교 구분의 승인 학력이 하나뿐일 때, 다른 학력 이력의 자료를 뺀 후보. 그 밖에는 그대로. */
   static List<Map<String,Object>> educationLevelScoped(WebActionInput.Element element,List<Map<String,Object>> eligible) {
