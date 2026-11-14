@@ -107,6 +107,10 @@ export async function probeGenericComboboxOptions(target,signal){
 }
 
 /** 입력칸은 모델이 고르고, 값은 중앙 승인 자료에서 받는다. 옵션 순서나 회사명을 알지 않는다. */
+// 목록에 없는 값을 "지금 적은 검색어 그대로" 넣게 해 주는 선택지(2026-11-14 토스 회사명:
+// '찾는 회사가 없으신가요? 현재 검색어로 회사명을 입력하려면 선택해 주세요.'). 누르면 칸에 승인 원문이 그대로 들어간다.
+const FREE_ENTRY=/현재\s*검색어(?:로|를)|검색어\s*그대로|직접\s*입력|입력한\s*(?:값|내용|이름)(?:을|으로|를)?\s*(?:그대로\s*)?(?:사용|입력|추가)|use\s+(?:this|the\s+current|what\s+i\s+typed)|enter\s+manually/i;
+
 export async function selectGenericCombobox({target,text,signal,check,reconnect=async()=>target}){
   genericRequire(target.meta.role==='combobox'&&!target.meta.multiple&&typeof text==='string','PC_GENERIC_NOT_SELECTABLE');
   await check();signal?.throwIfAborted();
@@ -163,6 +167,21 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
         const selected=matches[0],latest=await selected.handle.evaluate(describeGenericElement);
         genericRequire(!latest.disabled&&latest.visible&&latest.name===selected.meta.name,'PC_GENERIC_OPTION_CHANGED');
         await selected.handle.click({timeout:5000});
+        await reconnect();
+        const control=await target.handle.evaluate(describeGenericElement);
+        genericRequire(control.state===text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
+        return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false};
+      }
+      // 검색 결과가 가라앉았는데(0.9초 동안 같은 목록) 선택지가 "검색어 그대로 넣기" 하나뿐이면 그것을 누른다.
+      // 다른 선택지가 함께 있으면 누르지 않는다(비슷한 이름의 등록된 항목을 건너뛰고 임의로 새로 넣지 않는다).
+      const usable=related.filter(item=>!item.meta.disabled);
+      if(!matches.length&&usable.length===1&&FREE_ENTRY.test(usable[0].meta.name)&&fingerprint===prior&&Date.now()-since>=900&&
+        (target.meta.editable||['input','textarea'].includes(target.meta.tag))&&!target.meta.readonly){
+        await check();signal?.throwIfAborted();
+        await searchGuard?.assertReadOnly();await searchGuard?.close();searchGuard=null;
+        const typed=await target.handle.evaluate(control=>'value' in control?control.value:control.innerText);
+        genericRequire(typed===text,'PC_GENERIC_OPTION_QUERY_CHANGED');
+        await usable[0].handle.click({timeout:5000});
         await reconnect();
         const control=await target.handle.evaluate(describeGenericElement);
         genericRequire(control.state===text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
