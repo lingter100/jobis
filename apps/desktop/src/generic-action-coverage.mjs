@@ -130,6 +130,22 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         else if(row.status==='ambiguous'&&!row.operationId&&!row.identityAmbiguous&&humanValue(target))row.status='user_filled';
         batch.push(row);
       }
+      // 사이트가 입력 뒤 칸을 새로 그리면(같은 자리·같은 이름의 새 요소) 이전 요소는 화면에서 사라진다.
+      // 이번 관찰에 새로 나타난 칸이 하나이고, 같은 서명의 이전 칸도 하나이며 그 칸이 이번 관찰에 보이지 않으면 같은 칸으로 이어 본다
+      // (2026-11-14 토스 재직 기간: 시작일을 확정하면 종료일 칸을 다시 그려, 종료일이 '어느 칸인지 불명'으로 막혔다).
+      // 우리가 값을 넣은 적 없는 칸만 잇는다. 넣은 칸은 잇지 않으므로 다른 칸의 확인 상태를 물려받는 일은 없다.
+      for(const row of [...batch]){
+        if(row.firstSeen!==sequence)continue;
+        const fresh=batch.filter(item=>item.firstSeen===sequence&&item.signature===row.signature);
+        const gone=state.fields.filter(item=>item.signature===row.signature&&item.lastSeen<sequence&&item.fieldKey!==row.fieldKey);
+        if(fresh.length!==1||gone.length!==1||gone[0].operationId||gone[0].identityAmbiguous||gone[0].status==='confirmed')continue;
+        const [ref]=[...refs].find(([,key])=>key===row.fieldKey)??[],target=ref&&snapshot.targets.get(ref),prior=gone[0];
+        if(!target)continue;
+        await target.handle.evaluate((element,{map,key,signature})=>{map.set(element,{key,signature});},{map:frames.get(target.frame),key:prior.fieldKey,signature:row.signature});
+        refs.set(ref,prior.fieldKey);target.coverageIdentity={map:frames.get(target.frame),key:prior.fieldKey};
+        prior.lastSeen=sequence;prior.elementRef=ref;prior.required=target.meta.required;
+        state.fields.splice(state.fields.indexOf(row),1);batch.splice(batch.indexOf(row),1,prior);
+      }
       // 같은 이름이라도 동일 DOM node를 증명하지 못하면 합치지 않는다.
       for(const row of batch){
         const others=state.fields.filter(item=>item.fieldKey!==row.fieldKey&&item.signature===row.signature);
