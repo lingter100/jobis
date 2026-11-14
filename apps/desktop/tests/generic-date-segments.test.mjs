@@ -43,3 +43,11 @@ test('날짜 조각 묶음은 첫 조각을 대표로 하나의 날짜 칸으로
     await assert.rejects(fillDateSegments(page, spins[1], '2023-03-02'), { code: 'PC_GENERIC_ELEMENT_CHANGED' });
   } finally { await browser.close(); }
 });
+
+test('사람이 적는 여러 표기의 날짜를 읽고, 추측이 필요한 표기는 받지 않는다',async()=>{
+  const {normalizeDateText}=await import('../src/generic-date-segments.mjs');
+  for(const text of ['2023-03-02','2023.3.2','2023/03/02','2023년 3월 2일','2023년3월2일','20230302','2023. 3. 2.'])assert.equal(normalizeDateText(text),'2023-03-02',text);
+  for(const text of ['2023-03','2023년 3월','202303','2023.3'])assert.equal(normalizeDateText(text),'2023-03',text);
+  // 두 자리 연도, 없는 달·날짜, 글자 표기는 받지 않는다.
+  for(const text of ['23.03.02','2023-13-01','2023-02-30','삼월 이일','','2023'])assert.equal(normalizeDateText(text),null,text);
+});

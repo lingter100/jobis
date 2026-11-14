@@ -60,11 +60,83 @@ export function dateSegmentsMeta(rawMeta,segments){
 }
 
 /**
+ * 사람이 적는 여러 표기의 날짜를 'YYYY-MM-DD'(일이 없으면 'YYYY-MM')로 읽는다. 읽지 못하면 null.
+ * 받는 표기: 2023-03-02, 2023.3.2, 2023/03/02, 2023년 3월 2일, 20230302, 2023-03, 2023년 3월, 202303.
+ * 연도를 두 자리로 줄인 표기와 월·일이 범위를 벗어난 값은 받지 않는다(추측하지 않는다).
+ */
+export function normalizeDateText(text){
+  const raw=String(text??'').trim();
+  const matched=/^(\d{4})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:(?:[-./]|월)\s*(\d{1,2})\s*일?|월)?\.?$/.exec(raw)??/^(\d{4})(\d{2})(\d{2})?$/.exec(raw);
+  if(!matched)return null;
+  const year=Number(matched[1]),month=Number(matched[2]),day=matched[3]===undefined?null:Number(matched[3]);
+  if(year<1900||year>2100||month<1||month>12)return null;
+  if(day!==null&&(day<1||day>new Date(year,month,0).getDate()))return null;
+  return matched[1]+'-'+String(month).padStart(2,'0')+(day===null?'':'-'+String(day).padStart(2,'0'));
+}
+
+/** 브라우저 안에서 실행: 이 날짜 칸이 연 달력 창을 읽거나(연·월 제목), 지시한 한 가지를 누른다. 눌렀으면 true. */
+function calendarStep(element,order){
+  const visible=node=>node.checkVisibility?.()!==false&&node.getClientRects().length>0;
+  const dialogs=[...element.ownerDocument.querySelectorAll('[role="dialog"]')].filter(visible);
+  const dialog=dialogs.at(-1);if(!dialog)return order?false:null;
+  const text=node=>(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim();
+  const buttons=[...dialog.querySelectorAll('button,[role="button"],[role="gridcell"]')].filter(visible);
+  const usable=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true';
+  const named=pattern=>buttons.find(node=>usable(node)&&pattern.test(node.getAttribute('aria-label')||text(node)));
+  if(!order){
+    // 제목: "2026년 11월", "2026.11", "November 2026"은 받지 않는다(숫자 표기만).
+    const title=[...dialog.querySelectorAll('span,div,h2,h3,button')].map(text).map(value=>/^(\d{4})\s*(?:년|[.\-/])\s*(\d{1,2})\s*월?$/.exec(value)).find(Boolean);
+    return {year:title?Number(title[1]):null,month:title?Number(title[2]):null,
+      years:[...dialog.querySelectorAll('[role="option"]')].filter(option=>/^\d{4}$/.test(text(option))).length};
+  }
+  if(order.year){const option=[...dialog.querySelectorAll('[role="option"]')].find(node=>text(node)===String(order.year));
+    if(!option)return false;option.scrollIntoView({block:'center'});option.click();return true;}
+  if(order.move){const target=named(order.move<0?/^(이전|이전 달|previous|prev)/i:/^(다음|다음 달|next)/i);if(!target)return false;target.click();return true;}
+  if(order.day){
+    // 날짜 단추에는 앞뒤 달의 날짜가 섞여 있다. 이번 달의 1일부터 세어 고른다.
+    const days=buttons.filter(node=>/^\d{1,2}$/.test(text(node)));const first=days.findIndex(node=>text(node)==='1');
+    const target=first<0?null:days[first+order.day-1];
+    if(!target||text(target)!==String(order.day)||!usable(target))return false;target.click();return true;}
+  if(order.confirm){const target=named(/^(확인|적용|선택 완료|ok|done|apply)$/i);if(target)target.click();return !!target;}
+  return false;
+}
+
+/**
+ * 조각에 숫자를 넣어도 사이트가 받아들이지 않을 때, 그 칸이 여는 달력에서 연·월·일을 눌러 고른다.
+ * 연도 목록이 있으면 연도를 고르고, 이전·다음으로 달을 맞춘 뒤 날짜를 누르고 확인이 있으면 누른다. 고르지 못하면 false.
+ */
+export async function pickDateFromCalendar(page,handle,wanted){
+  const year=Number(wanted.year),month=Number(wanted.month),day=Number(wanted.day);
+  if(!year||!month||!day)return false;
+  const first=(await handle.evaluateHandle(segmentAt,0)).asElement();if(!first)return false;
+  try{await first.click({timeout:5000});}finally{await first.dispose().catch(()=>{});}
+  let seen=null;
+  for(let count=0;count<8&&!(seen=await handle.evaluate(calendarStep,null))?.year;count++)await page.waitForTimeout(200);
+  if(!seen?.year)return false;
+  if(seen.year!==year&&seen.years){await handle.evaluate(calendarStep,{year});await page.waitForTimeout(350);seen=await handle.evaluate(calendarStep,null);}
+  // 연도 목록이 없거나 달이 다르면 이전·다음으로 맞춘다. 화면이 바뀌지 않으면 그만둔다.
+  for(let count=0;count<60&&seen?.year&&(seen.year!==year||seen.month!==month);count++){
+    const behind=seen.year*12+seen.month<year*12+month;
+    if(!await handle.evaluate(calendarStep,{move:behind?1:-1}))return false;
+    await page.waitForTimeout(220);
+    const next=await handle.evaluate(calendarStep,null);
+    if(!next?.year||next.year===seen.year&&next.month===seen.month)return false;
+    seen=next;
+  }
+  if(seen?.year!==year||seen.month!==month)return false;
+  if(!await handle.evaluate(calendarStep,{day}))return false;
+  await page.waitForTimeout(250);
+  await handle.evaluate(calendarStep,{confirm:true});
+  await page.waitForTimeout(300);
+  return true;
+}
+
+/**
  * 승인한 날짜(YYYY-MM-DD 또는 YYYY-MM)를 조각별로 넣고, 넣은 뒤 읽은 값이 같을 때만 끝낸다.
  * 일 조각이 있는데 승인 값에 일이 없으면 넣지 않는다(일을 지어내지 않는다).
  */
 export async function fillDateSegments(page,handle,text){
-  const matched=/^(\d{4})[-.](\d{1,2})(?:[-.](\d{1,2}))?$/.exec(String(text).trim());
+  const matched=/^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(normalizeDateText(text)??'');
   const fail=code=>{throw Object.assign(new Error(code),{code});};
   if(!matched)fail('WEB_ACTION_MATERIAL_UNCERTAIN');
   const info=await handle.evaluate(describeDateSegments);
@@ -89,15 +161,29 @@ export async function fillDateSegments(page,handle,text){
   // (2026-11-14 토스: PC_GENERIC_OBSERVATION_TOO_LARGE). 이 날짜 칸이 연 창만 Escape로 닫는다.
   const opened=()=>handle.evaluate(element=>!!element.closest('[aria-haspopup="dialog"][aria-expanded="true"],[aria-haspopup="true"][aria-expanded="true"]')).catch(()=>false);
   for(let count=0;count<2&&await opened();count++){await page.keyboard.press('Escape');await page.waitForTimeout(200);}
-  const after=await handle.evaluate(describeDateSegments);
+  let after=await handle.evaluate(describeDateSegments);
   const expected=info.parts.map(part=>wanted[part]).join('-');
+  // 숫자 입력을 받아들이지 않는 날짜 칸이면(입력 뒤 읽은 값이 다름) 달력에서 직접 고른다. 그래도 값이 같지 않으면 넣지 못한 것으로 본다.
+  if(after?.value!==expected&&wanted.day&&info.parts.includes('day')){
+    // 달력에서 고르면 화면이 조각 칸을 새로 그려 처음 잡은 요소가 사라질 수 있다. 문서 안 순서로 다시 찾아 읽는다.
+    const order=await handle.evaluate(element=>[...element.ownerDocument.querySelectorAll('[role="spinbutton"]')].indexOf(element)).catch(()=>-1);
+    await pickDateFromCalendar(page,handle,wanted).catch(()=>false);
+    for(let count=0;count<2&&await opened();count++){await page.keyboard.press('Escape');await page.waitForTimeout(200);}
+    const attached=await handle.evaluate(element=>element.isConnected).catch(()=>false);
+    after=attached?await handle.evaluate(describeDateSegments).catch(()=>null):null;
+    if(!after&&order>=0){
+      const frame=await handle.ownerFrame().catch(()=>null);
+      const again=frame&&(await frame.evaluateHandle(index=>document.querySelectorAll('[role="spinbutton"]')[index]??null,order)).asElement();
+      if(again){try{after=await again.evaluate(describeDateSegments);}finally{await again.dispose().catch(()=>{});}}
+    }
+  }
   if(after?.value!==expected)fail('PC_GENERIC_EXACT_INPUT_MISMATCH');
   return expected;
 }
 
 /** 승인 원문을 이 날짜 칸의 표시 형식으로 바꾼다(일 조각이 없으면 연-월까지만). 형식이 맞지 않으면 원문 그대로. */
 export function dateSegmentsText(text,parts){
-  const matched=/^(\d{4})[-.](\d{1,2})(?:[-.](\d{1,2}))?$/.exec(String(text).trim());
+  const matched=/^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(normalizeDateText(text)??'');
   if(!matched)return text;
   const wanted={year:matched[1],month:matched[2].padStart(2,'0'),day:matched[3]?.padStart(2,'0')};
   return parts.every(part=>wanted[part])?parts.map(part=>wanted[part]).join('-'):text;
