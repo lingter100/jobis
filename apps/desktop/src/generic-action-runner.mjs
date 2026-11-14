@@ -549,6 +549,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
           return !!field&&journal.materialLeftAsIs.some(row=>row.key===field.fieldKey);})())&&
+        // 선택지를 두 번 찾지 못한 선택 칸도 다시 보여 주지 않는다. 사이트 검색 목록이 뜨지 않을 때 모델이 같은 칸만 되풀이해 고르다 한도에 걸려
+        // 작업이 끝났다(2026-11-15 그리팅 다우데이타 대학교 학교명 일곱 번). 그 칸은 확인 필요로 남아 사용자에게 묻는다.
+        !((journal.optionMismatchSkips??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.optionMismatchSkips.filter(row=>row.fieldKey===field.fieldKey).length>=2;})())&&
         !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
@@ -1197,7 +1201,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 단추형 선택 칸에서 승인 값과 같은 선택지를 찾지 못했으면(아무것도 고르지 않았다) 작업을 끝내지 않는다. 열린 목록을 닫고
         // 그 칸은 확인 필요로 남겨 다람쥐가 묻게 한 뒤 다른 칸을 이어간다(2026-11-14 토스 '채용 공고를 접한 경로').
         if((error?.code??error?.message)==='PC_GENERIC_OPTION_REQUIRES_USER'&&proposal.suggestion.action==='select'&&failedReceipt?.status==='needs_review'&&
-          !journal.receiptReportFailure&&(journal.optionMismatchSkips??[]).length<12){
+          !journal.receiptReportFailure&&(journal.optionMismatchSkips??[]).length<40){
           const field=coverage.field(snapshot,proposal.suggestion.element_ref);
           if(field){
             await session.page.keyboard.press('Escape').catch(()=>{});
