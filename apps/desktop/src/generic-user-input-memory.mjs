@@ -5,8 +5,12 @@ const LIMIT=300;
 
 /** 칸 이름과 종류로 만든 기억 키. 공백·구두점·필수 표시의 차이는 같은 칸으로 본다. */
 export function genericInputMemoryKey(item){
-  const label=String(item?.label??'').toLowerCase().replace(/[\s·:()\[\]*]+/g,'').replace(/필수$/,'').slice(0,160);
-  return label?(item.kind==='select'?'select:':'text:')+label:'';
+  const clean=value=>String(value??'').toLowerCase().replace(/[\s·:()\[\]*]+/g,'');
+  const label=clean(item?.label).replace(/필수$/,'').slice(0,160);
+  // 묶음 이름이 있으면 키에 넣는다. 이름만 같은 다른 묶음의 칸(대학교·대학원의 '평점', '주전공')에 같은 답을 넣지 않는다
+  // (2026-11-14 그리팅 다우데이타: 대학교 묶음에 준 답이 쓰지 않는 대학원 묶음에도 들어감).
+  const context=clean(item?.context).slice(0,80);
+  return label?(item.kind==='select'?'select:':'text:')+(context?context+'/':'')+label:'';
 }
 
 async function load(store,ownerId){

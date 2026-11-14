@@ -32,8 +32,11 @@ final class WebActionOptionAlias {
       List.of("퇴사","퇴직"),
       List.of("재직중","재직","재직 중"),
       List.of("정규직","정규"),
-      List.of("인문","인문계","문과"),
-      List.of("자연","자연계","이과"));
+      List.of("인문","인문계","문과","인문계열"),
+      List.of("자연","자연계","이과","자연계열","자연과학계열"),
+      // 2026-11-14 그리팅 다우데이타: 전공계열·지원경로.
+      List.of("공학","공학계","공학계열"),List.of("사회","사회계","사회계열"),List.of("교육","교육계","교육계열"),List.of("예체능","예체능계","예체능계열"),
+      List.of("채용 홈페이지","회사 채용사이트 (자사 홈페이지)","자사 홈페이지","회사 홈페이지","당사 홈페이지","채용사이트","채용 사이트","홈페이지"));
   private static String normalize(String value) {
     return Normalizer.normalize(value==null?"":value,Normalizer.Form.NFC).replaceAll("\\s+"," ").strip().toLowerCase(Locale.ROOT);
   }

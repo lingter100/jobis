@@ -116,6 +116,16 @@ public class WebActionMaterialResolver {
         if(bound!=null)return bound;
       }
     }
+    // 학력 밖의 묶음도 같다. 묶음 이름이 이력 구분(경력·자격·어학·활동·수상·교육)을 알려 주고 그 구분의 승인 이력이 하나뿐이면,
+    // 칸 이름이 그 이력의 공식 필드(또는 흔한 다른 이름)와 같을 때 그 값을 바로 쓴다(2026-11-14 그리팅 다우데이타: 과정명·상훈명·
+    // 시험명·교육기관이 저장한 값이 있는데도 자료 없음·확인 필요로 남음). 같은 구분의 이력이 여럿이면 반복 묶음 배정과 모델이 가른다.
+    if(sourceRecord==null&&!file&&hint==null) {
+      String scoped=singleSectionRecord(element,eligible);
+      if(scoped!=null) {
+        var bound=exactBoundProfile(element,eligible.stream().filter(m->"profile".equals(m.get("kind"))).toList(),scoped,null);
+        if(bound!=null)return bound;
+      }
+    }
     // 이력 배정이 없는 날짜 칸: 칸 이름의 끝이 공식 필드명과 같고 그런 승인 값이 하나뿐이면 그 값을 쓴다
     // (2026-11-14 토스 '재직 기간 종료일 (퇴사일)': 모델이 퇴사일과 잇지 못해 확인 필요로 남음). 둘 이상이면 기존처럼 모델이 가른다.
     // 직접 쓰는 글 칸도 같다. 모델이 '상세주소' 칸에 기본 주소를 골라 넣었다(2026-11-14 그리팅 다우데이타). 칸 이름이 공식 필드명과
@@ -166,12 +176,60 @@ public class WebActionMaterialResolver {
       Map.entry("graduationStatus",Set.of("졸업구분","졸업여부","졸업상태")),Map.entry("school",Set.of("학교명","학교")),
       Map.entry("schoolLocation",Set.of("학교소재지","소재지")),Map.entry("degree",Set.of("학위구분","학위")),
       Map.entry("campusType",Set.of("본교분교","본분교","본분교구분")),Map.entry("majorCategory",Set.of("전공계열","계열")),
-      Map.entry("entranceType",Set.of("입학구분","입학편입","입학편입구분")),Map.entry("dayOrNight",Set.of("주야간","주간야간","주야구분")),
-      Map.entry("major",Set.of("전공","전공명","학과","학과명")));
+      Map.entry("entranceType",Set.of("입학구분","입학편입","입학편입구분")),Map.entry("dayOrNight",Set.of("주야간","주간야간","주야구분","주야간구분")),
+      Map.entry("major",Set.of("전공","전공명","학과","학과명")),Map.entry("majorType",Set.of("전공구분","주전공")),
+      Map.entry("gpaScale",Set.of("만점기준","평점만점","만점")));
+  /** 학력 밖 구분의 흔한 칸 이름. 키는 '구분/필드'. 값이나 이력을 정하지 않는다. */
+  private static final Map<String,Set<String>> SECTION_CAPTION_ALIASES=Map.ofEntries(
+      Map.entry("경력/company",Set.of("회사명","직장명","회사")),Map.entry("경력/department",Set.of("부서","부서명","근무부서")),
+      Map.entry("경력/jobTitle",Set.of("직급","직위","직무","직급직위")),Map.entry("경력/workingStatus",Set.of("재직상태","재직구분","재직여부")),
+      Map.entry("자격/name",Set.of("자격증명","자격증","자격면허명","자격증면허명")),
+      Map.entry("자격/certificateNumber",Set.of("등록번호","자격증번호","취득번호","자격등록번호")),
+      Map.entry("자격/acquiredDate",Set.of("취득일자","취득년월일")),Map.entry("자격/issuer",Set.of("발행기관","발급처","발행처")),
+      Map.entry("어학/testName",Set.of("어학시험명","시험종류","시험")),Map.entry("어학/score",Set.of("점수","취득점수","등급","점수등급")),
+      Map.entry("어학/testDate",Set.of("응시일자","시험일","취득일","취득일자")),
+      Map.entry("활동/organization",Set.of("기관및조직명","기관명","단체명","조직명")),Map.entry("활동/role",Set.of("직책","담당역할")),
+      Map.entry("활동/description",Set.of("활동내역","주요활동")),
+      Map.entry("수상/name",Set.of("상훈명","수상명칭","포상명")),Map.entry("수상/issuer",Set.of("수여처","시상기관","수상기관")),
+      Map.entry("수상/description",Set.of("수상내역")),Map.entry("수상/awardedDate",Set.of("수상일자","수상년월일")),
+      Map.entry("교육/name",Set.of("과정명","교육과정명","교육과정")),Map.entry("교육/organization",Set.of("기관명","교육기관명")),
+      Map.entry("교육/description",Set.of("주요내용")));
+  /** 묶음 이름이 가리키는 이력 구분(학력 제외). 봉사·프로젝트·해외경험처럼 저장 구분이 없는 묶음은 null. */
+  private static String contextSection(String context) {
+    if(context==null||context.isBlank()||context.contains("봉사")||context.contains("프로젝트")||context.contains("해외"))return null;
+    if(context.contains("자격")||context.contains("면허"))return "자격";
+    if(context.contains("어학")||context.contains("외국어시험"))return "어학";
+    if(context.contains("수상")||context.contains("상훈")||context.contains("포상"))return "수상";
+    if(context.contains("교육이수")||context.contains("교육사항")||context.contains("연수"))return "교육";
+    if(context.contains("경력")||context.contains("직장"))return "경력";
+    if(context.contains("활동"))return "활동";
+    return null;
+  }
+  /** 칸의 묶음이 가리키는 구분의 승인 이력이 하나뿐일 때 그 이력. 그 밖에는 null. */
+  private static String singleSectionRecord(WebActionInput.Element element,List<Map<String,Object>> eligible) {
+    String section=contextSection(Objects.toString(element.context(),""));if(section==null)return null;
+    var records=new LinkedHashSet<String>();
+    for(var material:eligible) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record!=null&&Objects.toString(material.get("label"),"").startsWith(section+" · "))records.add(record);
+    }
+    return records.size()==1?records.getFirst():null;
+  }
   private static boolean educationCaptionAlias(WebActionInput.Element element,String section,String fieldKey) {
-    if(!"학력".equals(section))return false;
-    var aliases=EDUCATION_CAPTION_ALIASES.get(fieldKey);
-    return aliases!=null&&aliases.contains(caption(Objects.toString(element.name(),"")));
+    var aliases="학력".equals(section)?EDUCATION_CAPTION_ALIASES.get(fieldKey):SECTION_CAPTION_ALIASES.get(section+"/"+fieldKey);
+    if(aliases==null)return false;
+    // 라디오의 이름은 선택값이고 무엇을 묻는지는 묶음 이름의 끝에 있다('대학교 입학구분' → '입학구분').
+    if("radio".equals(element.role())||"radio".equals(element.type())) {
+      var words=Objects.toString(element.context(),"").strip().split("\\s+");
+      for(int start=0;start<words.length;start++)
+        if(aliases.contains(caption(String.join(" ",Arrays.copyOfRange(words,start,words.length)))))return true;
+      return false;
+    }
+    return aliases.contains(caption(Objects.toString(element.name(),"")));
+  }
+  /** 평점 숫자 칸 옆에 같은 이름('평점')으로 놓인 만점 기준 선택 칸. 숫자 평점이 아니라 평점 만점을 고른다. */
+  private static boolean gpaScaleChoice(WebActionInput.Element element) {
+    return ("combobox".equals(element.role())||"select".equals(element.tag()))&&"평점".equals(caption(Objects.toString(element.name(),"")));
   }
   /** 후보에 남은 학력 이력이 하나뿐이고 칸의 묶음·이름이 학교 구분을 알려 줄 때 그 이력. 그 밖에는 null. */
   private static String singleEducationRecord(WebActionInput.Element element,List<Map<String,Object>> eligible) {
@@ -235,6 +293,7 @@ public class WebActionMaterialResolver {
       return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
           .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
               &&(hint!=null?section.label().equals(hint.section())&&field.key().equals(hint.fieldKey())
+                  :"학력".equals(section.label())&&gpaScaleChoice(element)?"gpaScale".equals(field.key())
                   :canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section.label(),field.key()))));
     }).toList();
     return matched.size()==1?matched.getFirst():null;
@@ -246,7 +305,8 @@ public class WebActionMaterialResolver {
       // 끝부분이 공식 필드명과 같을 때만(공백·구두점 정규화) 같은 필드로 본다. 별칭이나 부분 단어는 추측하지 않는다.
       String wantedName=caption(label);if(wantedName.isEmpty())return false;
       var parts=Objects.toString(element.name(),"").strip().split("\\s+");
-      for(int start=1;start<parts.length;start++)
+      // start=0: '교육기관*'처럼 필수 표시만 붙은 한 낱말 이름도 공식 필드명과 같은 칸이다.
+      for(int start=0;start<parts.length;start++)
         if(caption(String.join(" ",Arrays.copyOfRange(parts,start,parts.length))).equals(wantedName))return true;
       return false;
     }
