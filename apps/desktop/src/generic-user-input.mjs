@@ -21,8 +21,35 @@ function genericFieldNeeds(snapshot,coverage){
     return {fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:field.kind==='file'?'file':choice?'select':'text',
       options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60),
       // 날짜 칸은 말풍선에서 달력으로 고르게 한다(연-월만 받는 칸은 달 고르기). 손으로 적은 여러 표기도 받는다.
-      ...(!choice&&field.kind!=='file'&&['date','month'].includes(meta.type)?{inputType:meta.type}:{})};
+      ...(!choice&&field.kind!=='file'&&['date','month'].includes(meta.type)?{inputType:meta.type}:{}),
+      ...genericNeedDetail(field,meta,target)};
   });
+}
+
+/**
+ * 말풍선이 무엇을 묻는지 알 수 있게 칸 주변 정보를 덧붙인다(2026-11-14 사용자 지적: 칸 이름 하나만 보여 줘 무엇을 넣으라는지 알 수 없다).
+ * 사이트 화면에 보이는 글자와 칸 제약만 담는다. 저장 자료의 원문은 담지 않는다.
+ * - context: 칸이 속한 묶음 이름(예: '포트폴리오', '학력 1 대학교'). 칸 이름에 이미 들어 있으면 뺀다.
+ * - hint: 칸 설명·입력 형식·글자 수 제한.
+ * - reason: 'ambiguous'(저장 자료 중 어느 것인지 못 정함) | 'missing'(저장 자료에 없음).
+ */
+export function genericNeedDetail(field,meta,target){
+  const clean=value=>typeof value==='string'?value.replace(/\s+/g,' ').trim():'';
+  const label=clean(field.label),context=clean(meta.context).slice(0,80),hints=[];
+  const description=clean(meta.description);
+  if(description&&description!==label&&!label.includes(description))hints.push(description.slice(0,120));
+  if(meta.type==='date')hints.push('날짜 형식: 2024-03-02');
+  else if(meta.type==='month')hints.push('연·월 형식: 2024-03');
+  else if(meta.type==='number'||target?.protocolBinding?.complex?.mode==='number')hints.push('숫자만');
+  else if(meta.type==='url')hints.push('https://로 시작하는 주소');
+  else if(meta.type==='email')hints.push('이메일 주소');
+  else if(meta.type==='tel')hints.push('전화번호');
+  const question=target?.protocolBinding?.question;
+  const max=Number.isInteger(question?.maxLength)&&question.maxLength>0?question.maxLength:(meta.limits??[]).find(limit=>limit.unit==='UTF16')?.max;
+  const min=[question?.minLength,meta.minLength].find(value=>Number.isInteger(value)&&value>0)??null;
+  if(min&&max)hints.push(`${min}~${max}자`);else if(max)hints.push(`최대 ${max}자`);else if(min)hints.push(`최소 ${min}자`);
+  return {...(context&&!label.includes(context)?{context}:{}),...(hints.length?{hint:hints.join(' · ').slice(0,200)}:{}),
+    reason:field.status==='ambiguous'?'ambiguous':'missing'};
 }
 
 // 작업(coverage)마다 칸별로 한 번 읽어 둔 선택지. 사이트 화면의 글자만 담는다.
@@ -44,9 +71,9 @@ export async function discoverGenericChoiceOptions({page,snapshot,coverage,signa
     signal?.throwIfAborted();
     known.set(item.fieldKey,[]);opened++;
     const read=()=>target.handle.evaluate(control=>{
-      const norm=value=>String(value??'').replace(/s+/g,' ').trim();
+      const norm=value=>String(value??'').replace(/\s+/g,' ').trim();
       const visible=element=>element.checkVisibility?.({visibilityProperty:true,opacityProperty:true});
-      const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/s+/)).filter(Boolean);
+      const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/)).filter(Boolean);
       const lists=ids.map(id=>document.getElementById(id)).filter(Boolean);
       const nodes=lists.length?lists.flatMap(list=>[...list.querySelectorAll('[role="option"]')]):[...document.querySelectorAll('[role="option"]')];
       return nodes.filter(node=>visible(node)&&node.getAttribute('aria-disabled')!=='true').map(node=>norm(node.innerText)).filter(Boolean);

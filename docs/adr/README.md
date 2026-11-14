@@ -199,3 +199,4 @@
 | [0170](0170-visible-work-window-and-pet-input.md) | 자동 입력 작업 창 상시 표시와 확인 필요 항목의 말풍선 입력 | 승인 |
 | [0171](0171-photo-auto-crop-and-optional-skip.md) | 증명사진 자동 자르기와 이력에 없는 선택 항목 생략 | 승인 |
 | [0172](0172-input-job-approval-60-minutes.md) | 자동 입력 작업 승인 시간 60분으로 연장 | 승인 |
+| [0173](0173-readback-mismatch-continue.md) | 저장 후 대조 불일치 시 승인 칸이 맞으면 확인 필요로 남기고 계속 진행 | 승인 |

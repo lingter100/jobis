@@ -18,7 +18,7 @@ test('버튼형 선택 칸을 한 번 열어 선택지를 읽고 닫으며, 읽�
         let opens=0;const trigger=document.getElementById('route'),slot=document.getElementById('slot');
         const close=()=>{slot.innerHTML='';trigger.setAttribute('aria-expanded','false');};
         trigger.onclick=()=>{opens++;window.opens=opens;trigger.setAttribute('aria-expanded','true');
-          slot.innerHTML='<div id="list" role="listbox">'+['채용 사이트','지인 추천','기타','기타'].map(t=>'<div role="option">'+t+'</div>').join('')+'</div>';
+          slot.innerHTML='<div id="list" role="listbox">'+['Job sites 채용 사이트','지인 추천','기타','기타'].map(t=>'<div role="option">'+t+'</div>').join('')+'</div>';
           for(const option of slot.querySelectorAll('[role=option]'))option.onclick=()=>{trigger.textContent=option.textContent;close();};};
         document.addEventListener('keydown',event=>{if(event.key==='Escape')close();});
       </script>`);
@@ -37,7 +37,7 @@ test('버튼형 선택 칸을 한 번 열어 선택지를 읽고 닫으며, 읽�
     // 버튼형 칸 하나만 연다. 검색형 입력 칸은 열지 않는다.
     assert.equal(await discoverGenericChoiceOptions({page,snapshot,coverage}),1);
     // 같은 글자가 둘인 선택지는 뺀다. 목록은 닫혀 있고 아무것도 고르지 않았다.
-    assert.deepEqual(genericNeedsInputItems(snapshot,coverage)[0].options,['채용 사이트','지인 추천']);
+    assert.deepEqual(genericNeedsInputItems(snapshot,coverage)[0].options,['Job sites 채용 사이트','지인 추천']);
     assert.equal(await page.getAttribute('#route','aria-expanded'),'false');
     assert.equal((await page.textContent('#route')).trim(),'선택해주세요');
     // 칸마다 한 번만 연다.

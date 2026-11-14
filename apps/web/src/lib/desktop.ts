@@ -49,6 +49,12 @@ export type NeedsInputItem = {
   options: string[];
   /** 날짜 칸이면 말풍선에서 달력(또는 달 고르기)으로 받는다. */
   inputType?: "date" | "month";
+  /** 칸이 속한 묶음 이름(사이트 화면 글자). 칸 이름만으로는 무엇을 묻는지 알기 어려울 때 함께 보여 준다. */
+  context?: string;
+  /** 칸 설명·입력 형식·글자 수 제한. */
+  hint?: string;
+  /** 묻는 이유. ambiguous: 저장 자료 중 어느 것인지 정하지 못함. missing: 저장 자료에 없음. */
+  reason?: "ambiguous" | "missing";
 };
 export type NeedsInputSummary = {
   jobId: string;
