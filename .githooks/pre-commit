@@ -3,6 +3,8 @@
 
 branch=$(git symbolic-ref --short HEAD 2>/dev/null)
 
+sh "$(git rev-parse --show-toplevel)/scripts/check-secret-files.sh" || exit 1
+
 # 충돌 해결 후의 병합 커밋은 허용
 if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
   exit 0
