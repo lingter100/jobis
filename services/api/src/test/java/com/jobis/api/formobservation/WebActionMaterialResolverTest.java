@@ -94,6 +94,27 @@ class WebActionMaterialResolverTest {
     var collegeField=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","학교명","context","대학교","required",true),WebActionInput.Element.class);
     assertThat(resolver.select(collegeField,materials,null,null,value->{}).get("text")).isEqualTo("synthetic-college");
   }
+  @Test void groupNamingASectionWithOneApprovedRecordBindsCommonCaptionsWithoutModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    String training=UUID.randomUUID().toString(),award=UUID.randomUUID().toString(),activity=UUID.randomUUID().toString();
+    var course=boundProfile(training,"name","교육 · 승인 과정 · 교육명","synthetic-course");
+    var institute=boundProfile(training,"organization","교육 · 승인 과정 · 교육기관","synthetic-institute");
+    var prize=boundProfile(award,"name","수상 · 승인 상 · 수상명","synthetic-prize");
+    var club=boundProfile(activity,"organization","활동 · 승인 활동 · 기관","synthetic-club");
+    var materials=List.of(course,institute,prize,club);
+    java.util.function.BiFunction<String,String,WebActionInput.Element> field=(name,context)->new JsonMapper().convertValue(
+        Map.of("ref","e0","tag","input","role","textbox","type","text","name",name,"context",context,"required",true),WebActionInput.Element.class);
+    java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> none=value->{throw new AssertionError("No model request expected");};
+    // 묶음이 구분을 알려 주고 그 구분의 승인 이력이 하나뿐이면, 흔한 다른 이름과 필수 표시가 붙은 이름도 공식 필드로 잇는다.
+    assertThat(resolver.select(field.apply("과정명*","교육이수사항"),materials,null,null,none)).isSameAs(course);
+    assertThat(resolver.select(field.apply("교육기관*","교육이수사항"),materials,null,null,none)).isSameAs(institute);
+    assertThat(resolver.select(field.apply("상훈명*","수상경력"),materials,null,null,none)).isSameAs(prize);
+    assertThat(resolver.select(field.apply("기관 및 조직명*","학내외활동"),materials,null,null,none)).isSameAs(club);
+    verifyNoInteractions(gateway);
+    // 봉사활동처럼 저장 구분이 없는 묶음의 '주관기관'은 활동 이력으로 잇지 않고 기존 판단으로 넘긴다.
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    assertThatThrownBy(()->resolver.select(field.apply("주관기관*","봉사활동"),materials,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
+  }
   @Test void siteProtocolFieldHintSelectsOfficialFieldInsideAllocatedRecordOnly() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급"),WebActionInput.Element.class);
@@ -158,14 +179,17 @@ class WebActionMaterialResolverTest {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
-    for(String context:List.of("학력 1 대학교 전공 1 비주간야간","학력 1 대학교 주야 구분","학력 1 대학교 주간야간 추가질문")) {
+    for(String context:List.of("학력 1 대학교 전공 1 비주간야간","학력 1 대학교 주간야간 추가질문")) {
       var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context",context),WebActionInput.Element.class);
       assertThatThrownBy(()->resolver.select(radio,List.of(original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     }
+    // 묶음 이름의 끝이 표에 적어 둔 흔한 이름('주야 구분')이면 같은 항목으로 잇는다(2026-11-14 그리팅 '대학교 입학구분'·'주/야간 구분').
+    var known=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context","학력 1 대학교 주야 구분"),WebActionInput.Element.class);
+    assertThat(resolver.select(known,List.of(original),"profile:"+row,value->{})).isSameAs(original);
     var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context","학력 1 주간야간"),WebActionInput.Element.class);
     assertThatThrownBy(()->resolver.select(radio,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_MISSING");
     assertThatThrownBy(()->resolver.select(radio,List.of(original,original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
-    verify(gateway,times(5)).suggestMaterials(any());
+    verify(gateway,times(4)).suggestMaterials(any());
   }
   private static List<Map<String,Object>> materials(int size) {
     var values=new ArrayList<Map<String,Object>>();
