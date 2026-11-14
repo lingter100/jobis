@@ -351,6 +351,25 @@ body:has(.pet-root) {
   width: 100%;
   user-select: text;
 }
+/* 무엇을 묻는지: 묶음 이름(작게) 아래에 칸 이름을 굵게 보여 준다. */
+.pet-ask-field {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pet-ask-field em {
+  font-style: normal;
+  font-size: 0.85em;
+  color: #77776f;
+}
+.pet-ask-field strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pet-ask-hint {
+  color: #77776f;
+  overflow-wrap: anywhere;
+}
 .pet-ask:hover {
   border-color: #e2e2de;
 }

@@ -253,8 +253,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // URL 항목의 종류 단추는 주소 칸과 한 세트다. 모델이 따로 누르지 않게 하고, 주소가 들어간 뒤 규약이 고르거나 사용자에게 묻는다.
   if(target.step==='1'&&raw.tag==='button'&&await handle.evaluate(isMrsLinkKindOpener,MRS_LINK_ADDRESS_SELECTOR).catch(()=>false))return {nonActionable:true};
   // 이미 저장된 URL 주소는 규약에 묶이지 않은 일반 칸이라도 저장본과 같으면 '저장된 칸'으로 둔다. 다시 넣지 않고, 변경 없는 단계 판정도 막지 않는다.
-  if(target.step==='1'&&raw.tag==='input'&&typeof raw.state==='string'&&raw.state!==''){
-   const name=await handle.evaluate((e,selector)=>e.matches(selector)?e.getAttribute('name'):null,MRS_LINK_ADDRESS_SELECTOR).catch(()=>null);
+  // 포트폴리오의 URL 칸도 같다. 저장본과 같은 값을 '비교가 필요한 기존 값'으로 두면 '다음'이 막히고 모델이 빈 행을 추가한다(2026-11-14 윈스 2단계 재실행).
+  if(raw.tag==='input'&&typeof raw.state==='string'&&raw.state!==''){
+   const name=await handle.evaluate((e,selector)=>e.matches(selector)||/^portfolioGroupAnswer\.portfolioFileAnswers\.[0-9]+\.url$/.test(e.getAttribute('name')??'')
+     ?e.getAttribute('name'):null,MRS_LINK_ADDRESS_SELECTOR).catch(()=>null);
    if(name&&at(before,name.split('.'))===raw.state&&!(state.unboundTexts??[]).includes(raw.state))return {preserved:true,bindingSha256:draftManifestHash({name})};
   }
   // 상단 단계 탭도 사이트가 현재 단계 저장 요청을 보낸다. 대조 경로가 있는 '다음'으로만 단계를 옮긴다.
@@ -264,7 +266,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    if(slot){if(slot.pickerAlias)return{nonActionable:true};
     // 포트폴리오 칸은 파일이나 URL 중 하나를 받는다. 이 작업이 넣고 확인한 승인 URL이 이미 들어 있으면 그 칸은 채워진 것이다.
     // 파일 첨부 후보에서만 빼고 작업을 끝내지 않는다(2026-11-14 윈스 2단계). 그 밖의 값이 들어 있으면 지금처럼 멈춘다.
-    if(slot.conflictingUrl){fail((state.unboundTexts??[]).includes(slot.url),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');return {nonActionable:true};}
+    // 이전 실행에서 저장된 URL은 이 작업의 입력 목록에 없다. 화면 값이 저장본과 같으면 위의 URL 주소 칸처럼 저장된 칸으로 둔다(2026-11-14 윈스 재실행).
+    if(slot.conflictingUrl){fail((state.unboundTexts??[]).includes(slot.url)||
+      at(before,['portfolioGroupAnswer','portfolioFileAnswers',String(slot.fileIndex),'url'])===slot.url,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');return {nonActionable:true};}
     const field={kind:'FILE',label:slot.label,filePurpose:'PORTFOLIO',fileIndex:slot.fileIndex},b=mrsFileBinding(state.before.config,field);
     fail(!at(before,b.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
     return fileDescription(handle,{...raw,visible:true,name:slot.label+' '+(slot.fileIndex+1)+' 파일 첨부',context:slot.label},{...b,name:b.path.join('.'),field},includeRecorded);
@@ -608,7 +612,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   for(const row of await pendingMrsLinkKinds(page)){
    const known=(state.unboundTexts??[]).includes(row.url)?mrsKnownLinkKind(row.url):null;
    if(known&&!linkKindTried.has(row.index)){linkKindTried.add(row.index);if(await chooseMrsLinkKind(page,row.index,known))continue;}
-   items.push({fieldKey:'mrs-link-kind-'+row.index,label:'URL 종류'+(row.index?' '+(row.index+1):''),required:true,kind:'select',options:[...MRS_LINK_KINDS]});
+   items.push({fieldKey:'mrs-link-kind-'+row.index,label:'URL 종류'+(row.index?' '+(row.index+1):''),required:true,kind:'select',options:[...MRS_LINK_KINDS],
+    context:'기본정보의 URL 항목',hint:'넣은 URL 주소가 어떤 종류인지 골라 주세요',reason:'missing'});
   }
   return items;
  }
@@ -698,7 +703,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // 시험을 고르면 화면이 채우는 만점기준처럼, 승인 선택에서 사이트가 파생한 칸. 승인 자료가 없으므로 모델에게 보여 주지 않고 그대로 둔다.
   siteDerivedField:t=>/^languageGroupAnswer\.languageExamAnswers\.\d+\.examScore\.perfectScore$/.test(t?.protocolBinding?.complex?t.protocolBinding.name:''),
   // 이 단계에서 확인한 입력·첨부·새 행이 없으면 임시저장으로 보낼 승인 내용이 없다.
-  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length,
+  // 사용자가 말풍선으로 넣은 값만 있는 단계도 저장할 것이 있다(2026-11-14 윈스 4단계: 자기소개서만 입력한 뒤 저장을 막아 모델이 멈췄다).
+  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length&&
+    !Object.keys(state.userFields??{}).length&&!(state.unboundTexts??[]).length,
   // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.
   sessionExtensionRef:async snapshot=>{
    if(Date.now()-(state.sessionExtensionAt??0)<600000)return null;

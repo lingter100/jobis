@@ -248,7 +248,8 @@ export function buildMrsDraftPlan({
   require(
     Buffer.isBuffer(body) &&
       body.length < 2000000 &&
-      receipts.length > 0 &&
+      // 사용자가 말풍선으로 넣은 칸이나 규약 밖 승인 원문만 있는 단계는 규약 입력 영수증이 없다(2026-11-14 윈스 4단계 자기소개서).
+      (receipts.length > 0 || userPaths.length > 0 || approvedTexts.length > 0) &&
       receipts.length <= 180,
   );
   const payload = JSON.parse(body.toString());

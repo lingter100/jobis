@@ -42,3 +42,12 @@ test('말풍선 입력값을 선택 목록·글자 칸·버튼형 목록에 넣�
     assert.deepEqual(fields.map(row=>row.status),['user_filled','user_filled','user_filled']);
   }finally{await browser.close();}
 });
+test('말풍선 항목에 칸이 속한 묶음·입력 형식·묻는 이유를 덧붙이고 칸 이름에 이미 있는 묶음은 뺀다',async()=>{
+  const {genericNeedDetail}=await import('../src/generic-user-input.mjs');
+  assert.deepEqual(genericNeedDetail({label:'첨부파일을 추가하거나 URL을 입력해주세요.',status:'ambiguous'},{context:' 포트폴리오 ',description:'',type:'url'},null),
+    {context:'포트폴리오',hint:'https://로 시작하는 주소',reason:'ambiguous'});
+  assert.deepEqual(genericNeedDetail({label:'학력 1 대학교 전공 1 석차값',status:'unavailable'},{context:'학력 1 대학교',type:'text'},{protocolBinding:{complex:{mode:'number'}}}),
+    {hint:'숫자만',reason:'missing'});
+  assert.deepEqual(genericNeedDetail({label:'1. 지원 동기',status:'ambiguous'},{context:'자기소개서',type:'textarea'},{protocolBinding:{question:{minLength:100,maxLength:1000}}}),
+    {context:'자기소개서',hint:'100~1000자',reason:'ambiguous'});
+});

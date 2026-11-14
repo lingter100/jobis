@@ -17,8 +17,35 @@ function genericFieldNeeds(snapshot,coverage){
     const options=choice?(meta.options?.length?meta.options.filter(option=>!option.disabled).map(option=>option.label):
       (target?.protocolBinding?.basic?.options??target?.protocolBinding?.complex?.options??[]).map(option=>option.label)):[];
     return {fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:field.kind==='file'?'file':choice?'select':'text',
-      options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60)};
+      options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60),
+      ...genericNeedDetail(field,meta,target)};
   });
+}
+
+/**
+ * 말풍선이 무엇을 묻는지 알 수 있게 칸 주변 정보를 덧붙인다(2026-11-14 사용자 지적: 칸 이름 하나만 보여 줘 무엇을 넣으라는지 알 수 없다).
+ * 사이트 화면에 보이는 글자와 칸 제약만 담는다. 저장 자료의 원문은 담지 않는다.
+ * - context: 칸이 속한 묶음 이름(예: '포트폴리오', '학력 1 대학교'). 칸 이름에 이미 들어 있으면 뺀다.
+ * - hint: 칸 설명·입력 형식·글자 수 제한.
+ * - reason: 'ambiguous'(저장 자료 중 어느 것인지 못 정함) | 'missing'(저장 자료에 없음).
+ */
+export function genericNeedDetail(field,meta,target){
+  const clean=value=>typeof value==='string'?value.replace(/\s+/g,' ').trim():'';
+  const label=clean(field.label),context=clean(meta.context).slice(0,80),hints=[];
+  const description=clean(meta.description);
+  if(description&&description!==label&&!label.includes(description))hints.push(description.slice(0,120));
+  if(meta.type==='date')hints.push('날짜 형식: 2024-03-02');
+  else if(meta.type==='month')hints.push('연·월 형식: 2024-03');
+  else if(meta.type==='number'||target?.protocolBinding?.complex?.mode==='number')hints.push('숫자만');
+  else if(meta.type==='url')hints.push('https://로 시작하는 주소');
+  else if(meta.type==='email')hints.push('이메일 주소');
+  else if(meta.type==='tel')hints.push('전화번호');
+  const question=target?.protocolBinding?.question;
+  const max=Number.isInteger(question?.maxLength)&&question.maxLength>0?question.maxLength:(meta.limits??[]).find(limit=>limit.unit==='UTF16')?.max;
+  const min=[question?.minLength,meta.minLength].find(value=>Number.isInteger(value)&&value>0)??null;
+  if(min&&max)hints.push(`${min}~${max}자`);else if(max)hints.push(`최대 ${max}자`);else if(min)hints.push(`최소 ${min}자`);
+  return {...(context&&!label.includes(context)?{context}:{}),...(hints.length?{hint:hints.join(' · ').slice(0,200)}:{}),
+    reason:field.status==='ambiguous'?'ambiguous':'missing'};
 }
 
 /** 칸에 보이는 글자. 버튼형 선택 칸은 표시 글자, 입력 칸은 값을 읽는다. */
