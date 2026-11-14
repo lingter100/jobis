@@ -237,6 +237,7 @@ if (!app.requestSingleInstanceLock()) {
           needsInputSummary = next;sendNeedsInput();
           // 입력 칸은 전체 보기에만 들어간다. 숨겼거나 작게 접어 둔 비스람쥐도 펴서 보여 준다.
           if (next && petControl && petControl.state().mode !== "full") petControl.setMode("full");
+          petControl?.setAsking(!!next);
         },
       });
       await window.loadURL(WEB_ORIGIN + "/");
@@ -346,6 +347,7 @@ if (!app.requestSingleInstanceLock()) {
         trayMenu();
         // 비스람쥐 창이 준비되기 전에 확인 필요 항목이 먼저 왔으면 펴 둔다.
         if (needsInputSummary && petControl.state().mode !== "full") petControl.setMode("full");
+        petControl.setAsking(!!needsInputSummary);
         void pet.loadURL(WEB_ORIGIN + "/pet/");
       }
     })
