@@ -388,10 +388,15 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           while(Date.now()<deadline && (browserPending||state.pending.size-staleReads()||Date.now()-state.lastActivity<120)){
             await wait(30);browserPending=await networkProgress.pending();
           }
+          // 기다림이 끝난 뒤(아래 확인을 하는 사이)에 페이지가 새로 시작한 조회는 이 동작의 결과가 아니다. 끝난 시점까지 시작된 요청만 센다
+          // (2026-11-14 윈스 전공 검색: 기다림이 끝난 직후 시작된 조회 하나 때문에 입력이 실패로 처리됨).
+          const settledAt=Date.now();
           await assertCurrent();
           const authenticationHandoff=!!navigation && state.entryOnly && allowEntryNavigation() &&
             await entryAuthenticationCheck(navigation.popup??page);
-          const unfinishedRequests=state.pending.size-staleReads();
+          const lateReads=[...state.pending].filter(request=>!state.sent.has(request)&&!request.isNavigationRequest()&&
+            ['xhr','fetch'].includes(request.resourceType())&&(startedAt.get(request)??0)>settledAt).length;
+          const unfinishedRequests=Math.max(0,state.pending.size-staleReads()-lateReads);
           if(ended || Date.now()>=expiry&&!withoutWrite() || browserPending || unfinishedRequests || state.blocked.length ||
             // 제출만 막기(기본)에서는 진입 클릭 중 페이지가 다른 출처로 보낸 부수 쓰기(통계 등)를 막기만 하고 클릭 실패로 세지 않는다.
             // 같은 창에서 지원서로 넘어가는 사이트는 새 창 이동이 없어, 이런 요청 하나로 진입이 간헐적으로 실패했다(2026-11-14 토스 '지원하기').
