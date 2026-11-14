@@ -253,8 +253,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // URL 항목의 종류 단추는 주소 칸과 한 세트다. 모델이 따로 누르지 않게 하고, 주소가 들어간 뒤 규약이 고르거나 사용자에게 묻는다.
   if(target.step==='1'&&raw.tag==='button'&&await handle.evaluate(isMrsLinkKindOpener,MRS_LINK_ADDRESS_SELECTOR).catch(()=>false))return {nonActionable:true};
   // 이미 저장된 URL 주소는 규약에 묶이지 않은 일반 칸이라도 저장본과 같으면 '저장된 칸'으로 둔다. 다시 넣지 않고, 변경 없는 단계 판정도 막지 않는다.
-  if(target.step==='1'&&raw.tag==='input'&&typeof raw.state==='string'&&raw.state!==''){
-   const name=await handle.evaluate((e,selector)=>e.matches(selector)?e.getAttribute('name'):null,MRS_LINK_ADDRESS_SELECTOR).catch(()=>null);
+  // 포트폴리오의 URL 칸도 같다. 저장본과 같은 값을 '비교가 필요한 기존 값'으로 두면 '다음'이 막히고 모델이 빈 행을 추가한다(2026-11-14 윈스 2단계 재실행).
+  if(raw.tag==='input'&&typeof raw.state==='string'&&raw.state!==''){
+   const name=await handle.evaluate((e,selector)=>e.matches(selector)||/^portfolioGroupAnswer\.portfolioFileAnswers\.[0-9]+\.url$/.test(e.getAttribute('name')??'')
+     ?e.getAttribute('name'):null,MRS_LINK_ADDRESS_SELECTOR).catch(()=>null);
    if(name&&at(before,name.split('.'))===raw.state&&!(state.unboundTexts??[]).includes(raw.state))return {preserved:true,bindingSha256:draftManifestHash({name})};
   }
   // 상단 단계 탭도 사이트가 현재 단계 저장 요청을 보낸다. 대조 경로가 있는 '다음'으로만 단계를 옮긴다.
