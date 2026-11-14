@@ -38,6 +38,8 @@ export const genericModelElements=modelElements;
  * 승인 시간(60분, ADR-0172)은 진행 중일 때 쓸 수 있는 한도다. 멈춘 채로 그 시간을 붙잡지 않는다.
  * 사람을 기다리는 구간(채용 사이트 로그인, 말풍선 입력)은 15분, 아무 진행 없는 상태는 5분이 지나면 멈추고 창을 보관한다.
  */
+/** 지원서 진행에 쓰이는 단추 이름. 이 밖의 일반 단추는 입력을 시작한 화면에서 누르지 않는다. */
+const GENERIC_PROGRESS_BUTTON=/저장|다음|이전|추가|삭제|제거|등록|검색|찾기|조회|첨부|업로드|파일|선택|직접\s*입력|적용|완료|닫기|취소|확인|수정|펼치|접기|더\s*보기|save|next|prev|back|add|remove|delete|search|find|upload|attach|file|browse|select|choose|apply|ok|close|cancel|done|continue|edit|more/i;
 export const GENERIC_PERSON_WAIT_LIMIT_MS=15*60*1000;
 export const GENERIC_STALL_LIMIT_MS=5*60*1000;
 
@@ -526,7 +528,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const hideEmptySave=!!protocol?.nothingToSave?.()&&(journal.emptySaveNotices??[]).some(row=>row.pageUrl===emptySaveUrl);
       // 사람이 직접 채운 칸은 다시 고르지 않는다.
       const userFilledRefs=coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.elementRef);
+      // 지원서 밖으로 나가는 링크라 누르지 않은 것은 다시 보여 주지 않는다. 알려 줘도 모델이 같은 링크를 되풀이해 골라 작업이 멈췄다
+      // (2026-11-14 그리팅: 화면 아래 'Greeting' 링크를 세 번 고름). 입력 칸·단추는 숨기지 않는다.
+      const formStarted=coverage.currentFields(snapshot).some(field=>field.status==='confirmed');
+      const skippedLinks=new Set((journal.skippedControls??[]).filter(row=>row.reason==='PC_GENERIC_LINK_ORIGIN_CHANGED').map(row=>row.name));
       const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref)&&!derivedRefs.includes(e.ref)&&!userFilledRefs.includes(e.ref)&&
+        !(e.tag==='a'&&skippedLinks.has(String(e.name??'').slice(0,60)))&&
+        !(e.tag==='button'&&(journal.plainButtonRejections??[]).some(row=>row.name===String(e.name??'').slice(0,60)&&row.pageUrl===session.page.url()))&&
+        // 이 화면에서 승인 값을 하나라도 넣은 뒤에는 다른 화면으로 가는 링크(상단 메뉴·내려받기 등)를 보여 주지 않는다.
+        // 넣을 것이 떨어진 모델이 '채용 안내' 같은 메뉴 링크를 눌러 지원서를 벗어나려 했다(2026-11-14 그리팅). 저장·다음·이전 이름의 링크는 남긴다.
+        !(e.tag==='a'&&formStarted&&!GENERIC_DRAFT.test(e.name??'')&&!/^(?:다음|다음 단계|이전|next|continue|previous|back)$/i.test(String(e.name??'').trim()))&&
+        // 이미 채웠는데 누르기만 하려던 글 칸도 다시 보여 주지 않는다.
+        !((journal.textClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&field.status==='confirmed'&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey);})())&&
         !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
@@ -737,7 +751,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         const field=coverage.field(snapshot,chosen.ref);
         if(field){
           journal.comboboxClickRejections??=[];
-          genericRequire(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length<3,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
+          // 이미 승인 값으로 고른 선택 칸을 다시 누르려는 것이면, 거절하고 다음부터 그 칸을 보여 주지 않는다(2026-11-14 그리팅 성별: 세 번 눌러 멈춤).
+          if(field.status==='confirmed'){journal.textClickRejections??=[];journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});}
+          else genericRequire(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length<3,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
           journal.comboboxClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
           const noMaterial=['unavailable','ambiguous'].includes(field.status);
           history.push(JSON.stringify({event:'validation_feedback',result:noMaterial?'selection_field_left_unchanged':'material_selection_action_required',ref:chosen.ref,
@@ -745,6 +761,33 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:noMaterial?'No approved material was chosen for this selection field. Leave it unchanged and do not open it. Continue with the other fields.'
               :'Do not click this selection field open. Use the select action on it so the approved material is resolved and compared before choosing.'}));
           await persist('combobox_click_rejected');await snapshot.close();snapshot=null;continue;
+        }
+      }
+      // 승인 값을 넣기 시작한 화면에서, 칸이 아니고 진행(저장·다음·추가·첨부·검색 등)과도 무관한 일반 단추는 누르지 않는다.
+      // 넣을 것이 떨어진 모델이 국가번호 단추 같은 것을 눌러 막힌 요청 하나로 작업이 끝났다(2026-11-14 그리팅 '🇰🇷 +82').
+      // 누르지 않고 알려 준 뒤 다음부터 보여 주지 않는다. 규약이 묶은 제어와 선택지·탭·라디오·체크는 해당하지 않는다.
+      if(proposal.suggestion.action==='click'&&!requiredAction&&chosen&&formStarted&&(chosen.tag==='button'&&(!chosen.role||chosen.role==='button'))&&
+        !snapshot.targets.get(chosen.ref)?.protocolBinding&&!coverage.field(snapshot,chosen.ref)&&!GENERIC_DRAFT.test(chosen.name??'')&&
+        !GENERIC_PROGRESS_BUTTON.test(String(chosen.name??''))){
+        journal.plainButtonRejections??=[];
+        genericRequire(journal.plainButtonRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+        journal.plainButtonRejections.push({name:String(chosen.name??'').slice(0,60),pageUrl:session.page.url(),sequence,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'control_not_usable',ref:chosen.ref,write_dispatched:false,
+          instruction:'This button is not a form field and does not save or advance the form. It was not clicked. Continue with remaining fields; if nothing remains that has approved material, respond with done or needs_user_input.'}));
+        await persist('plain_button_rejected');await snapshot.close();snapshot=null;continue;
+      }
+      // 글 입력 칸을 '누르기'만 하는 것은 아무 일도 하지 않는다. 누르지 않고 알려 준 뒤, 이미 채운 칸이면 다음부터 보여 주지 않는다
+      // (2026-11-14 그리팅 '지원 경로': 값을 넣은 글 칸을 되풀이해 눌러 진행 없음으로 멈춤).
+      if(proposal.suggestion.action==='click'&&!requiredAction&&chosen&&chosen.role!=='combobox'&&!snapshot.targets.get(chosen.ref)?.protocolBinding&&
+        (chosen.tag==='textarea'||chosen.tag==='input'&&!['checkbox','radio','file','button','submit','image','reset'].includes(chosen.type??'text'))){
+        const field=coverage.field(snapshot,chosen.ref);
+        if(field){
+          journal.textClickRejections??=[];
+          genericRequire(journal.textClickRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+          journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'text_field_click_not_needed',ref:chosen.ref,write_dispatched:false,
+            instruction:'Clicking a text field does nothing. It was not clicked. If it needs a value use the fill action; if it is already filled, continue with other fields or finish.'}));
+          await persist('text_click_rejected');await snapshot.close();snapshot=null;continue;
         }
       }
       const completed=await genericCompletedAction({snapshot,action:proposal.suggestion,coverage,receipts,
@@ -1037,6 +1080,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
           history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
             instruction:'Leave this optional checkbox unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
+          await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        // 중앙이 고른 승인 파일의 용도·형식이 이 첨부 칸과 맞지 않으면(예: 사진 칸에 이력서) 넣지 않는다. 작업 전체를 끝내지 않고
+        // 그 칸만 확인 필요로 남긴 채 다른 칸을 이어간다(2026-11-14 그리팅 다우데이타 '사진': 승인 파일에 사진이 없음).
+        if(['PC_GENERIC_FILE_PURPOSE_UNCONFIRMED','PC_GENERIC_FILE_TYPE_MISMATCH'].includes(error?.code??error?.message)&&!authorizationAttempted&&!snapshot.used&&field&&
+          chosen.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:error.code??error.message});
+          history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
+            instruction:'No approved file fits this attachment field. Leave it empty. Continue with other fields. This field still requires review.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
         // 필수 칸도 자료가 없거나 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
