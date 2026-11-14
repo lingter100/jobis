@@ -164,7 +164,8 @@ function useScene(): Scene {
     return () => clearTimeout(timer);
   }, [demo, step]);
 
-  // 같은 공고에 작업이 여러 번 있으면 가장 최근 것만 본다. 그중 가장 먼저 알릴 것 하나를 고른다.
+  // 같은 공고에 작업이 여러 번 있으면 가장 최근 것만 본다. 그중 가장 최근에 시작한 작업 하나를 알린다.
+  // 알림 순위로 먼저 고르면, 멈춘 이전 공고가 지금 진행 중인 공고를 가려 말풍선이 이전 회사에 머문다(2026-11-14).
   const latest = new Map<string, InputJob>();
   [...jobs]
     .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))
@@ -172,7 +173,11 @@ function useScene(): Scene {
   const top = signedIn
     ? [...latest.values()]
         .filter((job) => JOB[job.state])
-        .sort((a, b) => JOB[a.state].rank - JOB[b.state].rank)[0]
+        .sort(
+          (a, b) =>
+            Date.parse(b.expiresAt) - Date.parse(a.expiresAt) ||
+            JOB[a.state].rank - JOB[b.state].rank,
+        )[0]
     : undefined;
   // 말풍선에 회사 이름을 쓰려고 그 공고 하나만 읽는다 (전체 공고 목록은 이 작은 창에서 받지 않는다).
   const posting = useJobPosting(top?.postingId ?? null);
