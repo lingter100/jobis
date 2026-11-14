@@ -541,6 +541,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 이미 채웠는데 누르기만 하려던 글 칸도 다시 보여 주지 않는다.
         !((journal.textClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
           return !!field&&field.status==='confirmed'&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey);})())&&
+        // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
+        // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
+        !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.materialLeftAsIs.some(row=>row.key===field.fieldKey);})())&&
         !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
