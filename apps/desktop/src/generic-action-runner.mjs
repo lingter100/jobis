@@ -675,6 +675,25 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           await persist('optional_fields_left_empty');await snapshot.close();snapshot=null;continue;
         }
       }
+      // 모델이 끝내려 하는데 손대지 않은 빈 필수 칸이 남아 있으면 '자료 없음'으로 표시해 말풍선으로 묻는다. 칸마다 한 번만 한다
+      // (2026-11-14 토스 '채용 공고를 접한 경로': 필수인데 미처리로 남은 채 작업이 끝남). 파일 칸은 아래의 파일 재검토가 맡는다.
+      if(!recoveryOnly&&!!userInput?.take&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+        const askRefs=[];
+        for(const field of coverage.currentFields(snapshot)){
+          const element=observation.elements.find(row=>row.ref===field.elementRef);
+          if(!field.required||field.status!=='unprocessed'||field.kind==='file'||!element||element.type==='file'||element.valuePresent!==false||
+            coverage.identityAmbiguous(snapshot,field.elementRef)||(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey))continue;
+          coverage.resolution(snapshot,field.elementRef,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_MISSING',cause:'REQUIRED_LEFT_UNPROCESSED'});
+          askRefs.push(field.elementRef);}
+        if(askRefs.length){
+          history.push(JSON.stringify({event:'material_resolution',result:'required_field_needs_person',refs:askRefs,write_dispatched:false,
+            instruction:'These empty required fields have no approved material. The person will be asked for them. Do not fill or review them. Continue with any other remaining field; otherwise finish.'}));
+          await persist('required_fields_need_person');await snapshot.close();snapshot=null;continue;
+        }
+      }
       if(!recoveryOnly&&['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
         const completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         const reconsider=genericFileReconsideration({action:proposal.suggestion.action,completion,observation,
