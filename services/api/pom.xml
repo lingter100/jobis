@@ -19,6 +19,9 @@
 
   <properties>
     <java.version>21</java.version>
+    <!-- 현재 Boot 기본값 이후 공개된 Tomcat·Jackson 보안 수정 버전을 적용한다. -->
+    <tomcat.version>11.0.27</tomcat.version>
+    <jackson-bom.version>3.1.7</jackson-bom.version>
   </properties>
 
   <dependencies>
