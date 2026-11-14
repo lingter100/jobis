@@ -85,7 +85,7 @@ export function describeGenericElement(element) {
   // for·ARIA 연결 없이 label과 입력칸을 같은 작은 영역에 둔 양식(예: <div><label>이메일</label><div><input></div></div>).
   // 그 영역에 입력칸이 이것 하나, label이 하나뿐일 때만 그 label을 이름으로 쓴다.
   // 여러 칸이 한 제목을 나눠 쓰거나 label이 다른 칸에 연결돼 있으면 쓰지 않는다(어느 칸의 이름인지 보장할 수 없다).
-  let nearLabel='';
+  let nearLabel='',nearLabelNode=null;
   if(!labels.length&&(tag==='textarea'||tag==='select'||tag==='input'&&['text','search','email','tel','url','number','date','month',''].includes(nativeType))){
     let box=element.parentElement;
     for(let depth=1;box&&depth<=4;depth++,box=box.parentElement){
@@ -98,7 +98,7 @@ export function describeGenericElement(element) {
       if(candidate.control&&candidate.control!==element||candidate.closest('[hidden],[inert],[aria-hidden="true"]')||
         !candidate.checkVisibility({visibilityProperty:true,opacityProperty:true}))break;
       const value=labelText(candidate);
-      if(value&&value.length<=200)nearLabel=value;
+      if(value&&value.length<=200){nearLabel=value;nearLabelNode=candidate;}
       break;
     }
   }
@@ -106,6 +106,10 @@ export function describeGenericElement(element) {
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
     (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
+  // 필수 표시를 입력칸이 아니라 이름표에만 두는 화면이 있다(예: <label data-…-required-state>, 점은 CSS로 그림. 2026-11-14 토스).
+  // 이 칸의 이름으로 쓴 label에 이름이 required를 담은 속성이 있고 값이 false가 아니면 필수로 본다.
+  const labelRequired=[...labels,...(nearLabelNode?[nearLabelNode]:[])].some(node=>[...node.attributes].some(attribute=>
+    /required/i.test(attribute.name)&&attribute.value.trim().toLowerCase()!=='false'));
   const fieldset = element.closest('fieldset');
   // 기간 단축 버튼은 별도 답변이 아니라 다른 날짜 값을 계산해 덮는 제어다.
   // 승인 날짜를 그대로 입력하는 작업에서는 자료 연결 없는 계산 버튼을 누르지 않는다.
@@ -153,7 +157,7 @@ export function describeGenericElement(element) {
     calendarTrigger:(tag==='button'||role==='button')&&element.getAttribute('aria-haspopup')==='grid',
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required,
+    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired,
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
     limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),
