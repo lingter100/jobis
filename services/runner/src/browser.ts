@@ -55,8 +55,7 @@ export class BrowserRunner {
             || !/login|signin|sign-in|auth|session|certif/i.test(target.pathname))) { await route.abort(); return; }
       try {
         if (!redirectGuard) throw new Error("RUNNER_REDIRECT_GUARD_UNAVAILABLE");
-        await redirectGuard.ensureFrame(req.frame());
-        await route.continue(); // 실제 연결 IP는 TLS proxy에서 강제 검사한다.
+        await redirectGuard.continueRequest(route); // 실제 연결 IP는 TLS proxy에서 강제 검사한다.
       } catch { await route.abort().catch(() => {}); }
     });
     const page = await context.newPage();
