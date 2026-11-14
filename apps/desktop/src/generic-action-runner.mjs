@@ -34,6 +34,13 @@ import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversib
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
 export const genericModelElements=modelElements;
 
+/**
+ * 승인 시간(60분, ADR-0172)은 진행 중일 때 쓸 수 있는 한도다. 멈춘 채로 그 시간을 붙잡지 않는다.
+ * 사람을 기다리는 구간(채용 사이트 로그인, 말풍선 입력)은 15분, 아무 진행 없는 상태는 5분이 지나면 멈추고 창을 보관한다.
+ */
+export const GENERIC_PERSON_WAIT_LIMIT_MS=15*60*1000;
+export const GENERIC_STALL_LIMIT_MS=5*60*1000;
+
 /** 모델 호출 전 분량 검증 실패를 행동 실패나 모델 오답으로 바꾸지 않는다. */
 export function genericActionFailureCode(error) {
   const code=error?.code??error?.message;
@@ -174,6 +181,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   const localSignal=controller.signal,key='generic-job-'+job.id;
   const pageStack=[];
+  // 진행 감시: 마지막으로 한 동작을 시작한 시각, 사람을 기다리는 중인지와 그 시작 시각.
+  let lastProgress=Date.now(),waitingForPerson=false,personWaitStarted=0,stalled=false,waitTimedOut=false;
   let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
     sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
   let finishing=false;
@@ -201,7 +210,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     persist:()=>persist('receipt_delivery')});
   const preserve=async reason=>{
     const outage=!!unavailableFailure&&reason===genericActionFailureCode(unavailableFailure);
-    const approvalExpired=reason==='PC_INPUT_SESSION_EXPIRED'&&typeof assertPreservationOwner==='function';
+    // 승인 시간이 끝나면 중앙이 작업 상태를 먼저 바꿔 '상태 변경'으로 보일 수 있다. 만료 시각이 지났으면 같은 만료로 다뤄
+    // 채우던 창을 닫지 않고 보관한다(2026-11-14 윈스: 2단계 입력 중 만료돼 채운 화면이 닫힘).
+    const approvalExpired=(reason==='PC_INPUT_SESSION_EXPIRED'||reason==='PC_INPUT_JOB_STATE_CHANGED'&&Date.now()>=Date.parse(job.expiresAt))&&
+      typeof assertPreservationOwner==='function';
     // 정책을 바꾸는 사이(로그인 직후 재개 준비 등)에 멈춰도 창을 닫지 않고 보관한다. 이 구간에는 차단을 걸지 않는다.
     // 닫힌 이전 정책의 route가 모든 요청을 막지 않도록 그대로 통과시키는 route를 위에 둔다
     // (2026-11-13 사용자 지시: 예상치 못한 화면에서 창을 내리지 말고, 차단 없이 분석·이어가기가 가능해야 한다).
@@ -268,7 +280,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     sequence=resumeState?.sequence??0;
     coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
-    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(async error=>{
+    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}
+      // 사람을 기다리는 중이 아닌데 한 동작도 진행하지 못한 채 시간이 지나면 멈춘다(끝나지 않는 화면 읽기 등).
+      if(!waitingForPerson&&Date.now()-lastProgress>GENERIC_STALL_LIMIT_MS){stalled=true;controller.abort();return;}
+      // 진입 로그인 창처럼 대기 루프가 이 파일 밖에 있는 구간도 같은 한도를 적용한다.
+      if(waitingForPerson&&Date.now()-personWaitStarted>GENERIC_PERSON_WAIT_LIMIT_MS+30000){waitTimedOut=true;controller.abort();return;}
+      void ping().catch(async error=>{
       if(finishing)return;
       // 작업 승인 만료는 쓰기를 멈추지만, 로그인된 미저장 창까지 지우는 취소 신호는 보내지 않는다.
       // 진행 중인 동작도 다음 check에서 만료를 검사하고 읽기 전용 보존 경로로 들어간다.
@@ -278,7 +295,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await session?.interactiveWindow?.hide?.().catch(()=>{});
       }else if(error?.message==='PC_INPUT_SESSION_EXPIRED')stopHeartbeat();else controller.abort();
     });},10000);
-    const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
+    const authChanged=async required=>{await check();
+      if(required&&!waitingForPerson)personWaitStarted=Date.now();
+      waitingForPerson=!!required;if(!required)lastProgress=Date.now();
+      await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
     const recoverySource=program.protocolRecoverySourceJobId?
       await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
@@ -336,6 +356,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     };
     const handoff=async()=>{
       if(!interactionCheckpoint)return false;
+      // 사람이 창을 넘겨받아 직접 고치는 동안은 진행 없음으로 보지 않는다. 넘겨받지 않으면 바로 돌아온다.
+      // 직접 고치는 시간에는 대기 한도를 걸지 않는다(사람이 작업 중이므로 끊지 않는다).
+      const idleBefore=waitingForPerson,startedBefore=personWaitStarted;waitingForPerson=true;personWaitStarted=Number.MAX_SAFE_INTEGER;
+      try{return await handoffCheckpoint();}finally{waitingForPerson=idleBefore;personWaitStarted=startedBefore;lastProgress=Date.now();}
+    };
+    const handoffCheckpoint=async()=>{
       let before;
       const result=await interactionCheckpoint({
         signal:localSignal,assertCurrent:check,
@@ -364,6 +390,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       return result?.yielded===true;
     };
     for(let step=sequence;step<program.maxSteps;step++) {
+      lastProgress=Date.now();
       // 새 창이 닫히면(사이트가 할 일을 마치고 닫은 경우) 그 창을 연 이전 창으로 돌아가 이어서 한다.
       if(session.page.isClosed()&&pageStack.length){
         await snapshot?.close();snapshot=null;
@@ -388,12 +415,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         try{
           await session.page.reload({waitUntil:'domcontentloaded',timeout:30000}).catch(()=>{});
           // 로그인한 창이 아니라 사람이 연 새 탭에서 이어갈 수도 있다. 그 탭이 열리면 원래 창의 로그인 확인은 멈춘다.
+          const waitStarted=Date.now();waitingForPerson=true;personWaitStarted=waitStarted;
           while(!session.page.isClosed()&&!humanOpened.some(opened=>!opened.isClosed())&&
               await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
             // 서버는 로그인 대기(waiting_auth) 중의 실행 프로그램 조회를 INPUT_JOB_STATE_CHANGED로 거절한다.
             // 대기 중에는 회원·만료만 확인하고(작업 상태는 heartbeat가 확인), 프로그램은 재개 뒤에 확인한다(2026-11-13 윈스 단계 시험).
-            await check();await new Promise(resolve=>setTimeout(resolve,2000));}
-        }finally{authContext.off('page',onHumanPage);allowGenericHumanWindows(authContext,false);}
+            await check();genericRequire(Date.now()-waitStarted<GENERIC_PERSON_WAIT_LIMIT_MS,'PC_INPUT_WAIT_TIMEOUT');
+            await new Promise(resolve=>setTimeout(resolve,2000));}
+        }finally{waitingForPerson=false;lastProgress=Date.now();authContext.off('page',onHumanPage);allowGenericHumanWindows(authContext,false);}
         // 사람이 연 탭은 닫지 않는다. 가장 나중에 연, 아직 열린 탭을 작업 창으로 이어받는다(2026-11-13 사용자 결정: 탭 수·여는 창·출처 제한 없음).
         const humanTab=humanOpened.filter(opened=>!opened.isClosed()).at(-1);
         if(humanTab){
@@ -595,7 +624,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(pending.length&&leaving){
           notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
           await snapshot.close();snapshot=null;
-          while(!userInput.hasPending()){await check();await new Promise(resolve=>setTimeout(resolve,2000));}
+          {const waitStarted=Date.now();waitingForPerson=true;personWaitStarted=waitStarted;
+            try{while(!userInput.hasPending()){await check();
+              genericRequire(Date.now()-waitStarted<GENERIC_PERSON_WAIT_LIMIT_MS,'PC_INPUT_WAIT_TIMEOUT');
+              await new Promise(resolve=>setTimeout(resolve,2000));}}
+            finally{waitingForPerson=false;lastProgress=Date.now();}}
           notify('applying','입력해 주신 값을 넣고 이어갑니다.');continue;
         }}
       const recoveryOnly=protocol?.adapter==='mrs-step.v1'&&!!protocol.state.recovery;
@@ -1140,7 +1173,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     // 시험 전용 진단: 단계 모드에서만 PC_ 코드가 아닌 실행기 오류의 앞부분을 남긴다.
     if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisRunnerError=String(error?.stack??error).slice(0,1500);
     if(transportUnavailable(error))unavailableFailure=error;
-    const reason=genericActionFailureCode(error);
+    const reason=stalled?'PC_INPUT_STALLED':waitTimedOut?'PC_INPUT_WAIT_TIMEOUT':genericActionFailureCode(error);
     // 보고 API도 장애일 수 있으므로 원격 보고보다 먼저 쓰기 차단·숨김·로컬 보존을 끝낸다.
     if(transportUnavailable(error))await preserve(reason);
     if(journal&&coverage){
@@ -1184,6 +1217,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       reason==='PC_INPUT_SOURCE_RECORD_UNCERTAIN'?'이 학력·경력 묶음에 어떤 승인 이력을 넣을지 확정하지 못했어요. 다른 이력과 섞거나 완료한 입력을 반복하지 않고 멈췄습니다.':
       reason==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'?'이력의 입력 순서와 양식 안내를 모두 확인하지 못해 멈췄어요. 순서를 추측하거나 완료한 입력을 반복하지 않습니다.':
       reason==='PC_GENERIC_CLICK_NO_PROGRESS'?'같은 항목을 눌러도 화면이나 선택 상태가 달라지지 않아 멈췄어요. 완료한 입력·첨부를 반복하거나 임시저장을 자동으로 진행하지 않습니다.':
+      reason==='PC_INPUT_WAIT_TIMEOUT'?'로그인이나 입력을 15분 동안 기다렸지만 진행되지 않아 멈췄어요. 지원서 화면은 보관했고, 이어가기로 다시 시작할 수 있습니다.':
+      reason==='PC_INPUT_STALLED'?'5분 동안 진행이 없어 멈췄어요. 완료한 입력을 반복하지 않습니다.':
       reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
