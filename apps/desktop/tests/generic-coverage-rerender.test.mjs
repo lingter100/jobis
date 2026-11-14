@@ -23,12 +23,20 @@ test('사이트가 새로 그린 칸은 같은 칸으로 이어 보되, 같은 �
     // 1) 넣은 적 없는 칸을 사이트가 다시 그림 → 같은 칸으로 이어 본다.
     await redraw('end');items=await observe();
     assert.equal(rows(items,'End').length,1);assert.equal(rows(items,'End')[0].fieldKey,endKey);assert.equal(rows(items,'End')[0].status,'unprocessed');
-    // 2) 우리가 값을 넣어 확인한 칸이 다시 그려짐 → 잇지 않는다(확인 상태를 새 요소에 물려주지 않는다).
+    // 2) 우리가 값을 넣어 확인한 칸이 값을 그대로 가진 채 다시 그려짐 → 같은 칸으로 잇고 확인 상태를 유지한다.
+    const start=[...snapshot.targets.values()].find(row=>row.meta.name==='Start');await start.handle.fill('2023-03-02');
+    await coverage.receipt(snapshot,{verified:true,elementRef:start.element.ref,operationId:'b'.repeat(64),materialRef:'profile:start'});
+    const startKey=rows(coverage.summary().items,'Start')[0].fieldKey;
+    await page.evaluate(()=>{const old=document.getElementById('start'),label=old.parentElement,next=old.cloneNode(false);next.value=old.value;old.remove();label.append(next);});
+    items=await observe();
+    assert.equal(rows(items,'Start').length,1);assert.equal(rows(items,'Start')[0].fieldKey,startKey);assert.equal(rows(items,'Start')[0].status,'confirmed');
+    // 3) 우리가 값을 넣어 확인한 칸이 다른 값으로 다시 그려짐 → 잇지 않는다(확인 상태를 새 요소에 물려주지 않는다).
     const company=[...snapshot.targets.values()].find(row=>row.meta.name==='Company');await company.handle.fill('approved');
     await coverage.receipt(snapshot,{verified:true,elementRef:company.element.ref,operationId:'a'.repeat(64),materialRef:'profile:company'});
-    await redraw('company');items=await observe();
+    await page.evaluate(()=>{const old=document.getElementById('company'),label=old.parentElement,next=old.cloneNode(false);next.value='changed by site';old.remove();label.append(next);});
+    items=await observe();
     assert.equal(rows(items,'Company').length,2);assert.ok(rows(items,'Company').every(row=>row.status==='ambiguous'));
-    // 3) 같은 이름의 칸이 하나 더 생김(이전 칸도 그대로 보임) → 어느 칸인지 가릴 수 없으므로 기존처럼 둘 다 확인 불가.
+    // 4) 같은 이름의 칸이 하나 더 생김(이전 칸도 그대로 보임) → 어느 칸인지 가릴 수 없으므로 기존처럼 둘 다 확인 불가.
     await page.evaluate(()=>{const label=document.createElement('label');label.append('Start',document.createElement('input'));document.getElementById('box').append(label);});
     items=await observe();
     assert.equal(rows(items,'Start').length,2);assert.ok(rows(items,'Start').every(row=>row.status==='ambiguous'));
