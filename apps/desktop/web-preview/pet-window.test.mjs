@@ -177,3 +177,27 @@ test("pet controller falls back to defaults when the saved file is broken", () =
     cleanup();
   }
 });
+
+test("pet grows while a question is shown and keeps its corner", () => {
+  const { window, controller, saved, cleanup } = fixture();
+  try {
+    controller.apply();
+    const corner = { x: window.bounds.x + window.bounds.width, y: window.bounds.y + window.bounds.height };
+    controller.setAsking(true);
+    // 질문 말풍선이 들어가게 커지고, 오른쪽 아래 모서리는 그대로다.
+    assert.equal(window.bounds.width, PET_SIZES.ask.width);
+    assert.equal(window.bounds.height, PET_SIZES.ask.height);
+    assert.deepEqual({ x: window.bounds.x + window.bounds.width, y: window.bounds.y + window.bounds.height }, corner);
+    // 작게 접어 둔 동안에는 키우지 않는다.
+    controller.setMode("mini");
+    assert.equal(window.bounds.width, PET_SIZES.mini.width);
+    controller.setMode("full");
+    assert.equal(window.bounds.height, PET_SIZES.ask.height);
+    controller.setAsking(false);
+    assert.deepEqual(window.bounds, petBounds(PET_SIZES.full, null, [PRIMARY, SECOND]));
+    // 질문 중의 크기는 저장하는 표시 방식에 섞이지 않는다.
+    assert.equal(saved().shown, "full");
+  } finally {
+    cleanup();
+  }
+});

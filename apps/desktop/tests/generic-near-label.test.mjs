@@ -17,7 +17,10 @@ test('for·ARIA 없이 가까이 놓인 label을 입력칸의 이름으로 읽�
    <div class="field"><label>보이는 제목</label><label>두 번째 제목</label><input type="text" id="two"></div>
    <div class="field"><label for="other">다른 칸의 제목</label><input type="text" id="mine"><input type="text" id="other" hidden></div>
    <div class="field"><label hidden>숨긴 제목</label><input type="text" id="hiddenLabel"></div>
-   <div class="field"><label>자기소개</label><textarea id="intro"></textarea></div>`}));
+   <div class="field"><label>자기소개</label><textarea id="intro"></textarea></div>
+   <div class="field"><label data-ui-label-required-state="">회사명</label><div><input type="text" id="company"></div></div>
+   <div class="field"><label data-required="false">별명</label><div><input type="text" id="nick"></div></div>
+   <label data-ui-label-required-state="" for="route">지원 경로</label><button id="route" role="combobox" aria-expanded="false">선택</button>`}));
   await page.goto('https://example.com/form');
   snapshot=await captureGenericActionPage(page,scope);
   const nameOf=async id=>{
@@ -27,6 +30,15 @@ test('for·ARIA 없이 가까이 놓인 label을 입력칸의 이름으로 읽�
   assert.equal(await nameOf('email'),'이메일');
   assert.equal(await nameOf('phone'),'전화번호');
   assert.equal(await nameOf('intro'),'자기소개');
+  // 필수 표시가 이름표의 속성에만 있어도 필수로 읽는다. 표시가 없거나 false면 선택 칸이다.
+  const requiredOf=async id=>{
+   for(const target of snapshot.targets.values())if(await target.handle.evaluate((element,expected)=>element.id===expected,id))return target.meta.required;
+   return undefined;
+  };
+  assert.equal(await requiredOf('company'),true);
+  assert.equal(await requiredOf('route'),true);
+  assert.equal(await requiredOf('nick'),false);
+  assert.equal(await requiredOf('email'),false);
   // 한 제목 아래 칸이 둘이면 제목을 어느 칸에도 붙이지 않는다. 각 칸의 안내 문구는 그대로 쓴다.
   assert.equal(await nameOf('last'),'성');
   assert.equal(await nameOf('first'),'이름');

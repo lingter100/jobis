@@ -47,6 +47,8 @@ export type NeedsInputItem = {
   required: boolean;
   kind: "text" | "select" | "file";
   options: string[];
+  /** 날짜 칸이면 말풍선에서 달력(또는 달 고르기)으로 받는다. */
+  inputType?: "date" | "month";
   /** 칸이 속한 묶음 이름(사이트 화면 글자). 칸 이름만으로는 무엇을 묻는지 알기 어려울 때 함께 보여 준다. */
   context?: string;
   /** 칸 설명·입력 형식·글자 수 제한. */

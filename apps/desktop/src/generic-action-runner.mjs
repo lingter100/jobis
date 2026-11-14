@@ -16,7 +16,7 @@ import {genericExistingChoiceReview,genericExistingChoiceFocus} from './generic-
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import {allowGenericHumanWindows} from './generic-entry-navigation.mjs';
 import {genericOptionProjections} from './generic-action-executor.mjs';
-import {applyGenericUserInputs,genericNeedsInputItems} from './generic-user-input.mjs';
+import {applyGenericUserInputs,discoverGenericChoiceOptions,genericNeedsInputItems} from './generic-user-input.mjs';
 import { recallGenericUserInputs,rememberGenericUserInputs } from './generic-user-input-memory.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
@@ -472,6 +472,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:'user_input_applied',count:provided.length,instruction:'The person entered values for fields that needed confirmation. Do not change those fields. Reobserve and continue with other fields.'}));
         await persist('user_input_applied');await snapshot.close();snapshot=null;continue;
       }
+      // 눌러야 선택지가 보이는 선택 칸은 묻기 전에 한 번 열어 선택지를 읽어 둔다. 화면을 건드렸으므로 다시 읽는다.
+      if(userInput?.take&&await discoverGenericChoiceOptions({page:session.page,snapshot,coverage,signal:localSignal}).catch(()=>0)){
+        await snapshot.close();snapshot=null;continue;}
       const needsInput=genericNeedsInputItems(snapshot,coverage);
       if(userInput?.take&&needsInput.length){
         journal.recalledInputs??=[];
@@ -684,6 +687,25 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',refs:skippedRefs,write_dispatched:false,
             instruction:'These empty optional fields were left unchanged because no approved material was chosen for them. Do not review them again. Continue with any other remaining field; if a draft-save control exists use it, otherwise finish.'}));
           await persist('optional_fields_left_empty');await snapshot.close();snapshot=null;continue;
+        }
+      }
+      // 모델이 끝내려 하는데 손대지 않은 빈 필수 칸이 남아 있으면 '자료 없음'으로 표시해 말풍선으로 묻는다. 칸마다 한 번만 한다
+      // (2026-11-14 토스 '채용 공고를 접한 경로': 필수인데 미처리로 남은 채 작업이 끝남). 파일 칸은 아래의 파일 재검토가 맡는다.
+      if(!recoveryOnly&&!!userInput?.take&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+        const askRefs=[];
+        for(const field of coverage.currentFields(snapshot)){
+          const element=observation.elements.find(row=>row.ref===field.elementRef);
+          if(!field.required||field.status!=='unprocessed'||field.kind==='file'||!element||element.type==='file'||element.valuePresent!==false||
+            coverage.identityAmbiguous(snapshot,field.elementRef)||(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey))continue;
+          coverage.resolution(snapshot,field.elementRef,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_MISSING',cause:'REQUIRED_LEFT_UNPROCESSED'});
+          askRefs.push(field.elementRef);}
+        if(askRefs.length){
+          history.push(JSON.stringify({event:'material_resolution',result:'required_field_needs_person',refs:askRefs,write_dispatched:false,
+            instruction:'These empty required fields have no approved material. The person will be asked for them. Do not fill or review them. Continue with any other remaining field; otherwise finish.'}));
+          await persist('required_fields_need_person');await snapshot.close();snapshot=null;continue;
         }
       }
       if(!recoveryOnly&&['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
@@ -1071,9 +1093,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'No approved file fits this attachment field. Leave it empty. Continue with other fields. This field still requires review.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
-        // 필수 칸도 자료가 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
+        // 필수 칸도 자료가 없거나 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
-          (!field.required||error.code==='WEB_ACTION_MATERIAL_UNCERTAIN'&&!!userInput?.take)&&chosen.valuePresent===false){
+          (!field.required||!!userInput?.take)&&chosen.valuePresent===false){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
@@ -1134,6 +1156,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
               instruction:'No option equal to the approved value was found, so nothing was selected. Leave this field unchanged; the person will choose it. Continue with the other fields.'}));
             await persist('option_mismatch_deferred');await snapshot.close();snapshot=null;continue;
           }
+        }
+        // 승인 값의 형식이 칸과 맞지 않아 넣지 못한 빈 칸은 작업을 끝내지 않고 확인 필요로 남긴다. 사용자가 말풍선에서 값을 준다.
+        // (2026-11-14 토스 재직 기간: 지원 이력은 연-월까지만 있고 칸은 년·월·일을 받는다.) 허가 전에 거절된 것이라 사이트에 보낸 것은 없다.
+        if(['PC_GENERIC_DATE_REQUIRES_REVIEW','PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH'].includes(error?.code??error?.message)&&!authorizationAttempted&&
+          !!userInput?.take&&field&&chosen.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:error.code??error.message});
+          history.push(JSON.stringify({event:'material_resolution',result:'value_format_not_accepted',ref:field.elementRef,write_dispatched:false,
+            instruction:'The approved value does not fit this field format, so nothing was entered. Leave this field unchanged; the person will provide it. Continue with other fields.'}));
+          await persist('value_format_deferred');await snapshot.close();snapshot=null;continue;
         }
         throw error;
       }
