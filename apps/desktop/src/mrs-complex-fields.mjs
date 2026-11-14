@@ -174,6 +174,8 @@ export function mrsDomValue(box, spec) {
       ? e.name.endsWith('.'+spec.path) : e.placeholder === spec.placeholder);
     const index=spec.sameDatePlaceholder?spec.part:0;
     if (inputs.length !== (spec.sameDatePlaceholder?2:1) || !inputs[index] || inputs[index].disabled || inputs[index].readOnly) return null;
+    // 숫자 칸은 넣은 값을 '1,600'처럼 세 자리마다 쉼표로 바꿔 보여 준다(2026-11-14 윈스 교육시간). 자리 구분이 정확한 표기만 같은 수로 읽는다.
+    if (spec.mode==='number' && /^[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(inputs[index].value)) return inputs[index].value.replaceAll(',', '');
     return ['text','number'].includes(spec.mode) ? inputs[index].value : inputs[index].value.replaceAll('.', '-');
   }
   if (spec.mode === 'tab') {

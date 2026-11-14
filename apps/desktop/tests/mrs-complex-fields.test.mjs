@@ -156,3 +156,9 @@ test('사이트가 소수 0을 붙여 돌려준 정수 점수는 같은 값으�
   assert.equal(mrsComplexStored(450,spec),'450');assert.equal(mrsComplexStored('3.5',spec),'3.5');assert.equal(mrsComplexStored('3.05',spec),'3.05');
   assert.equal(mrsComplexStored('0.0',spec),'0');assert.throws(()=>mrsComplexStored('450.',spec),/PC_DRAFT_INPUT_NOT_READY/);
 });
+test('숫자 칸이 세 자리 쉼표로 바꿔 보여 준 값은 같은 수로 읽고 자리 구분이 틀린 표기는 그대로 둔다',()=>{
+  const box=value=>({isConnected:true,checkVisibility:()=>true,querySelectorAll:()=>[{name:'education.0.time',value,disabled:false,readOnly:false}]});
+  const spec={mode:'number',path:'time'};
+  assert.equal(mrsDomValue(box('1,600'),spec),'1600');assert.equal(mrsDomValue(box('1,234,567.5'),spec),'1234567.5');
+  assert.equal(mrsDomValue(box('1600'),spec),'1600');assert.equal(mrsDomValue(box('16,00'),spec),'16,00');assert.equal(mrsDomValue(box('0,600'),spec),'0,600');
+});
