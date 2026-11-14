@@ -351,10 +351,13 @@ public class WebActionProgramService {
     String sourceRecord=allocatedRecord(program,prior,input.sourceAllocationId(),input.sourceScopeKey(),
         sourceBinding(program,preview,input.sequence(),input.siteSessionId(),input.sourceScopeKey(),input.sourceBinding()));
     boolean multiple=operation.equals("upload")&&Boolean.TRUE.equals(element.multiple());
+    // 이력 배정이 없는 칸: 공식 필드가 같은 승인 이력이 여럿이고 그중 아직 쓰지 않은 이력이 하나뿐이면 그 이력의 값을 쓴다.
+    // 배정 없이 모델에 맡기면 이미 넣은 이력을 다음 행에 다시 고른다(2026-11-14 윈스 3단계: 자격증 두 행에 같은 자격증).
+    String resolveRecord=sourceRecord!=null?sourceRecord:unusedHintedRecord(program,(List<Map<String,Object>>)preview.get("materials"),input.sourceFieldHint(),operation);
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
-    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),sourceRecord,input.sourceFieldHint(),
+    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),resolveRecord,input.sourceFieldHint(),
         observation.elements().stream().map(WebActionMaterialResolver::pageNamePart).filter(Objects::nonNull)
             .collect(java.util.stream.Collectors.toSet()),modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
@@ -385,6 +388,23 @@ public class WebActionProgramService {
   }
   private Map<String,Object> grantMetadata(Map<String,Object> lease) {
     return lease.get("request_grants_json")==null?new LinkedHashMap<>():new LinkedHashMap<>(FormObservationValidator.read((String)lease.get("request_grants_json")));
+  }
+  /** 공식 필드가 같은 승인 이력이 둘 이상이고, 이미 확인된 입력에 쓰인 이력을 빼면 하나만 남을 때 그 이력. 그 밖에는 null. */
+  private String unusedHintedRecord(Program program,List<Map<String,Object>> materials,WebActionSourceInput.FieldHint hint,String operation) {
+    if(hint==null||"upload".equals(operation))return null;
+    var candidates=new LinkedHashSet<String>();
+    for(var material:materials) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record!=null&&hint.fieldKey().equals(material.get("fieldKey"))&&Objects.toString(material.get("label"),"").startsWith(hint.section()+" · "))candidates.add(record);
+    }
+    if(candidates.size()<2)return null;
+    var used=new HashSet<String>();
+    for(String ref:work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND state='verified' AND material_ref IS NOT NULL",String.class,program.id)) {
+      var parts=ref.split(":");// 같은 필드에 쓰인 이력만 센다. 한 행의 다른 칸(이름 뒤 취득일)은 같은 이력을 이어 써야 한다.
+      if(parts.length==3&&"profile".equals(parts[0])&&hint.fieldKey().equals(parts[2]))used.add(parts[0]+":"+parts[1]);
+    }
+    var unused=candidates.stream().filter(record->!used.contains(record)).toList();
+    return unused.size()==1&&candidates.stream().anyMatch(used::contains)?unused.getFirst():null;
   }
   private String allocatedRecord(Program program,List<Map<String,Object>> prior,UUID id,String scope,String acknowledged) {
     var allocation=prior.isEmpty()?null:sourceAllocation(prior.getFirst());
