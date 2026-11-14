@@ -124,6 +124,7 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
     const current=await target.handle.evaluate(describeGenericElement),actualValue=await target.handle.evaluate(control=>'value' in control?control.value:null);
     genericRequire(current.state===text&&actualValue===rawValue,'PC_GENERIC_OPTION_QUERY_CHANGED');
   };
+  let seenOptions=[];
   const deadline=Date.now()+5000;let prior=null,since=0,arrowAt=null,openerAt=null,enterTried=false,searchGuard;
   try{
   while(Date.now()<deadline){
@@ -188,9 +189,11 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
         return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false};
       }
       if(fingerprint!==prior){prior=fingerprint;since=Date.now();}
+      // 진단: 고르지 못했을 때 사이트가 보여 준 공개 선택지 이름만 남긴다(승인 자료·입력값 없음).
+      seenOptions=related.slice(0,12).map(item=>String(item.meta.name??'').slice(0,60));
     }finally{await Promise.all(handles.map(handle=>handle.dispose().catch(()=>{})));}
     await wait(40,undefined,{signal});
   }
-  throw Error('PC_GENERIC_OPTION_REQUIRES_USER');
+  throw Object.assign(Error('PC_GENERIC_OPTION_REQUIRES_USER'),{seenOptions});
   }finally{await searchGuard?.close();}
 }

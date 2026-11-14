@@ -115,7 +115,11 @@ public class WebActionMaterialResolver {
     }
     // 이력 배정이 없는 날짜 칸: 칸 이름의 끝이 공식 필드명과 같고 그런 승인 값이 하나뿐이면 그 값을 쓴다
     // (2026-11-14 토스 '재직 기간 종료일 (퇴사일)': 모델이 퇴사일과 잇지 못해 확인 필요로 남음). 둘 이상이면 기존처럼 모델이 가른다.
-    if(sourceRecord==null&&!file&&Set.of("date","month").contains(Objects.toString(element.type(),""))) {
+    // 직접 쓰는 글 칸도 같다. 모델이 '상세주소' 칸에 기본 주소를 골라 넣었다(2026-11-14 그리팅 다우데이타). 칸 이름이 공식 필드명과
+    // 같은 승인 값이 하나뿐일 때만 쓰고, 고르는 칸·긴 글 칸은 기존처럼 모델이 가른다.
+    boolean plainText="input".equals(element.tag())&&!"combobox".equals(element.role())
+        &&Set.of("","text","tel","email","url","number").contains(Objects.toString(element.type(),""));
+    if(sourceRecord==null&&!file&&(plainText||Set.of("date","month").contains(Objects.toString(element.type(),"")))) {
       var captioned=eligible.stream().filter(material->"profile".equals(material.get("kind"))).filter(material->{
         String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
         return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))

@@ -617,7 +617,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.latestObservationKey=observationKey;
       journal.suggestionHttpRequests=(journal.suggestionHttpRequests??0)+1;
       await persist('model_pending');
-      proposal=await transport.suggest(device,job,request,localSignal);
+      try{proposal=await transport.suggest(device,job,request,localSignal);}
+      catch(error){
+        // 모델 서버나 통신이 잠깐 응답하지 못했다고 작업 전체를 끝내지 않는다(2026-11-14 다우데이타: 46번째 판단 한 번의 502로 66칸을 남기고 종료).
+        // 아직 아무것도 쓰지 않은 판단 요청이므로, 기다렸다가 화면을 다시 읽고 새 순번으로 묻는다. 계속 실패하면 그때 멈춘다.
+        const code=error?.code??error?.message,retries=(journal.providerRetries??=[]);
+        if(!(['FORM_PROVIDER_UNAVAILABLE','PC_NETWORK_UNAVAILABLE'].includes(code)&&[0,502,503,504].includes(error?.status??0))||
+          localSignal?.aborted||retries.length>=5)throw error;
+        retries.push({sequence,code,writeDispatched:false});
+        await persist('provider_retry_wait');await snapshot?.close();snapshot=null;
+        await new Promise(resolve=>setTimeout(resolve,[5000,15000,30000,60000,60000][retries.length-1]));
+        continue;
+      }
       // 모델 응답을 기다리는 중 인계 요청이 왔다면 이전 ref/제안을 실행하지 않는다.
       if(await handoff()){step--;continue;}
       genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&
@@ -1110,13 +1121,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         }
         // 사이트가 미리 골라 둔 선택(라디오·체크)을 승인 원본과 비교하려 했는데 비교할 자료가 없으면, 선택을 바꾸지 않고
         // 확인 필요로 남긴 채 다른 항목을 이어간다. 작업 전체를 끝내지 않는다(2026-11-14 토스 '경력/신입': 대응하는 이력 칸이 없음).
-        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
+        // 이미 든 값이 승인 값과 다르다고 중앙이 거절한 경우(WEB_ACTION_EXISTING_VALUE_CONFLICT)도 바꾸지 않고 확인 필요로 남긴다
+        // (2026-11-14 그리팅 다우데이타: 사이트 기본 선택이 든 선택 목록 때문에 작업이 끝남).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN','WEB_ACTION_EXISTING_VALUE_CONFLICT'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
           chosen.valuePresent===true&&!field.operationId&&
-          ['radio','checkbox'].some(kind=>chosen.role===kind||chosen.type===kind)&&
+          // 이미 값이 있는 선택 목록도 같다(2026-11-14 그리팅: 화면 언어 고르기 '한국어'에 맞는 자료가 없어 작업이 끝남).
+          (['radio','checkbox'].some(kind=>chosen.role===kind||chosen.type===kind)||chosen.role==='combobox'||chosen.tag==='select')&&
           !(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
-          coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,error.code==='WEB_ACTION_EXISTING_VALUE_CONFLICT'?
+            Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}):error);
           journal.optionalNoMaterial??=[];
-          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,reason:error.code,cause:'PRESELECTED_CHOICE'});
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:error.code==='WEB_ACTION_EXISTING_VALUE_CONFLICT'?'WEB_ACTION_MATERIAL_UNCERTAIN':error.code,cause:error.code==='WEB_ACTION_EXISTING_VALUE_CONFLICT'?'EXISTING_VALUE_CONFLICT':'PRESELECTED_CHOICE'});
           history.push(JSON.stringify({event:'material_resolution',result:'preselected_choice_left_unchanged',ref:field.elementRef,write_dispatched:false,
             instruction:'No approved material matches this preselected option. Leave it unchanged and do not review it again. Continue with the other fields.'}));
           await persist('preselected_choice_unavailable');await snapshot.close();snapshot=null;continue;
@@ -1154,7 +1170,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
               await handle?.fill('',{timeout:5000}).catch(()=>{});await session.page.keyboard.press('Escape').catch(()=>{});
             }
             coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
-            journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+            journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false,
+              ...(Array.isArray(error?.seenOptions)?{seenOptions:error.seenOptions.slice(0,12)}:{})});
             history.push(JSON.stringify({event:'validation_feedback',result:'option_not_found_for_approved_value',ref:proposal.suggestion.element_ref,write_dispatched:false,
               instruction:'No option equal to the approved value was found, so nothing was selected. Leave this field unchanged; the person will choose it. Continue with the other fields.'}));
             await persist('option_mismatch_deferred');await snapshot.close();snapshot=null;continue;
