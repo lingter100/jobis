@@ -142,8 +142,7 @@ async function openSurface(
       if (!allowed) return route.abort();
       try {
         if (!redirectGuard) throw new Error("PC_REDIRECT_GUARD_UNAVAILABLE");
-        await redirectGuard.ensureFrame(route.request().frame());
-        return await route.continue();
+        return await redirectGuard.continueRequest(route);
       } catch { return route.abort().catch(() => {}); }
     });
     await context.routeWebSocket("**/*", (socket) => socket.close());
