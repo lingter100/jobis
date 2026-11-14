@@ -16,7 +16,7 @@ import {genericExistingChoiceReview,genericExistingChoiceFocus} from './generic-
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import {allowGenericHumanWindows} from './generic-entry-navigation.mjs';
 import {genericOptionProjections} from './generic-action-executor.mjs';
-import {applyGenericUserInputs,genericNeedsInputItems} from './generic-user-input.mjs';
+import {applyGenericUserInputs,discoverGenericChoiceOptions,genericNeedsInputItems} from './generic-user-input.mjs';
 import { recallGenericUserInputs,rememberGenericUserInputs } from './generic-user-input-memory.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
@@ -470,6 +470,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:'user_input_applied',count:provided.length,instruction:'The person entered values for fields that needed confirmation. Do not change those fields. Reobserve and continue with other fields.'}));
         await persist('user_input_applied');await snapshot.close();snapshot=null;continue;
       }
+      // 눌러야 선택지가 보이는 선택 칸은 묻기 전에 한 번 열어 선택지를 읽어 둔다. 화면을 건드렸으므로 다시 읽는다.
+      if(userInput?.take&&await discoverGenericChoiceOptions({page:session.page,snapshot,coverage,signal:localSignal}).catch(()=>0)){
+        await snapshot.close();snapshot=null;continue;}
       const needsInput=genericNeedsInputItems(snapshot,coverage);
       if(userInput?.take&&needsInput.length){
         journal.recalledInputs??=[];

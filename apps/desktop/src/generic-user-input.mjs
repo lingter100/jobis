@@ -16,11 +16,54 @@ function genericFieldNeeds(snapshot,coverage){
     const choice=meta.tag==='select'||meta.role==='combobox';
     const options=choice?(meta.options?.length?meta.options.filter(option=>!option.disabled).map(option=>option.label):
       (target?.protocolBinding?.basic?.options??target?.protocolBinding?.complex?.options??[]).map(option=>option.label)):[];
+    // 눌러야 선택지가 생기는 버튼형 목록은 미리 열어 읽어 둔 선택지를 쓴다(discoverGenericChoiceOptions).
+    if(choice&&!options.length)options.push(...(discovered.get(coverage)?.get(field.fieldKey)??[]));
     return {fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:field.kind==='file'?'file':choice?'select':'text',
       options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60),
       // 날짜 칸은 말풍선에서 달력으로 고르게 한다(연-월만 받는 칸은 달 고르기). 손으로 적은 여러 표기도 받는다.
       ...(!choice&&field.kind!=='file'&&['date','month'].includes(meta.type)?{inputType:meta.type}:{})};
   });
+}
+
+// 작업(coverage)마다 칸별로 한 번 읽어 둔 선택지. 사이트 화면의 글자만 담는다.
+const discovered=new WeakMap();
+
+/**
+ * 확인이 필요한 버튼형 선택 칸(role=combobox인 버튼) 가운데 선택지를 아직 모르는 칸을 한 번 열어 선택지 글자를 읽고 닫는다.
+ * 고르지는 않는다. 말풍선이 글 상자 대신 선택 목록을 보여 주게 하려는 것이다(2026-11-14 토스 '채용 공고를 접한 경로').
+ * 화면을 건드리므로, 돌려주는 값(연 칸 수)이 0보다 크면 부르는 쪽이 화면을 다시 읽어야 한다. 칸마다 한 번만 연다.
+ */
+export async function discoverGenericChoiceOptions({page,snapshot,coverage,signal}){
+  let known=discovered.get(coverage);if(!known)discovered.set(coverage,known=new Map());
+  let opened=0;
+  for(const item of genericFieldNeeds(snapshot,coverage)){
+    if(item.kind!=='select'||item.options.length||known.has(item.fieldKey))continue;
+    const field=coverage.currentFields(snapshot).find(row=>row.fieldKey===item.fieldKey);
+    const target=field&&snapshot.targets.get(field.elementRef);
+    if(!target||target.protocolBinding||target.meta.role!=='combobox'||!['button','div','span'].includes(target.meta.tag))continue;
+    signal?.throwIfAborted();
+    known.set(item.fieldKey,[]);opened++;
+    const read=()=>target.handle.evaluate(control=>{
+      const norm=value=>String(value??'').replace(/s+/g,' ').trim();
+      const visible=element=>element.checkVisibility?.({visibilityProperty:true,opacityProperty:true});
+      const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/s+/)).filter(Boolean);
+      const lists=ids.map(id=>document.getElementById(id)).filter(Boolean);
+      const nodes=lists.length?lists.flatMap(list=>[...list.querySelectorAll('[role="option"]')]):[...document.querySelectorAll('[role="option"]')];
+      return nodes.filter(node=>visible(node)&&node.getAttribute('aria-disabled')!=='true').map(node=>norm(node.innerText)).filter(Boolean);
+    }).catch(()=>[]);
+    try{
+      await target.handle.click({timeout:5000});
+      let labels=[];
+      for(const until=Date.now()+2500;!(labels=await read()).length&&Date.now()<until;)await page.waitForTimeout(150);
+      // 같은 글자가 둘 이상이면 어느 것을 고를지 정할 수 없으므로 목록에서 뺀다.
+      known.set(item.fieldKey,labels.filter((label,index)=>label.length<=120&&labels.indexOf(label)===index&&labels.lastIndexOf(label)===index).slice(0,60));
+    }catch{/* 열지 못하면 글 상자로 묻는다. */}
+    for(let attempt=0;attempt<2;attempt++){
+      if(await target.handle.evaluate(control=>control.getAttribute('aria-expanded')!=='true').catch(()=>true))break;
+      await page.keyboard.press('Escape').catch(()=>{});await page.waitForTimeout(200);
+    }
+  }
+  return opened;
 }
 
 /** 칸에 보이는 글자. 버튼형 선택 칸은 표시 글자, 입력 칸은 값을 읽는다. */
