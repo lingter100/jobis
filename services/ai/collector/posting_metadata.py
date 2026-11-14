@@ -4,7 +4,7 @@ import re
 
 from bs4 import BeautifulSoup
 
-from . import net
+from . import browser_network, net
 from .company_logos import logo_company_key, name_key
 
 
@@ -334,9 +334,9 @@ def rendered_saramin_branding(url, expected):
     try:
         with sync_playwright() as runtime:
             try:
-                browser = runtime.chromium.launch(headless=True)
+                browser = browser_network.launch(runtime.chromium, headless=True)
             except BrowserError:
-                browser = runtime.chromium.launch(channel='chrome', headless=True)
+                browser = browser_network.launch(runtime.chromium, channel='chrome', headless=True)
             try:
                 context = browser.new_context(user_agent=net.USER_AGENT, accept_downloads=False)
                 checked = {host}
@@ -586,10 +586,10 @@ def _rendered_employer_homepage(url, expected):
     checked={host}
     with sync_playwright() as runtime:
         try:
-            browser=runtime.chromium.launch(headless=True)
+            browser=browser_network.launch(runtime.chromium,headless=True)
         except BrowserError:
             # 기존 설치 Chrome을 별도 임시 프로필로 이용한다. 사용자 세션은 읽지 않는다.
-            browser=runtime.chromium.launch(channel='chrome',headless=True)
+            browser=browser_network.launch(runtime.chromium,channel='chrome',headless=True)
         try:
             context=browser.new_context(user_agent=net.USER_AGENT if hasattr(net,'USER_AGENT') else 'B103JobCollector/0.1',accept_downloads=False)
             def route_request(route):

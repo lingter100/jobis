@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 from playwright.sync_api import sync_playwright
 
-from .. import db, net
+from .. import browser_network, db, net
 
 URL = "https://www.work24.go.kr/wk/a/b/1200/retriveDtlEmpSrchList.do"
 KEYWORDS = ["개발", "프로그래머", "소프트웨어", "백엔드", "프론트엔드", "풀스택", "데이터", "인공지능", "AI",
@@ -98,7 +98,7 @@ def run(con, days=None, max_pages=300, keywords=KEYWORDS, enterprises=ENTERPRISE
     fetched = new = errors = 0
     per_kw = {}
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = browser_network.launch(p.chromium)
         pg = b.new_page()
         searches = [(kw, None) for kw in keywords] + [("", code) for code in enterprises]
         for kw, code in searches:

@@ -3,7 +3,7 @@ import importlib
 import pkgutil
 import time
 
-from ... import db
+from ... import browser_network, db
 
 def plugins():
     mods = []
@@ -21,7 +21,7 @@ def run(con, only=None):
     started = db.now()
     fetched = new = errors = 0
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = browser_network.launch(p.chromium)
         for mod in plugins():
             key = mod.SITE["key"]
             if only and key not in only:
