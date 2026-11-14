@@ -743,7 +743,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    upload:state.uploads[t.protocolBinding.name]??null,addressSelection:state.addressSelections?.[t.protocolBinding.name]??null}),
   verifyReadbackPreservation:(current,url=target.pageUrl)=>{const saved=url===target.pageUrl?state:journal.protocolSteps?.[url];
    fail(saved?.draft,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
-   fail(same(mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows),saved.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
+   const actual=mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows);
+   if(same(actual,saved.draft.after))return;
+   // 승인한 칸의 값이 다르게 저장됐으면 지금처럼 멈춘다. 승인 칸은 맞고 나머지 양식의 비교값만 다르면 멈추지 않고
+   // '확인 필요'로 남긴 뒤 이어간다(ADR-0173). 승인하지 않은 변경은 저장 요청을 보내기 전 검사(buildMrsDraftPlan)가 이미 막는다.
+   fail(same(actual.fields,saved.draft.after.fields)&&actual.state===saved.draft.after.state&&actual.targetSha256===saved.draft.after.targetSha256,
+     'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
+   journal.readbackWarnings??=[];
+   if(journal.readbackWarnings.length<20&&!journal.readbackWarnings.some(row=>row.pageUrl===url))
+     journal.readbackWarnings.push({pageUrl:url,step:saved.target.step,kind:'unapproved_part_differs_after_save',
+       formChanged:actual.formSha256!==saved.draft.after.formSha256,principalChanged:actual.principalSha256!==saved.draft.after.principalSha256});},
   preservation:()=>state.draft?{adapter:GENERIC_MRS_ADAPTER,baselineSha256:state.draft.preservedBaselineSha256,
    principalSha256:state.draft.before.principalSha256,beforeFormSha256:state.draft.before.formSha256,afterFormSha256:state.draft.after.formSha256,
    originalPreserved:true,wholeFormComplete:false}:null};

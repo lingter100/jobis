@@ -237,7 +237,9 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
    await protocol.advance(readback,receipt);assert.equal(journal.protocol,undefined);assert.ok(journal.protocolSteps[target.pageUrl].readbackConfirmed);
    await assert.rejects(()=>protocol.advance(readback,receipt),/STEP_REPEATED/);assert.equal(writes,1);
   }
-  changed.answer=structuredClone(saved);changed.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='wrong@example.invalid';assert.throws(()=>protocol.verifyReadbackPreservation(changed),/READBACK_CHANGED/);
+  changed.answer=structuredClone(saved);changed.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='wrong@example.invalid';// 승인 칸 밖의 값이 저장 후 달라지면 멈추지 않고 확인 필요로 남긴다(ADR-0173).
+  protocol.verifyReadbackPreservation(changed);assert.equal(journal.readbackWarnings.length,1);
+  assert.equal(journal.readbackWarnings[0].kind,'unapproved_part_differs_after_save');assert.ok(journal.readbackWarnings[0].formChanged||journal.readbackWarnings[0].principalChanged);
   await coverage.close();
  }finally{await snapshot?.close();await policy?.close();await browser.close();}
 });
