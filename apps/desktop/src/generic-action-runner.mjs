@@ -614,7 +614,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.latestObservationKey=observationKey;
       journal.suggestionHttpRequests=(journal.suggestionHttpRequests??0)+1;
       await persist('model_pending');
-      proposal=await transport.suggest(device,job,request,localSignal);
+      try{proposal=await transport.suggest(device,job,request,localSignal);}
+      catch(error){
+        // 모델 서버나 통신이 잠깐 응답하지 못했다고 작업 전체를 끝내지 않는다(2026-11-14 다우데이타: 46번째 판단 한 번의 502로 66칸을 남기고 종료).
+        // 아직 아무것도 쓰지 않은 판단 요청이므로, 기다렸다가 화면을 다시 읽고 새 순번으로 묻는다. 계속 실패하면 그때 멈춘다.
+        const code=error?.code??error?.message,retries=(journal.providerRetries??=[]);
+        if(!(['FORM_PROVIDER_UNAVAILABLE','PC_NETWORK_UNAVAILABLE'].includes(code)&&[0,502,503,504].includes(error?.status??0))||
+          localSignal?.aborted||retries.length>=5)throw error;
+        retries.push({sequence,code,writeDispatched:false});
+        await persist('provider_retry_wait');await snapshot?.close();snapshot=null;
+        await new Promise(resolve=>setTimeout(resolve,[5000,15000,30000,60000,60000][retries.length-1]));
+        continue;
+      }
       // 모델 응답을 기다리는 중 인계 요청이 왔다면 이전 ref/제안을 실행하지 않는다.
       if(await handoff()){step--;continue;}
       genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&
