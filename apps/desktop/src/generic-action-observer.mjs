@@ -107,7 +107,17 @@ export function describeGenericElement(element) {
   const fileGroupName=type==='file'?(()=>{const box=element.closest('[role="group"]');if(!box)return '';
     const first=[...box.children].filter(node=>!node.contains(element)).map(node=>text(node)).find(Boolean)??'';
     return first.replace(/\s*\*\s*$/,'').slice(0,80);})():'';
-  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') || nearLabel || fileGroupName ||
+  // 단추형 선택 칸의 aria-labelledby가 없는 요소를 가리키고, 이름표(label)는 칸을 감싼 묶음의 바로 아래에 따로 놓인 화면이 있다
+  // (2026-11-15 그리팅 '병역사항': 이름이 보이는 글자 '선택'이 되어 무엇을 고르는 칸인지 알 수 없었고 저장한 병역 값을 넣지 못함).
+  // 선택 칸이 하나뿐인 가까운 묶음의 이름표만 쓴다. 칸이 여럿인 묶음('전공')의 이름표는 어느 칸의 것인지 알 수 없어 쓰지 않는다.
+  const comboGroupLabel=tag==='button'&&role==='combobox'?(()=>{
+    for(let box=element.parentElement?.closest('[role="group"]'),depth=0;box&&depth<3;box=box.parentElement?.closest('[role="group"]'),depth++){
+      if(box.querySelectorAll('[role="combobox"],input:not([type="hidden"]),textarea').length!==1)return '';
+      const own=[...box.children].filter(node=>node.tagName==='LABEL'&&!node.contains(element)).map(node=>labelText(node)).find(Boolean);
+      if(own)return own.slice(0,200);
+    }
+    return '';})():'';
+  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') || nearLabel || fileGroupName || comboGroupLabel ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
     (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
