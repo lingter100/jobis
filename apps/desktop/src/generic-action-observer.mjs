@@ -136,6 +136,18 @@ export function describeGenericElement(element) {
       box=box.parentElement?.closest('[role="radiogroup"],[role="group"]');
     }
   }
+  // 칸마다 role=group으로 감싸고, 여러 칸을 다시 role=group 묶음('고등학교', '대학교')으로 감싸는 화면이 있다. 칸 자신의 묶음에는
+  // 제목 요소(legend·heading)가 없어 묶음 이름이 비고, 모델은 '학교명'·'졸업구분'이 어느 학력의 칸인지 알 수 없다
+  // (2026-11-14 그리팅 다우데이타: 저장한 학력이 있는데도 학교명·졸업구분을 사용자에게 물음).
+  // 칸이 둘 이상 든 가장 가까운 묶음의 첫 글(입력 칸이 없는 짧은 제목)을 묶음 이름으로 쓴다.
+  if(!group){
+    for(let box=element.parentElement?.closest('[role="group"]'),depth=0;box&&depth<4&&!group;box=box.parentElement?.closest('[role="group"]'),depth++){
+      if(box.querySelectorAll('input,textarea,select,[role="combobox"]').length<2)continue;
+      const first=[...box.children].find(node=>!node.contains(element)&&!node.querySelector('input,textarea,select,[role="combobox"]')&&text(node));
+      const title=first?text(first).replace(/\s*\*\s*$/,'').trim():'';
+      if(title&&title.length<=40)group=title;
+    }
+  }
   if(role==='option'){
     const list=element.closest('[role="listbox"]');
     const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
