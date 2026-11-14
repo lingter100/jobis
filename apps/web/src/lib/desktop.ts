@@ -47,6 +47,8 @@ export type NeedsInputItem = {
   required: boolean;
   kind: "text" | "select" | "file";
   options: string[];
+  /** 날짜 칸이면 말풍선에서 달력(또는 달 고르기)으로 받는다. */
+  inputType?: "date" | "month";
 };
 export type NeedsInputSummary = {
   jobId: string;

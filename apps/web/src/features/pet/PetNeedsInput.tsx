@@ -114,6 +114,10 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
       ) : (
         <input
           aria-label={item.label}
+          // 날짜 칸은 달력에서 고른다. 고른 값은 YYYY-MM-DD(달 고르기는 YYYY-MM)로 전달된다.
+          type={item.inputType ?? "text"}
+          min={item.inputType ? (item.inputType === "month" ? "1900-01" : "1900-01-01") : undefined}
+          max={item.inputType ? (item.inputType === "month" ? "2100-12" : "2100-12-31") : undefined}
           value={value}
           onChange={(event) => setValue(event.target.value)}
         />
