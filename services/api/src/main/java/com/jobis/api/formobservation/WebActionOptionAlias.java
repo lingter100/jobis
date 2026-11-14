@@ -23,6 +23,7 @@ final class WebActionOptionAlias {
       List.of("여","여성","여자","female","f"),
       List.of("대한민국","한국","대한민국(한국)","korea","south korea","republic of korea"),
       List.of("군필","병역필","필","만기전역","전역"),
+      List.of("만기전역","만기제대","만기"),
       List.of("미필","병역미필"),
       List.of("면제","병역면제"),
       List.of("비대상","해당없음","해당 없음","대상아님","대상 아님"),

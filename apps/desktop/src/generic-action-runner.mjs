@@ -543,7 +543,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         !(e.tag==='a'&&formStarted&&!GENERIC_DRAFT.test(e.name??'')&&!/^(?:다음|다음 단계|이전|next|continue|previous|back)$/i.test(String(e.name??'').trim()))&&
         // 이미 채웠는데 누르기만 하려던 글 칸도 다시 보여 주지 않는다.
         !((journal.textClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
-          return !!field&&field.status==='confirmed'&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey);})())&&
+          // 채우지 않은 글 칸도 세 번 눌렀으면 보여 주지 않는다. 알려 줘도 넣기 대신 누르기만 되풀이해 작업 전체가 끝났다(2026-11-15 그리팅 GS ITM '지원 경로').
+          // 필수 칸이면 끝에서 사용자에게 묻는다.
+          return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
+            journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
         // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
@@ -814,7 +817,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         const field=coverage.field(snapshot,chosen.ref);
         if(field){
           journal.textClickRejections??=[];
-          genericRequire(journal.textClickRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+          genericRequire(journal.textClickRejections.length<40,'PC_GENERIC_CLICK_NO_PROGRESS');
           journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
           history.push(JSON.stringify({event:'validation_feedback',result:'text_field_click_not_needed',ref:chosen.ref,write_dispatched:false,
             instruction:'Clicking a text field does nothing. It was not clicked. If it needs a value use the fill action; if it is already filled, continue with other fields or finish.'}));
@@ -868,7 +871,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 단추 이름이나 문맥이 다른 구분을 가리키면(예: '학력 추가') 막지 않는다.
         const namesOther=lastSection&&[...new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string')
           .map(item=>item.label.split(' · ')[0]))].some(section=>section!==lastSection&&((chosen.name??'')+' '+(chosen.context??'')).includes(section));
-        if(sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
+        // 학력 한 건 안의 '전공 추가'는 누르지 않는다. 저장한 학력에는 전공이 하나씩이라 더 넣을 전공이 없고, 누르면 빈 필수 행만 생긴다
+        // (2026-11-15 그리팅 넛지헬스케어: 전공을 채운 뒤 '전공 추가'를 눌러 요청 차단으로 작업이 끝남).
+        const singleSubItem=/^(?:전공|복수전공|부전공)\s*추가$/.test(String(chosen?.name??'').trim());
+        if(singleSubItem||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
           const pageUrl=session.page.url();journal.recordAddRejections??=[];
           genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
           journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false,generic:true});
