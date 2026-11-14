@@ -52,7 +52,11 @@ let needsInputSummary = null;
 const summarizeNeedsInput = value => value && Array.isArray(value.items) && (value.items.length || value.recalled || value.skipped) ?
   {jobId: value.jobId, items: value.items.filter(item => item.kind !== "file").map(item => ({fieldKey: String(item.fieldKey), label: String(item.label ?? "").slice(0, 60),
     required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80)),
-    ...(["date", "month"].includes(item.inputType) ? {inputType: item.inputType} : {})})),
+    ...(["date", "month"].includes(item.inputType) ? {inputType: item.inputType} : {}),
+    // 무엇을 묻는지 알 수 있게 칸의 묶음 이름·입력 형식·묻는 이유도 넘긴다(사이트 화면 글자와 칸 제약만, 원문 자료 없음).
+    ...(typeof item.context === "string" && item.context ? {context: item.context.slice(0, 80)} : {}),
+    ...(typeof item.hint === "string" && item.hint ? {hint: item.hint.slice(0, 200)} : {}),
+    ...(["ambiguous", "missing"].includes(item.reason) ? {reason: item.reason} : {})})),
     ...(value.recalled ? {recalled: {labels: value.recalled.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.recalled.at) || 0}} : {}),
     ...(value.skipped ? {skipped: {labels: value.skipped.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.skipped.at) || 0}} : {})} : null;
 const sendNeedsInput = () => { if (pet && !pet.isDestroyed()) pet.webContents.send("jobis:pet:needs-input", needsInputSummary); };
