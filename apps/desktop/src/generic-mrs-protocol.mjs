@@ -702,7 +702,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // 시험을 고르면 화면이 채우는 만점기준처럼, 승인 선택에서 사이트가 파생한 칸. 승인 자료가 없으므로 모델에게 보여 주지 않고 그대로 둔다.
   siteDerivedField:t=>/^languageGroupAnswer\.languageExamAnswers\.\d+\.examScore\.perfectScore$/.test(t?.protocolBinding?.complex?t.protocolBinding.name:''),
   // 이 단계에서 확인한 입력·첨부·새 행이 없으면 임시저장으로 보낼 승인 내용이 없다.
-  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length,
+  // 사용자가 말풍선으로 넣은 값만 있는 단계도 저장할 것이 있다(2026-11-14 윈스 4단계: 자기소개서만 입력한 뒤 저장을 막아 모델이 멈췄다).
+  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length&&
+    !Object.keys(state.userFields??{}).length&&!(state.unboundTexts??[]).length,
   // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.
   sessionExtensionRef:async snapshot=>{
    if(Date.now()-(state.sessionExtensionAt??0)<600000)return null;
