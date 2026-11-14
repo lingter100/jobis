@@ -1109,7 +1109,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 확인 필요로 남긴 채 다른 항목을 이어간다. 작업 전체를 끝내지 않는다(2026-11-14 토스 '경력/신입': 대응하는 이력 칸이 없음).
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
           chosen.valuePresent===true&&!field.operationId&&
-          ['radio','checkbox'].some(kind=>chosen.role===kind||chosen.type===kind)&&
+          // 이미 값이 있는 선택 목록도 같다(2026-11-14 그리팅: 화면 언어 고르기 '한국어'에 맞는 자료가 없어 작업이 끝남).
+          (['radio','checkbox'].some(kind=>chosen.role===kind||chosen.type===kind)||chosen.role==='combobox'||chosen.tag==='select')&&
           !(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
           journal.optionalNoMaterial??=[];
@@ -1151,7 +1152,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
               await handle?.fill('',{timeout:5000}).catch(()=>{});await session.page.keyboard.press('Escape').catch(()=>{});
             }
             coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
-            journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+            journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false,
+              ...(Array.isArray(error?.seenOptions)?{seenOptions:error.seenOptions.slice(0,12)}:{})});
             history.push(JSON.stringify({event:'validation_feedback',result:'option_not_found_for_approved_value',ref:proposal.suggestion.element_ref,write_dispatched:false,
               instruction:'No option equal to the approved value was found, so nothing was selected. Leave this field unchanged; the person will choose it. Continue with the other fields.'}));
             await persist('option_mismatch_deferred');await snapshot.close();snapshot=null;continue;
