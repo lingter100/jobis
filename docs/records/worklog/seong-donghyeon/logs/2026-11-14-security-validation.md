@@ -15,4 +15,10 @@ S15P31B103-390~395, MR !308, EXP-0183, TS-0111의 실행 근거다. 비밀·접�
 - 변경19커밋 Gitleaks 탐지0. Maven/AI/Node의 공개 advisory 검사는 확인한 해석·잠금 버전에서0이다. 과거 전체 Git 이력 후보23개 중 실제 노출 자격 증명1개는 교체·이전 인증401·새 인증200을 검증했다.
 - 원본 로그는 Jenkins 해당 build와 로컬 Git 제외 `.codex-build/security-review/`에 보관했다.
 
-병합·개발 배포 및 공개 상태 확인은 실행 뒤 별도 기록으로 추가한다.
+## 개발 반영
+
+- MR !308은 20:46 develop에 병합됐다. 병합 SHA는 `def966d0f8b25c4366aeb3f992a82bbd827dd09e`이며 squash 없이 영역별 커밋을 유지했다.
+- 개발 배포 build264가 같은 SHA를 사용했다. 20:54 공개 release SHA 일치, 웹·API·AI health200, 미인증 me401을 확인했다. 공개 sources11개 모두 note=null로 이전 진단 노출이 사라졌다.
+- build264 전체 결과는 SUCCESS(877.271초)다. 배포 뒤 서비스 검사와 Windows 앱 관련43개 검사가 통과했고 0.1.0-preview.377을 게시했다. 21:02 웹·API·AI health200, 미인증 me401, sources11개 note=null 및 웹·Windows 앱 SHA 일치를 다시 확인했다. 실제 채용 사이트 입력·제출, GPU 추론, master 병합·운영 배포는 수행하지 않았다.
+- 사전검증 전용 job은 두 SUCCESS 결과를 보존한 채 비활성화했다.
+- S15P31B103-390~395에 영역별 수정·검증·커밋·MR·배포 근거를 추가하고 모두 완료 상태로 전환했다. 이 문서는 완료한 보안 코드의 배포 결과이며 이후 기록 전용 커밋의 SHA와 구분한다.
