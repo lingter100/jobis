@@ -16,7 +16,8 @@ const PUBLIC_FAILURES = new Set([
 ]);
 
 function authorized(event, window, origin) {
-  if (!window || window.isDestroyed() || event.sender !== window.webContents) return false;
+  if (!window || window.isDestroyed() || event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame) return false;
   try {
     return new URL(event.senderFrame.url).origin === origin;
   } catch {

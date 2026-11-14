@@ -1,6 +1,31 @@
 """첨부파일 자소서 문항 읽기 시험."""
 from collector import attachments
 
+
+def test_pdf_reader_extracts_generated_document():
+    """PDF 파서 보안 갱신 뒤에도 실제 PDF 바이트에서 본문을 읽는다."""
+    import io
+
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=200, height=100)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): font}),
+    })
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 10 10 Td (synthetic-pdf-content) Tj ET")
+    page[NameObject("/Contents")] = stream
+    output = io.BytesIO()
+    writer.write(output)
+    assert "synthetic-pdf-content" in attachments.file_text("sample.pdf", output.getvalue())
+
 # 실제 잡알리오 입사지원서 PDF(한국가스기술공사)에서 pypdf가 뽑은 글 모양 그대로
 FORM = """자기소개 등
 활동사항

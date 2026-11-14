@@ -6,6 +6,11 @@
 *.key
 *.p12
 *.jks
+# 운영자 인계 파일은 암호화 여부와 관계없이 저장소 밖에 둔다.
+jenkins-admin.json
+jenkins-admin*.clixml
+gitlab-ci-token.json
+gitlab-status-token.json
 
 # ===== OS =====
 .DS_Store

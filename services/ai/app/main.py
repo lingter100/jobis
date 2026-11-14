@@ -127,6 +127,8 @@ def health(response: Response):
 # 수집으로 DB가 바뀌면 직전 결과로 바로 답하고 새 목록은 뒤에서 계산해 바꿔 끼운다 (stale-while-revalidate).
 # {(DB 상태, since, until): {"items": [...], "json", "gz", "etag", "by_id"}}
 _list_cache: dict = {}
+# 공개 날짜 필터마다 전체 목록을 보관하므로 요청 수에 따라 메모리가 늘지 않게 제한한다.
+LIST_CACHE_MAX_PERIODS = 8
 _refreshing: set = set()
 _cache_lock = threading.Lock()
 # 목록을 다시 계산하는 최소 간격. 로고·지원 링크 갱신으로 DB가 잇달아 바뀌면 목록과 추천 색인을 계속 다시 만들어
@@ -204,13 +206,26 @@ def _store(key, entry):
         # 기간별로 하나씩만 두고, DB가 바뀐 옛 결과는 버린다
         for old in [k for k in _list_cache if k[1:] == key[1:] and k != key]:
             del _list_cache[old]
+        _list_cache.pop(key, None)
         _list_cache[key] = entry
+        while len(_list_cache) > LIST_CACHE_MAX_PERIODS:
+            del _list_cache[next(iter(_list_cache))]
+        _prune_refresh_times()
+
+
+def _prune_refresh_times():
+    """호출자는 _cache_lock을 보유한다. 진행 중 갱신의 중복 방지는 유지한다."""
+    periods = {key[1:] for key in _list_cache} | _refreshing
+    for params in list(_refreshed_at):
+        if params not in periods:
+            del _refreshed_at[params]
 
 
 def _refresh_later(since, until):
     params = (since, until)
     with _cache_lock:
-        if params in _refreshing or time.monotonic() - _refreshed_at.get(params, -REFRESH_MIN_GAP_SEC) < REFRESH_MIN_GAP_SEC:
+        if (len(_refreshing) >= LIST_CACHE_MAX_PERIODS or params in _refreshing
+                or time.monotonic() - _refreshed_at.get(params, -REFRESH_MIN_GAP_SEC) < REFRESH_MIN_GAP_SEC):
             return
         _refreshing.add(params)
         _refreshed_at[params] = time.monotonic()
@@ -228,15 +243,19 @@ def _refresh_later(since, until):
         finally:
             with _cache_lock:
                 _refreshing.discard(params)
+                _prune_refresh_times()
     threading.Thread(target=work, daemon=True).start()
 
 
 def _cache_entry(con, since=None, until=None):
     key = (_signature(con), since, until)
-    entry = _list_cache.get(key)
+    with _cache_lock:
+        entry = _list_cache.pop(key, None)
+        if entry is not None:
+            _list_cache[key] = entry
+        stale = next((e for k, e in _list_cache.items() if k[1:] == key[1:]), None)
     if entry is not None:
         return entry
-    stale = next((e for k, e in list(_list_cache.items()) if k[1:] == key[1:]), None)
     if stale is not None and not SYNC_REFRESH:
         _refresh_later(since, until)
         return stale
@@ -795,14 +814,15 @@ def sources():
     con = _connect()
     try:
         rows = con.execute(
-            "SELECT source, finished, fetched, errors, note FROM runs"
+            "SELECT source, finished, fetched, errors FROM runs"
             " WHERE id IN (SELECT MAX(id) FROM runs GROUP BY source) ORDER BY source"
         ).fetchall()
         counts = dict(con.execute("SELECT source, COUNT(*) FROM postings GROUP BY source").fetchall())
     finally:
         con.close()
-    return {"items": [{"source": s, "lastRunAt": f, "fetched": n, "errors": e, "note": note or None,
-                       "stored": counts.get(s, 0)} for s, f, n, e, note in rows]}
+    # 이전 수집 오류의 note에도 인증 URL이 남아 있을 수 있다. 공개 응답에서는 읽거나 반환하지 않는다.
+    return {"items": [{"source": s, "lastRunAt": f, "fetched": n, "errors": e, "note": None,
+                       "stored": counts.get(s, 0)} for s, f, n, e in rows]}
 
 
 @app.get("/api/v1/job-postings/{posting_id}")

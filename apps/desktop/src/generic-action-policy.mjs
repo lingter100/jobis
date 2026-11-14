@@ -3,6 +3,7 @@ import { AgentError } from './agent-client.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { genericNetworkProgress } from './generic-network-progress.mjs';
 import { createGenericRedirectGuard } from './generic-redirect-guard.mjs';
+import { contextRedirectGuard } from '../../../services/runner/src/redirect-guard.ts';
 import { createGenericEntryNavigation,genericEntryNavigationPending } from './generic-entry-navigation.mjs';
 
 export const genericHash = value => createHash('sha256').update(value).digest('hex');
@@ -152,12 +153,13 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   const blocked = [];
   if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisBlocked=blocked;
   const entry=createGenericEntryNavigation({context,page,canOpen:allowEntryNavigation,assertCurrent,
-    adoptPopup:opened=>redirectGuard.ensureFrame(opened.mainFrame()),
+    adoptPopup:async opened=>{await contextRedirectGuard(context)?.waitForPage(opened);await redirectGuard.ensureFrame(opened.mainFrame());},
     validateDestination:async value=>{
       const url=new URL(value);genericOrigin(value,allowLoopbackForTest);
       genericRequire(url.origin===allowedOrigin&&!genericIrreversibleUrl(url),'PC_GENERIC_ENTRY_DESTINATION_BLOCKED');
       if(!allowLoopbackForTest)await assertPublicUrl(value);
     }});
+  await contextRedirectGuard(context)?.resume(page);
   const redirectGuard=await createGenericRedirectGuard({context,page,
     onBlocked:code=>{blocked.push(code);active?.blocked.push(code);},
     validateDestination:async value=>{
@@ -221,7 +223,9 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         prior?.method()==='POST'&&active.sent.has(prior)&&(await prior.response())?.status()===303;
       if(!savedRedirect){active.blocked.push('PC_GENERIC_NATIVE_FORM_REQUEST_CHANGED');return route.abort();}
     }
-    if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
+    if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin))
+      return entered==='popup-document'&&contextRedirectGuard(context)?
+        contextRedirectGuard(context).continueRequest(route).catch(()=>route.abort().catch(()=>{})):route.continue();
     if(!irreversible&&['GET','OPTIONS'].includes(method)&&!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
       await allowProtocolRead?.(request))return route.continue();
     // 중앙이 수락한 복구 항목의 사전 조회만 별도 허용한다. 복구는 일반 입력 lease를 발급하지 않는다.

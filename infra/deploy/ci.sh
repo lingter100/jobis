@@ -67,6 +67,7 @@ finish_jobs() {
 
 # 배포 스크립트 자체의 검사. 실제 Docker·DB·서비스를 바꾸지 않고 수 초 안에 끝나 배포 전에 항상 실행한다.
 verify_deploy_scripts() {
+  bash scripts/check-secret-files.sh
   bash infra/deploy/test-google-oauth-config.sh
   bash infra/deploy/test-deploy.sh
   python3 -m unittest discover -s infra/deploy -p 'test_database_*.py'
