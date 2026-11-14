@@ -1,0 +1,72 @@
+# EXP-0183: 전체 서비스 보안 경계 회귀 검증
+
+- 상태: 진행 중 (로컬 검증 완료, Linux 사전 검사·개발 반영 확인 대기)
+- 날짜: 2026-11-14
+- 영역: API·AI·PC·runner·인프라
+- 관련: S15P31B103-390~394, TS-0111
+
+## 1. 목적·질문
+
+외부 입력이 인증·네트워크·진단·자원 경계를 우회하는지 확인하고 동일한 합성 입력으로 수정 전후를 비교한다. 기준선은 c9589098이다. 최초 AI 키 노출·캐시 및 브라우저 리다이렉트 탐색은 기록 작성 전에 수행했으며 사전 계획으로 소급하지 않는다. 이후 실행 전 각 담당의 목적·가설·방법을 모아 계획을 기록했다.
+
+## 2. 가설
+
+기존 재설정 링크 폐기, 외부 Forwarded 제거, 진단 원문 비노출, 검증 IP 연결, 캐시 8개 제한, 리다이렉트 재검사로 공격 조건이 차단되고 정상 요청은 유지된다. 취약 의존성은 최소 수정 버전을 적용하면 기존 파서·서버·빌드 동작을 유지할 것으로 예상했다.
+
+## 3. 방법
+
+- 일반·관리자 비밀번호 변경 후 기존 링크 거절, 변경 실패 시 링크 유지, 새 링크 사용을 비교한다.
+- 합성 HTTP 403의 인증 query 값이 로그·수집 결과·DB·공개 응답에 남는지 비교한다.
+- 공개 주소가 두 번째 DNS 조회에서 사설 IP로 바뀌는 모의 응답을 사용하고 실제 연결 IP·TLS 호스트를 확인한다.
+- 동일 DB의 날짜 키 1,000개를 삽입해 캐시·갱신 시각 수를 센다. 정상 최근 사용 항목과 갱신 동시 실행 한도도 확인한다.
+- 실제 Chromium과 로컬 합성 폼에서 307/308 이후 금지 POST 전송 수를 확인하고 정상 301/302/303 GET을 비교한다.
+- 실제 Spring ForwardedHeaderFilter로 외부 헤더 우선 해석을 재현하고 최외곽·컨테이너 nginx 설정을 검사한다.
+- 현재 잠금/해석 버전을 OSV·pip-audit·npm audit으로 검사한다. 해당 패키지 버전과 알려진 공지의 일치이며 모든 CVE 공격을 재현하는 것은 아니다.
+
+## 4. 환경
+
+Windows·PowerShell·Git Bash, JDK 21.0.12.1, Maven 3.9.11, Node, 시스템 Chrome, uv/Python 3.12 및 별도 Python 3.14 시험. 배포는 Linux/Python 3.12다. 데이터는 합성 입력과 메모리/H2 DB이며 실제 회원 자료·모델·GPU·지원서 제출은 사용하지 않는다. 모델/데이터셋/시드는 해당 없음.
+
+## 5. 실행 절차
+
+- API: JDK 21을 JAVA_HOME으로 지정하고 `mvn -B -f services/api/pom.xml verify`.
+- AI: `uv sync --frozen`, `uv run pytest tests/test_security_boundaries.py tests/test_images.py tests/test_attachments.py`; 전체 및 관련 파서·추천 회귀는 로그에 기록.
+- runner: `npm run check`, `RUNNER_BROWSER_TEST=1 npm test`. 로컬 브라우저는 RUNNER_TEST_BROWSER로 설치 경로 지정.
+- PC: 타입 검사/빌드, OAuth 및 리다이렉트 회귀, 전체 시험의 기존 정책·플랫폼 실패 분류.
+- 웹: `npm ci`, `npm run lint`, `npm run build`.
+- 인프라: `python -m unittest discover -s infra/jenkins -p 'test_*.py'`, `bash scripts/check-secret-files.sh`.
+- 의존성: Maven runtime dependency:list 좌표→OSV querybatch, uv frozen 런타임 export→pip-audit, 각 Node 모듈 `npm audit --package-lock-only --json`.
+
+## 6. 결과
+
+| 항목 | 수정 전 | 수정 후 |
+| --- | --- | --- |
+| 일반·관리자 변경 뒤 옛 reset 링크 | 2건 모두 204 (409 예상 실패) | 2건 차단, 신규·실패 경로 정상 |
+| API 전체 검사 | 기존 의존성으로 941 통과 | 갱신 의존성으로 941 통과, verify/JAR 성공 |
+| API 실제 기동 | 별도 측정 안 함 | health 200, 미인증 me 401, Tomcat 11.0.27.0/Jackson 3.1.7 |
+| Spring 외부 Forwarded | 외부 입력이 프록시 IP보다 우선 | 제거하면 프록시 IP 유지 |
+| nginx/자격 파일 검사 | 헤더 2개 시험에서 6개 실패 조건 | 관련 인프라 21개 통과 |
+| AI 인증 값·오류 진단 | 최초 보안 회귀 5개+추가 2개 실패 | 관련 통합 373개 통과, 추가 이미지 검사 포함 최종 관련 38개 통과 |
+| 목록 캐시 기간 | 1,000개 유지 | 최대 8개, 최근 사용 유지 |
+| 이미지 DNS 변경 | 검증 후 호스트로 재연결 | 검증 IP만 연결, 사설 변경 차단, TLS 원래 호스트 유지 |
+| 금지 redirect POST | 합성 307에서 1회 | 307/308 등 금지 전송 0회, runner native 포함 20개 통과 |
+| OAuth 주 프레임 | 같은 origin만 확인 | 주 프레임 동일성 확인, 관련 8개 통과 |
+| 웹 검사 | 별도 기준선 전체 빌드 없음 | 60페이지 빌드, lint 오류 0·기존 경고 1 |
+| PC 파일 필터 | minimatch 9/10 | 11.0.1로 88개 사례 결과 동일 |
+| Maven 공개 취약점 | 109개 중 3패키지/11 advisory | 동일 좌표 검사 0 |
+| AI 공개 취약점 | 4패키지/54 advisory | 0; Linux/Python 3.12 런타임 51개도 0 |
+| npm 공개 취약점 | web 7, desktop 6, runner 0 | 각각 0 |
+
+로컬 원본 결과는 Git 제외 `.codex-build/security-api/services/api/target/`, `.codex-build/security-ai/`, `.codex-build/security-client/`, `.codex-build/security-review/`에 둔다. 저장소에는 합성 결과의 요약만 남긴다.
+
+## 7. 해석
+
+관련 공격 입력이 차단되고 정상 경로가 유지됐다. 보안 버전 변경은 Tomcat/Jackson patch, Pillow 13·pypdf·Soup Sieve 4·OpenTelemetry와 Pillow 호환 fastembed patch, 취약 minimatch 전이 범위로 제한했다. Soup Sieve 요구사항에 맞춰 Python 최소값을 3.11.5로 올렸으며 배포 Python 3.12는 그대로다.
+
+## 8. 한계·위협 요인
+
+전체 Windows 시험의 Chromium 부재·asyncio 및 기존 PC 수동 인계 정책과 시험 기대값 충돌을 추가 분류한다. 관련 회귀 통과를 전체 시험 통과로 바꾸어 적지 않는다. 실제 GPU 추론, 공유 MySQL, 실제 채용 사이트 제출, 운영 배포는 미실행이다. 공개 advisory 0은 취약점 부재를 보장하지 않는다.
+
+## 9. 결론과 다음 행동
+
+코드·의존성 수정과 로컬 관련 검증을 완료했다. Linux 사전 검사, 최신 develop 통합, MR·개발 배포 결과 확인 후 최종 결과를 추가한다.
