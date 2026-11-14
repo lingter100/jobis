@@ -89,7 +89,8 @@ public class WebActionProgramService {
         require(!job.equals(recoverySource)&&previous.device.equals(context.device())&&previous.targetHash.equals(context.targetHash())&&previous.origin.equals(context.origin())
             &&previous.selection.postingId().equals(context.posting())&&previous.selection.positionId().equals(context.position())
             &&("https://kimm.fairy.im".equals(context.origin())||WebActionMrsProtocol.recoveryOrigin(context.origin(),(String)context.target().get("applicationUrl"))),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");}
-      Instant expires=now().plusSeconds(1800);if(expires.isAfter(context.expires()))expires=context.expires();
+      // 실행 프로그램은 작업 승인 시간을 넘지 않는다. 작업 승인 시간과 같게 둔다(ADR-0172).
+      Instant expires=now().plusSeconds(InputJobService.APPROVAL_SECONDS);if(expires.isAfter(context.expires()))expires=context.expires();
       var policy=sourceAllocator.policy(owner,input.sourceAllocationPolicy(),(List<Map<String,Object>>)preview.get("materials"));
       var scopeValue=new LinkedHashMap<String,Object>(Map.of("selection",json.convertValue(input.selection(),Map.class),"previewHash",input.previewHash(),"targetHash",context.targetHash()));
       if(policy!=null)scopeValue.put("sourceAllocationPolicy",policy);if(recoverySource!=null)scopeValue.put("protocolRecoverySourceJobId",recoverySource);String scope=FormWorkspaceService.hash(scopeValue);

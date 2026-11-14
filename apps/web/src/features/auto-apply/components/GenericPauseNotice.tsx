@@ -24,7 +24,7 @@ export function GenericPauseNotice({jobId,authorizationActive}:{jobId:string;aut
       preserved?'미저장 화면은 이 PC 앱에 남아 있지만 현재 쓰기 권한으로 이어갈 수 없습니다. 앱을 종료하면 저장되지 않은 값은 사라집니다.':
       '이어갈 화면이 없습니다. 이전 입력은 자동 반복하지 않으며 저장 상태 재조회가 필요합니다.'}</p>
     {available&&!authorizationActive&&<p>기존 자료 승인의 유효 상태를 확인하지 못해 이어갈 수 없습니다.</p>}
-    {preserved&&!available&&<><p>같은 계정의 자료·공고가 바뀌지 않았는지 다시 확인해 20분 동안 이어갈 수 있습니다. 기존 입력·첨부는 반복하지 않습니다.</p>
+    {preserved&&!available&&<><p>같은 계정의 자료·공고가 바뀌지 않았는지 다시 확인해 60분 동안 이어갈 수 있습니다. 기존 입력·첨부는 반복하지 않습니다.</p>
       <button type="button" disabled={busy} className="mt-2 rounded border px-3 py-2 disabled:opacity-40" onClick={()=>{
         setBusy(true);setError('');const signal=new AbortController().signal;
         void (async()=>{
