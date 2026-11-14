@@ -102,7 +102,12 @@ export function describeGenericElement(element) {
       break;
     }
   }
-  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') || nearLabel ||
+  // 이름표가 연결되지 않은 파일 칸은 묶음(role=group)의 첫 글(제목이나 안내)을 이름으로 쓴다. 이름이 없으면 어떤 서류 칸인지 알 수 없어
+  // 승인한 이력서·포트폴리오를 올리지 못한다(2026-11-14 그리팅 GS ITM: '이력서 *' 묶음 안의 이름 없는 파일 칸).
+  const fileGroupName=type==='file'?(()=>{const box=element.closest('[role="group"]');if(!box)return '';
+    const first=[...box.children].filter(node=>!node.contains(element)).map(node=>text(node)).find(Boolean)??'';
+    return first.replace(/\s*\*\s*$/,'').slice(0,80);})():'';
+  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') || nearLabel || fileGroupName ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
     (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
@@ -144,6 +149,9 @@ export function describeGenericElement(element) {
     ['checkbox','radio'].includes(type) ? !!element.checked :
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
+    // 단추형 선택 칸은 고른 뒤 value에 사이트 내부 코드(MALE 등)를, 글자로 고른 선택지를 보여 준다. 값이 있을 때만 보이는 글자를 상태로 읽는다
+    // (2026-11-14 그리팅 성별: '남성'을 고른 뒤 상태를 'MALE'로 읽어 선택 불일치로 멈춤). 값이 비어 있으면 '선택' 같은 자리 표시 글자다.
+    role==='combobox'&&tag==='button'&&!element.isContentEditable ? (element.value?(element.innerText||element.textContent||'').replace(/\s+/g,' ').trim():'') :
     // 날짜 조각 칸(role=spinbutton)은 비어 있을 때 '년'·'월' 같은 자리 표시 글자를 내용으로 보여 준다. 값이 있을 때만 aria-valuenow가 붙는다.
     // 자리 표시 글자를 입력된 값으로 읽으면 빈 칸을 채워진 칸으로 잘못 본다.
     role==='spinbutton'&&element.isContentEditable&&!element.hasAttribute('aria-valuenow') ? '' :
@@ -220,6 +228,17 @@ export async function captureGenericActionPage(page, context) {
           // 이름 없는 아이콘은 추가·삭제·이동 중 어느 동작인지 알 수 없다.
           // 페이지 변화에는 포함하되 모델이 추측 클릭할 후보로 제공하지 않는다.
           if(meta.valueShortcut||!meta.name.trim()&&(['button','a','summary'].includes(meta.tag)||['button','link','menuitem','tab'].includes(meta.role)||meta.genericInteraction)){
+            descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
+          }
+          // 개인정보 처리방침·약관 문서로 가는 링크는 지원서 칸이 아니다. 누르면 지원서 밖으로 나가므로 모델의 후보로 내놓지 않는다
+          // (2026-11-14 그리팅: 모델이 '개인정보 처리방침' 링크를 세 번 골라 작업이 멈춤).
+          if(meta.tag==='a'&&meta.href&&!meta.href.startsWith('#')&&/개인정보\s*처리\s*방침|이용\s*약관|privacy\s*policy|terms\s*(?:of|and)\s*/i.test(meta.name)){
+            descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
+          }
+          // 이메일·휴대폰 확인이나 인증 요청 단추는 사이트가 본인에게 확인 메일·문자를 보내는 동작이다. 승인 자료 입력이 아니고
+          // 사람이 받아서 확인해야 하므로 모델의 후보로 내놓지 않는다(2026-11-14 그리팅 '이메일 확인': 눌렀다가 요청이 막혀 작업이 멈춤).
+          if((meta.tag==='button'||meta.role==='button')&&meta.type!=='submit'&&
+            /^(?:이메일|메일|휴대폰|휴대전화|전화번호|연락처|본인)\s*(?:확인|인증)(?:하기|\s*요청)?$|^인증\s*(?:요청|번호\s*(?:받기|전송|발송)|하기)$|^중복\s*확인$/.test(meta.name.trim())){
             descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
           }
           // 이름도 묶음 제목도 없는 선택 목록(예: 화면 아래의 언어 선택)은 어떤 승인 자료와도 맞출 수 없다.
