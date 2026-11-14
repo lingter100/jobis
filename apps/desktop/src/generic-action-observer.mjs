@@ -148,6 +148,16 @@ export function describeGenericElement(element) {
       if(title&&title.length<=40)group=title;
     }
   }
+  // 학력 묶음('대학교') 안에 다시 작은 묶음('입학구분', '평점', '전공')이 있으면 작은 묶음의 이름만 남아 어느 학력의 칸인지 사라진다
+  // (2026-11-14 그리팅 다우데이타: 대학교 입학구분·주전공·전공계열을 저장한 값이 있는데도 물었고, 쓰지 않는 대학원 묶음의 같은 칸도 물음).
+  // 바깥 묶음의 제목이 학교 구분이면 앞에 붙인다. 다른 종류의 바깥 제목은 붙이지 않는다.
+  if(group&&!/고등학교|대학교|대학원/.test(group)){
+    for(let box=element.parentElement?.closest('[role="group"]'),depth=0;box&&depth<6;box=box.parentElement?.closest('[role="group"]'),depth++){
+      const first=[...box.children].find(node=>!node.contains(element)&&!node.querySelector('input,textarea,select,[role="combobox"]')&&text(node));
+      const title=first?text(first).replace(/\s*\*\s*$/,'').trim():'';
+      if(title.length<=12&&/^(?:고등학교|대학교|대학원)/.test(title)){group=(title+' '+group).slice(0,200);break;}
+    }
+  }
   if(role==='option'){
     const list=element.closest('[role="listbox"]');
     const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
