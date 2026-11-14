@@ -184,6 +184,13 @@ export function mrsDraftManifest(
     require(id == null ||
       (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
     delete row[key];
+    // 새 행의 빈 칸은 저장 요청(null·이름 없는 임시 키)과 조회 응답(키 없음·빈 문자열)의 표기가 다르다.
+    // 새 행 안에서만 값이 없는 잎을 비교에서 뺀다. 값이 있는 칸의 차이는 그대로 잡는다
+    // (2026-11-14 윈스 어학: 시험명만 넣은 새 행을 저장한 뒤 대조가 달라 멈춤).
+    {const prune=value=>{if(!value||typeof value!=='object')return;
+      for(const [name,item] of Object.entries(value)){prune(item);
+        if(item==null||item===''||typeof item==='object'&&!Object.keys(item).length){if(Array.isArray(value))continue;delete value[name];}}};
+      prune(row);}
     // 새 어학시험 행에 사이트가 붙이는 미인증 표시(false)와 빈 등급 칸은 승인 값이 아니므로 번호와 함께 제외한다. 인증됨(true)·등급 값은 그대로 대조한다.
     if(key==='languageExamSn'){
       if(row.certificationYn===false)delete row.certificationYn;
