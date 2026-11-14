@@ -167,7 +167,12 @@ export function describeGenericElement(element) {
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
     // 단추형 선택 칸은 고른 뒤 value에 사이트 내부 코드(MALE 등)를, 글자로 고른 선택지를 보여 준다. 값이 있을 때만 보이는 글자를 상태로 읽는다
     // (2026-11-14 그리팅 성별: '남성'을 고른 뒤 상태를 'MALE'로 읽어 선택 불일치로 멈춤). 값이 비어 있으면 '선택' 같은 자리 표시 글자다.
-    role==='combobox'&&tag==='button'&&!element.isContentEditable ? (element.value?(element.innerText||element.textContent||'').replace(/\s+/g,' ').trim():'') :
+    role==='combobox'&&tag==='button'&&!element.isContentEditable ? (()=>{const shown=(element.innerText||element.textContent||'').replace(/\s+/g,' ').trim();
+      if(element.value)return shown;
+      // 값을 골라도 value가 비어 있는 단추형 선택 칸이 있다(2026-11-14 그리팅 '학교소재지': '서울'을 고른 뒤에도 value가 빈 문자열).
+      // 자리 표시 상태 표식(data-placeholder-shown)이 없고 보이는 글자가 '선택' 같은 자리 표시 글자가 아니면 고른 값으로 읽는다.
+      if(element.hasAttribute('data-placeholder-shown')||element.querySelector('[data-placeholder-shown]'))return '';
+      return /^(?:선택|선택하세요|선택해\s*주세요|선택\s*안\s*함|select|select\.*|choose\.*|please select.*|-+)?$/i.test(shown)?'':shown;})() :
     // 날짜 조각 칸(role=spinbutton)은 비어 있을 때 '년'·'월' 같은 자리 표시 글자를 내용으로 보여 준다. 값이 있을 때만 aria-valuenow가 붙는다.
     // 자리 표시 글자를 입력된 값으로 읽으면 빈 칸을 채워진 칸으로 잘못 본다.
     role==='spinbutton'&&element.isContentEditable&&!element.hasAttribute('aria-valuenow') ? '' :
