@@ -130,8 +130,10 @@ public class WebActionMaterialResolver {
     // (2026-11-14 토스 '재직 기간 종료일 (퇴사일)': 모델이 퇴사일과 잇지 못해 확인 필요로 남음). 둘 이상이면 기존처럼 모델이 가른다.
     // 직접 쓰는 글 칸도 같다. 모델이 '상세주소' 칸에 기본 주소를 골라 넣었다(2026-11-14 그리팅 다우데이타). 칸 이름이 공식 필드명과
     // 같은 승인 값이 하나뿐일 때만 쓰고, 고르는 칸·긴 글 칸은 기존처럼 모델이 가른다.
-    boolean plainText="input".equals(element.tag())&&!"combobox".equals(element.role())
-        &&Set.of("","text","tel","email","url","number").contains(Objects.toString(element.type(),""));
+    // 고르는 칸(select·combobox)도 이름이 공식 필드명과 같으면 같은 기준을 쓴다. 선택지와 글자가 다르면 PC가 대응표로 맞추거나 보류한다
+    // ('지원경로' 선택 칸: 저장한 값이 있는데 모델이 잇지 못해 필수 항목으로 물음).
+    boolean plainText="input".equals(element.tag())&&Set.of("","text","tel","email","url","number").contains(Objects.toString(element.type(),""))
+        ||"select".equals(element.tag())||"combobox".equals(element.role());
     if(sourceRecord==null&&!file&&(plainText||Set.of("date","month").contains(Objects.toString(element.type(),"")))) {
       var captioned=eligible.stream().filter(material->"profile".equals(material.get("kind"))).filter(material->{
         String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");

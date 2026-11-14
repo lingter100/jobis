@@ -1139,6 +1139,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'No approved material matches this preselected option. Leave it unchanged and do not review it again. Continue with the other fields.'}));
           await persist('preselected_choice_unavailable');await snapshot.close();snapshot=null;continue;
         }
+        // 위 경우에 들지 않는 자료 없음·불확실(이미 채운 칸이나 이미 한 번 넘긴 칸을 모델이 다시 고른 경우)도 작업 전체를 끝내지 않는다.
+        // 허가 전이라 아무것도 쓰지 않았으므로 그대로 두고 다른 칸을 이어가게 한다. 같은 칸에서 세 번째면 그때 멈춘다
+        // (2026-11-14 그리팅 다우데이타: 57번째 판단의 자료 없음 한 번으로 62칸을 남기고 종료).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&userInput?.take){
+          const leaveKey=field?.fieldKey??proposal.suggestion.element_ref;journal.materialLeftAsIs??=[];
+          if(journal.materialLeftAsIs.filter(row=>row.key===leaveKey).length<2){
+            journal.materialLeftAsIs.push({key:leaveKey,sequence,writeDispatched:false,reason:error.code});
+            history.push(JSON.stringify({event:'material_resolution',result:'left_unchanged',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'No approved material resolves for this control now. Leave it exactly as it is and do not choose it again. Continue with the other fields.'}));
+            await persist('material_left_unchanged');await snapshot.close();snapshot=null;continue;
+          }
+        }
         // 비어 있는 선택 칸이 다른 요소에 가려져 누를 수 없으면(허가 전) 건드리지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
         if((error?.code??error?.message)==='PC_GENERIC_TARGET_OCCLUDED'&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false&&
           !(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){

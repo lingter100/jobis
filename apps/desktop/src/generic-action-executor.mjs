@@ -224,6 +224,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         else if(meta.tag==='button'&&meta.state===''&&!target.protocolBinding){
           const probed=await probeGenericComboboxOptions(target,signal);
           if(probed){const usable=probed.filter(option=>!option.disabled);
+            // 열어 본 선택지에도 표기 대응표를 적용한다. 관찰에 선택지가 없는 단추형 칸은 위의 대응을 거치지 못해, 저장한 값('공학')과
+            // 선택지('공학계열')의 글자가 다르면 값이 있는데도 물었다(2026-11-14 그리팅 다우데이타 전공계열·지원경로).
+            const mapped=genericOptionAlias(material.text,usable.map(option=>option.name));
+            if(mapped&&mapped!==material.text){optionMaterial={...material,text:mapped};genericOptionProjections.set(receipt,mapped);}
             genericRequire(usable.filter(option=>option.name===optionMaterial.text).length===1||
               usable.filter(option=>option.name===optionMaterial.text).length===0&&usable.filter(option=>option.primary===optionMaterial.text).length===1,
               'WEB_ACTION_MATERIAL_UNCERTAIN');}
