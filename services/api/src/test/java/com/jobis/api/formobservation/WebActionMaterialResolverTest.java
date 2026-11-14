@@ -81,6 +81,19 @@ class WebActionMaterialResolverTest {
     assertThatThrownBy(()->resolver.select(combo,materials,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
     verify(gateway,times(1)).suggestMaterials(any());
   }
+  @Test void educationGroupWithoutApprovedRecordOfThatLevelIsMissingWithoutModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    String high=UUID.randomUUID().toString(),college=UUID.randomUUID().toString();
+    var materials=List.of(boundProfile(high,"degree","학력 · 승인 고교 · 학위","고등학교 졸업"),boundProfile(high,"school","학력 · 승인 고교 · 학교명","synthetic-high"),
+        boundProfile(college,"degree","학력 · 승인 대학 · 학위","학사"),boundProfile(college,"school","학력 · 승인 대학 · 학교명","synthetic-college"));
+    // 대학원 묶음인데 승인 학력은 고등학교·대학교뿐이면 필수 칸이어도 묻지 않고 자료 없음으로 넘긴다.
+    var graduate=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","학교명","context","대학원","required",true),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(graduate,materials,null,null,value->{throw new AssertionError("No model request expected");})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    verifyNoInteractions(gateway);
+    // 대학교 묶음은 그 구분의 학력이 있으므로 그대로 값을 쓴다.
+    var collegeField=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","학교명","context","대학교","required",true),WebActionInput.Element.class);
+    assertThat(resolver.select(collegeField,materials,null,null,value->{}).get("text")).isEqualTo("synthetic-college");
+  }
   @Test void siteProtocolFieldHintSelectsOfficialFieldInsideAllocatedRecordOnly() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급"),WebActionInput.Element.class);
