@@ -180,7 +180,7 @@ public class WebActionMaterialResolver {
       Map.entry("campusType",Set.of("본교분교","본분교","본분교구분")),Map.entry("majorCategory",Set.of("전공계열","계열")),
       Map.entry("entranceType",Set.of("입학구분","입학편입","입학편입구분")),Map.entry("dayOrNight",Set.of("주야간","주간야간","주야구분","주야간구분")),
       Map.entry("major",Set.of("전공","전공명","학과","학과명")),Map.entry("majorType",Set.of("전공구분","주전공")),
-      Map.entry("gpaScale",Set.of("만점기준","평점만점","만점")));
+      Map.entry("gpaScale",Set.of("만점기준","평점만점","만점")),Map.entry("gpa",Set.of("평점","학점","취득학점")));
   /** 학력 밖 구분의 흔한 칸 이름. 키는 '구분/필드'. 값이나 이력을 정하지 않는다. */
   private static final Map<String,Set<String>> SECTION_CAPTION_ALIASES=Map.ofEntries(
       Map.entry("경력/company",Set.of("회사명","직장명","회사")),Map.entry("경력/department",Set.of("부서","부서명","근무부서")),
@@ -221,7 +221,8 @@ public class WebActionMaterialResolver {
     var aliases="학력".equals(section)?EDUCATION_CAPTION_ALIASES.get(fieldKey):SECTION_CAPTION_ALIASES.get(section+"/"+fieldKey);
     if(aliases==null)return false;
     // 라디오의 이름은 선택값이고 무엇을 묻는지는 묶음 이름의 끝에 있다('대학교 입학구분' → '입학구분').
-    if("radio".equals(element.role())||"radio".equals(element.type())) {
+    // 이름표가 없는 칸도 묶음 이름의 끝으로 가린다('대학교 평점' 묶음의 이름 없는 숫자 칸).
+    if("radio".equals(element.role())||"radio".equals(element.type())||caption(Objects.toString(element.name(),"")).isEmpty()) {
       var words=Objects.toString(element.context(),"").strip().split("\\s+");
       for(int start=0;start<words.length;start++)
         if(aliases.contains(caption(String.join(" ",Arrays.copyOfRange(words,start,words.length)))))return true;
