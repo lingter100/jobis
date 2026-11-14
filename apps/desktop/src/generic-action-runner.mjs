@@ -1017,9 +1017,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'Leave this optional checkbox unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
-        // 필수 칸도 자료가 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
+        // 필수 칸도 자료가 없거나 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
-          (!field.required||error.code==='WEB_ACTION_MATERIAL_UNCERTAIN'&&!!userInput?.take)&&chosen.valuePresent===false){
+          (!field.required||!!userInput?.take)&&chosen.valuePresent===false){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
