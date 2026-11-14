@@ -75,10 +75,14 @@ class WebActionMaterialResolverTest {
       assertThat(resolver.select(field,materials,null,null,value->{throw new AssertionError("No model request expected");})).isSameAs(detail);
     }
     verifyNoInteractions(gateway);
-    // 고르는 칸은 기존처럼 모델이 가른다.
+    // 고르는 칸도 이름이 공식 필드명과 같으면 같은 값을 쓴다(선택지 표기 차이는 PC가 맞춘다).
+    var combo=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","combobox","type","button","name","상세주소 *"),WebActionInput.Element.class);
+    assertThat(resolver.select(combo,materials,null,null,value->{throw new AssertionError("No model request expected");})).isSameAs(detail);
+    verifyNoInteractions(gateway);
+    // 이름이 공식 필드명과 다르면 기존처럼 모델이 가른다.
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
-    var combo=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","combobox","type","text","name","상세주소"),WebActionInput.Element.class);
-    assertThatThrownBy(()->resolver.select(combo,materials,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
+    var other=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","거주지"),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(other,materials,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
     verify(gateway,times(1)).suggestMaterials(any());
   }
   @Test void educationGroupWithoutApprovedRecordOfThatLevelIsMissingWithoutModel() {
@@ -156,12 +160,12 @@ class WebActionMaterialResolverTest {
     assertThat(resolver.select(field,materials,"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(degree);
     assertThat(FormObservationValidator.canonical(materials)).isEqualTo(original);verifyNoInteractions(gateway);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
-    // 같은 이름의 승인 자료가 있는데 모델이 자료 없음으로 답하면 놓쳤을 수 있어 선택 칸이어도 묻는다.
-    assertThatThrownBy(()->resolver.select(field,materials)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    // 이력 배정이 없어도 칸 이름이 공식 필드명과 같은 승인 값이 하나뿐이면 모델에 묻지 않고 그 값을 쓴다(2026-11-14 '지원경로' 선택 칸).
+    assertThat(resolver.select(field,materials)).isSameAs(degree);
     assertThatThrownBy(()->resolver.select(field,List.of(degree,degree),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     var unknown=boundProfile(row,"unregistered","학력 · 승인 학교 · 학위·학교 구분","고등학교");
     assertThatThrownBy(()->resolver.select(field,List.of(unknown),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
-    verify(gateway,times(3)).suggestMaterials(any());
+    verify(gateway,times(2)).suggestMaterials(any());
   }
   private static WebActionInput.Element field() {
     return new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","반복 이력 담당 업무"),WebActionInput.Element.class);
