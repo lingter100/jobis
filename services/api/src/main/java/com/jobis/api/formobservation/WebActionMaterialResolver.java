@@ -81,6 +81,10 @@ public class WebActionMaterialResolver {
           &&(!file||fileTypeMayMatch(element,m));
     }).toList();
     require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    // 이력 배정이 없는 학력 칸: 칸이 속한 묶음 이름이 학교 구분(고등학교·대학교·대학원)을 알려 주고, 승인 학력 가운데 그 구분의 이력이
+    // 하나뿐이면 다른 학력 이력의 값은 후보에서 뺀다. 학력이 둘이면 '졸업구분'·'학교명'이 어느 이력의 값인지 가리지 못해
+    // 저장한 값이 있는데도 사용자에게 물었다(2026-11-14 그리팅 다우데이타). 구분을 알 수 없거나 같은 구분이 여럿이면 그대로 둔다.
+    if(sourceRecord==null&&!file)eligible=educationLevelScoped(element,eligible);
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
     require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
@@ -141,6 +145,34 @@ public class WebActionMaterialResolver {
     return unknown;
   }
   /** 배정·ACK가 확인한 한 원본 행 안의 공식 필드명만 비교한다. 모델 null의 대체 경로가 아니다. */
+  private static String educationLevel(String text) {
+    if(text==null)return null;
+    if(text.contains("대학원")||text.contains("석사")||text.contains("박사"))return "graduate";
+    if(text.contains("고등학교")||text.contains("고교"))return "high";
+    if(text.contains("대학")||text.contains("학사"))return "college";
+    return null;
+  }
+  /** 칸의 묶음·이름이 가리키는 학교 구분의 승인 학력이 하나뿐일 때, 다른 학력 이력의 자료를 뺀 후보. 그 밖에는 그대로. */
+  static List<Map<String,Object>> educationLevelScoped(WebActionInput.Element element,List<Map<String,Object>> eligible) {
+    String level=educationLevel(Objects.toString(element.context(),""));
+    if(level==null)level=educationLevel(Objects.toString(element.name(),""));
+    if(level==null)return eligible;
+    var levels=new LinkedHashMap<String,String>();
+    for(var material:eligible) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record==null||!Objects.toString(material.get("label"),"").startsWith("학력 · "))continue;
+      levels.putIfAbsent(record,null);
+      if("degree".equals(material.get("fieldKey")))levels.put(record,educationLevel(Objects.toString(material.get("text"),"")));
+    }
+    final String wanted=level;
+    var matching=levels.entrySet().stream().filter(entry->wanted.equals(entry.getValue())).map(Map.Entry::getKey).toList();
+    if(matching.size()!=1||levels.size()<2)return eligible;
+    String keep=matching.getFirst();
+    return eligible.stream().filter(material->{
+      String record=WebActionSourceGroups.recordRef(material);
+      return record==null||!levels.containsKey(record)||record.equals(keep);
+    }).toList();
+  }
   private Map<String,Object> exactBoundProfile(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
       WebActionSourceInput.FieldHint hint) {
     if(sourceRecord==null||"file".equals(element.type())||materials.stream().anyMatch(m->!"profile".equals(m.get("kind"))))return null;
