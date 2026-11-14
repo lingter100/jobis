@@ -84,6 +84,16 @@ public class WebActionMaterialResolver {
     // 이력 배정이 없는 학력 칸: 칸이 속한 묶음 이름이 학교 구분(고등학교·대학교·대학원)을 알려 주고, 승인 학력 가운데 그 구분의 이력이
     // 하나뿐이면 다른 학력 이력의 값은 후보에서 뺀다. 학력이 둘이면 '졸업구분'·'학교명'이 어느 이력의 값인지 가리지 못해
     // 저장한 값이 있는데도 사용자에게 물었다(2026-11-14 그리팅 다우데이타). 구분을 알 수 없거나 같은 구분이 여럿이면 그대로 둔다.
+    // 저장 항목에 대응하는 값이 없는 칸은 모델에 묻지 않고 자료 없음으로 넘긴다(2026-11-15 그리팅 다우데이타).
+    // - 자격증 묶음의 '등급': 저장 자격에는 등급 항목이 없는데 모델이 자격증 이름을 넣었다.
+    // - '재직 중' 체크: 저장한 재직 상태가 재직이 아니면 체크하지 않는다. '즉시 입사 가능' 체크: 대응하는 저장 항목이 없다. 둘 다 사용자에게 물었다.
+    if(!file) {
+      String plain=caption(Objects.toString(element.name(),""));boolean check="checkbox".equals(element.type())||"checkbox".equals(element.role());
+      require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      require(!(check&&plain.equals("즉시입사가능")),"WEB_ACTION_MATERIAL_MISSING");
+      require(!(check&&Set.of("재직중","현재재직중").contains(plain)&&materials.stream().noneMatch(m->"workingStatus".equals(m.get("fieldKey"))
+          &&Objects.toString(m.get("text"),"").replaceAll("\\s","").startsWith("재직"))),"WEB_ACTION_MATERIAL_MISSING");
+    }
     // 묶음이 가리키는 학교 구분의 승인 학력이 아예 없으면(대학원 묶음인데 저장한 학력은 고등학교·대학교뿐) 필수 표시가 있어도
     // 묻지 않고 자료 없음으로 넘긴다. 쓰지 않을 묶음의 '학교명'을 사용자에게 물었다(2026-11-14 그리팅 다우데이타 대학원).
     require(!(sourceRecord==null&&!file&&educationLevelAbsent(element,eligible)),"WEB_ACTION_MATERIAL_MISSING");
