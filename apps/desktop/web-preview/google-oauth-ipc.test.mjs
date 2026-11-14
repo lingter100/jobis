@@ -14,7 +14,7 @@ function fixture() {
     handle: (channel, handler) => handlers.set(channel, handler),
     removeHandler: (channel) => handlers.delete(channel),
   };
-  const webContents = {};
+  const webContents = { mainFrame: { url: "https://jobis.example/auth/" } };
   const window = { isDestroyed: () => false, webContents };
   return { handlers, ipcMain, webContents, window };
 }
@@ -28,7 +28,7 @@ test("Google OAuth IPC returns only the credential to the Jobis main frame", asy
     controller,
     origin: "https://jobis.example",
   });
-  const event = { sender: webContents, senderFrame: { url: "https://jobis.example/auth/" } };
+  const event = { sender: webContents, senderFrame: webContents.mainFrame };
   assert.deepEqual(await handlers.get(GOOGLE_OAUTH_START_CHANNEL)(event), {
     ok: true,
     credential: "signed.id.token",
@@ -52,7 +52,7 @@ test("Google OAuth IPC rejects other senders and exposes stable failure codes on
     controller,
     origin: "https://jobis.example",
   });
-  const valid = { sender: webContents, senderFrame: { url: "https://jobis.example/auth/" } };
+  const valid = { sender: webContents, senderFrame: webContents.mainFrame };
   assert.deepEqual(await handlers.get(GOOGLE_OAUTH_START_CHANNEL)(valid), {
     ok: false,
     code: "DESKTOP_GOOGLE_OAUTH_TIMEOUT",
@@ -72,4 +72,13 @@ test("Google OAuth IPC rejects other senders and exposes stable failure codes on
   assert.deepEqual(handlers.get(GOOGLE_OAUTH_CANCEL_CHANNEL)(otherSender), {
     cancelled: false,
   });
+  const sameOriginChild = {
+    sender: webContents,
+    senderFrame: { url: "https://jobis.example/auth/" },
+  };
+  assert.deepEqual(await handlers.get(GOOGLE_OAUTH_START_CHANNEL)(sameOriginChild), {
+    ok: false,
+    code: "DESKTOP_GOOGLE_OAUTH_UNAVAILABLE",
+  });
+  assert.deepEqual(handlers.get(GOOGLE_OAUTH_CANCEL_CHANNEL)(sameOriginChild), { cancelled: false });
 });
