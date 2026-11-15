@@ -756,7 +756,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(!recoveryOnly&&!!userInput?.take&&['done','needs_user_input'].includes(proposal.suggestion.action)){
         // 묻기 전에 한 번은 그 필수 칸부터 채우게 한다. 이력 묶음의 별표 칸처럼 저장한 값이 있는데 모델이 아직 손대지 않은 칸이 있다
         // (2026-11-16 그리팅 다우데이타: 95번째 판단에서 끝내려 해 저장 값이 있는 '상훈명'·'교육기관'을 물음). 진행이 없는데 다시 끝내려 하면 그때 묻는다.
-        {const untouched=coverage.currentFields(snapshot).filter(field=>{const element=observation.elements.find(row=>row.ref===field.elementRef);
+        {const untouched=coverage.currentFields(snapshot).filter(field=>{const element=decisionObservation.elements.find(row=>row.ref===field.elementRef);
             return field.required&&field.status==='unprocessed'&&field.kind!=='file'&&element&&element.type!=='file'&&element.valuePresent===false&&
               !coverage.identityAmbiguous(snapshot,field.elementRef)&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey);});
           const version=genericProgressVersion(coverage);journal.requiredFinishNudges??=[];
@@ -768,7 +768,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           }}
         const askRefs=[];
         for(const field of coverage.currentFields(snapshot)){
-          const element=observation.elements.find(row=>row.ref===field.elementRef);
+          // 이번 판단에서 모델에게 실제로 보여 준 칸만 '모델이 남긴 칸'으로 본다. 파일 칸만 보여 주는 단계에서 넘어가려 했을 때, 보여 주지도 않은
+          // 필수 칸(저장 값이 있는 상훈명·교육기관)을 자료 없음으로 물었다(2026-11-16 그리팅 다우데이타).
+          const element=decisionObservation.elements.find(row=>row.ref===field.elementRef);
           if(!field.required||field.status!=='unprocessed'||field.kind==='file'||!element||element.type==='file'||element.valuePresent!==false||
             coverage.identityAmbiguous(snapshot,field.elementRef)||(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey))continue;
           coverage.resolution(snapshot,field.elementRef,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
