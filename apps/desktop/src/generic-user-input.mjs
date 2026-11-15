@@ -30,6 +30,10 @@ function genericFieldNeeds(snapshot,coverage){
         options:names.filter((name,index)=>names.indexOf(name)===index&&names.lastIndexOf(name)===index).slice(0,60),
         choiceRefs:members.map(member=>member.elementRef),...genericNeedDetail({...field,label},{...meta,context:''},target)}];
     }
+    // 체크 칸은 글로 답할 수 없다. '예/아니오' 선택으로 묻는다(2026-11-15: 체크 칸이 글 상자로 나와 무엇을 적어도 넣지 못함).
+    if(field.kind!=='file'&&(meta.type==='checkbox'||meta.role==='checkbox'||meta.role==='switch'))
+      return [{fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:'select',options:['예','아니오'],check:true,
+        ...genericNeedDetail(field,meta,target)}];
     const choice=meta.tag==='select'||meta.role==='combobox';
     const options=choice?(meta.options?.length?meta.options.filter(option=>!option.disabled).map(option=>option.label):
       (target?.protocolBinding?.basic?.options??target?.protocolBinding?.complex?.options??[]).map(option=>option.label)):[];
@@ -176,6 +180,19 @@ export async function applyGenericUserInputs({page,snapshot,coverage,inputs,sign
       if(!await checked())continue;
       for(const ref of item.choiceRefs)coverage.markUserFilled(snapshot,ref);
       applied++;await protocol?.recordUserInput?.(picks[0]);continue;
+    }
+    if(item.check){
+      // 체크 칸: '예'면 체크하고 '아니오'면 체크를 푼다. 화면 상태가 답과 같을 때만 '사용자 입력'으로 표시한다.
+      if(!['예','아니오'].includes(text))continue;
+      const wanted=text==='예';
+      const checked=()=>target.handle.evaluate(element=>element.checked===true||element.getAttribute('aria-checked')==='true').catch(()=>null);
+      if(await checked()!==wanted){
+        await target.handle.click({timeout:5000}).catch(()=>{});
+        if(await checked()!==wanted)await target.handle.evaluate(element=>element.click()).catch(()=>{});
+        await page.waitForTimeout(200);
+      }
+      if(await checked()!==wanted)continue;
+      coverage.markUserFilled(snapshot,field.elementRef);applied++;await protocol?.recordUserInput?.(target);continue;
     }
     try{
       if(item.kind==='select'){
