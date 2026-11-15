@@ -1213,12 +1213,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
         }
-        // 승인 자료로 확인되지 않은 선택 체크박스는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
-        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&
-          chosen.valuePresent===false&&(chosen.role==='checkbox'||chosen.type==='checkbox')){
+        // 승인 자료로 확인되지 않은 체크박스·라디오는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목도 작업을 끝내지 않고 사용자에게 묻는다
+        // (2026-11-16 그리팅 Andar: 50칸을 채운 뒤 필수 체크 칸 하나 때문에 작업이 끝남). 아무것도 쓰지 않은 경우에만 해당한다.
+        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!authorizationAttempted&&!snapshot.used&&field&&(!field.required||!!userInput?.take)&&
+          chosen.valuePresent===false&&(['checkbox','radio','switch'].includes(chosen.role)||['checkbox','radio'].includes(chosen.type))){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
           journal.optionalNoMaterial??=[];
-          genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
+          genericRequire(journal.optionalNoMaterial.filter(row=>row.fieldKey===field.fieldKey&&row.cause==='WEB_ACTION_BOOLEAN_UNCONFIRMED').length<3,'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
           journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
             reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
           history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
