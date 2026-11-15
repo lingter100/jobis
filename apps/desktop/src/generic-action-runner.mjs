@@ -660,10 +660,24 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       // 필수 확인 항목이 남은 채 다음 단계·저장·완료로 가지 않는다. 사용자가 입력할 때까지 창을 그대로 두고 기다린다.
       // 저장 전 미완료 검사(PC_GENERIC_INCOMPLETE_FORM)보다 먼저 판단해야 기다릴 수 있다(2026-11-13 윈스 지원분야).
-      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required):[];
+      // 파일 칸은 말풍선에서 줄 수 없으므로 기다리는 대상에서 뺀다(지원서 창에서 직접 올린다).
+      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required&&item.kind!=='file'):[];
         const proposedTarget=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
         const leaving=['done','needs_user_input'].includes(proposal.suggestion.action)||proposal.suggestion.action==='click'&&
           (GENERIC_DRAFT.test(proposedTarget?.meta?.name??'')||/다음|next/i.test(proposedTarget?.meta?.name??''));
+        // 모델이 아직 보지 않은 빈 칸을 남기고 끝내려 하면 사용자를 기다리기 전에 남은 칸부터 이어가게 한다. 진행이 없는데 다시 끝내려 하면
+        // 그때 기다린다(2026-11-15 그리팅 다우데이타: 81번째 판단에서 41칸을 남기고 사용자 답을 기다림. 같은 양식이 다른 실행에서는 119번째까지 감).
+        if(pending.length&&leaving&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+          const remaining=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed'&&field.kind!=='file'&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
+            decisionObservation.elements.some(element=>element.ref===field.elementRef&&element.valuePresent===false&&element.type!=='file'));
+          const version=genericProgressVersion(coverage);journal.earlyFinishNudges??=[];
+          if(remaining.length&&journal.earlyFinishNudges.length<12&&!journal.earlyFinishNudges.some(row=>row.progressVersion===version)){
+            journal.earlyFinishNudges.push({sequence,progressVersion:version,remaining:remaining.length,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'unreviewed_fields_remain',refs:remaining.slice(0,12).map(field=>field.elementRef),write_dispatched:false,
+              instruction:'Do not finish yet. These empty fields have not been reviewed. Fill each one that has approved material, one at a time. The person will be asked for the others afterwards.'}));
+            await persist('early_finish_reconsideration');await snapshot.close();snapshot=null;continue;
+          }
+        }
         if(pending.length&&leaving){
           notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
           await snapshot.close();snapshot=null;
