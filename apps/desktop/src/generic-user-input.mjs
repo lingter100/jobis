@@ -10,19 +10,36 @@ export function genericNeedsInputItems(snapshot,coverage){
   return [...genericFieldNeeds(snapshot,coverage),...(snapshot.protocolNeeds??[])];
 }
 function genericFieldNeeds(snapshot,coverage){
-  return coverage.currentFields(snapshot).filter(field=>(field.status==='ambiguous'||field.status==='unavailable'&&field.required)&&
-    !coverage.identityAmbiguous(snapshot,field.elementRef)).map(field=>{
+  const current=coverage.currentFields(snapshot).filter(field=>!coverage.identityAmbiguous(snapshot,field.elementRef));
+  // 라디오 묶음은 선택지마다 따로 묻지 않고 묶음 하나를 선택형 질문으로 묻는다(2026-11-15: 선택지 이름이 글 칸처럼 하나씩 나옴).
+  // 규약에 묶인 라디오(윈스)는 규약의 선택 흐름이 맡으므로 그대로 둔다.
+  const membersOf=target=>target?.meta?.choiceGroup&&!target.protocolBinding?current.filter(other=>{const peer=snapshot.targets.get(other.elementRef);
+    return peer&&!peer.protocolBinding&&peer.frame===target.frame&&peer.meta.choiceGroup===target.meta.choiceGroup;}):[];
+  const asked=new Set();
+  return current.filter(field=>field.status==='ambiguous'||field.status==='unavailable'&&field.required).flatMap(field=>{
     const target=snapshot.targets.get(field.elementRef),meta=target?.meta??{};
+    const members=membersOf(target);
+    if(members.length){
+      const first=members[0];if(asked.has(first.fieldKey))return [];asked.add(first.fieldKey);
+      const peers=members.map(member=>snapshot.targets.get(member.elementRef));
+      // 이미 하나를 고른 묶음은 묻지 않는다.
+      if(peers.some(peer=>peer.meta.state===true))return [];
+      const names=peers.filter(peer=>!peer.meta.disabled).map(peer=>String(peer.meta.name??'').replace(/\s+/g,' ').trim()).filter(Boolean);
+      const label=String(meta.context??'').replace(/\s+/g,' ').trim()||field.label;
+      return [{fieldKey:first.fieldKey,label,required:members.some(member=>member.required),kind:'select',
+        options:names.filter((name,index)=>names.indexOf(name)===index&&names.lastIndexOf(name)===index).slice(0,60),
+        choiceRefs:members.map(member=>member.elementRef),...genericNeedDetail({...field,label},{...meta,context:''},target)}];
+    }
     const choice=meta.tag==='select'||meta.role==='combobox';
     const options=choice?(meta.options?.length?meta.options.filter(option=>!option.disabled).map(option=>option.label):
       (target?.protocolBinding?.basic?.options??target?.protocolBinding?.complex?.options??[]).map(option=>option.label)):[];
     // 눌러야 선택지가 생기는 버튼형 목록은 미리 열어 읽어 둔 선택지를 쓴다(discoverGenericChoiceOptions).
     if(choice&&!options.length)options.push(...(discovered.get(coverage)?.get(field.fieldKey)??[]));
-    return {fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:field.kind==='file'?'file':choice?'select':'text',
+    return [{fieldKey:field.fieldKey,label:field.label,required:!!field.required,kind:field.kind==='file'?'file':choice?'select':'text',
       options:options.filter(label=>typeof label==='string'&&label&&label!=='선택안함').slice(0,60),
       // 날짜 칸은 말풍선에서 달력으로 고르게 한다(연-월만 받는 칸은 달 고르기). 손으로 적은 여러 표기도 받는다.
       ...(!choice&&field.kind!=='file'&&['date','month'].includes(meta.type)?{inputType:meta.type}:{}),
-      ...genericNeedDetail(field,meta,target)};
+      ...genericNeedDetail(field,meta,target)}];
   });
 }
 
@@ -147,6 +164,19 @@ export async function applyGenericUserInputs({page,snapshot,coverage,inputs,sign
     const field=coverage.currentFields(snapshot).find(row=>row.fieldKey===input.fieldKey);
     const target=field&&snapshot.targets.get(field.elementRef);if(!target)continue;
     const text=input.text.trim();
+    if(item.choiceRefs){
+      // 라디오 묶음: 이름이 답과 같은 선택지 하나를 누르고, 골라진 것을 확인한 뒤 묶음 전체를 '사용자 입력'으로 표시한다.
+      const picks=item.choiceRefs.map(ref=>snapshot.targets.get(ref)).filter(peer=>peer&&!peer.meta.disabled&&String(peer.meta.name??'').replace(/\s+/g,' ').trim()===text);
+      if(picks.length!==1)continue;
+      const checked=()=>picks[0].handle.evaluate(element=>element.checked===true||element.getAttribute('aria-checked')==='true').catch(()=>false);
+      await picks[0].handle.click({timeout:5000}).catch(()=>{});
+      // 모양만 입힌 이름표가 라디오를 덮고 있으면 화면 클릭이 닿지 않는다. 그때는 요소의 클릭을 직접 부른다.
+      if(!await checked())await picks[0].handle.evaluate(element=>element.click()).catch(()=>{});
+      await page.waitForTimeout(200);
+      if(!await checked())continue;
+      for(const ref of item.choiceRefs)coverage.markUserFilled(snapshot,ref);
+      applied++;await protocol?.recordUserInput?.(picks[0]);continue;
+    }
     try{
       if(item.kind==='select'){
         if(item.options.length&&!item.options.includes(text))continue;

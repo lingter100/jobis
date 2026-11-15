@@ -51,3 +51,33 @@ test('말풍선 항목에 칸이 속한 묶음·입력 형식·묻는 이유를 
   assert.deepEqual(genericNeedDetail({label:'1. 지원 동기',status:'ambiguous'},{context:'자기소개서',type:'textarea'},{protocolBinding:{question:{minLength:100,maxLength:1000}}}),
     {context:'자기소개서',hint:'100~1000자',reason:'ambiguous'});
 });
+// 필수 표시가 묶음 이름표에만 있는 라디오 묶음(2026-11-15 그리팅 모두닥 '공고를 처음 접한 곳')은 선택지마다 묻지 않고 묶음 하나로 묻는다.
+test('라디오 묶음은 선택형 질문 하나로 묻고 답과 같은 선택지를 누른다',async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  try{
+    const page=await browser.newPage();
+    await page.setContent(`<div role="group"><label data-required="">공고를 처음 접한 곳</label><div>
+      <label><input type="radio" name="q" id="r1">채용 사이트</label><label><input type="radio" name="q" id="r2">지인 추천</label></div></div>
+      <input type="radio" name="done" id="d1" checked><input type="radio" name="done" id="d2">`);
+    const fields=[
+      {fieldKey:'k1',elementRef:'e1',label:'채용 사이트',required:true,kind:'field',status:'unavailable'},
+      {fieldKey:'k2',elementRef:'e2',label:'지인 추천',required:true,kind:'field',status:'unavailable'},
+      {fieldKey:'k3',elementRef:'e3',label:'예',required:false,kind:'field',status:'ambiguous'},
+      {fieldKey:'k4',elementRef:'e4',label:'아니오',required:false,kind:'field',status:'unprocessed'},
+    ];
+    const frame={};
+    const radio=async(id,name,group,state,context)=>({handle:await page.$(id),frame,meta:{tag:'input',type:'radio',role:'radio',name,context,choiceGroup:group,state}});
+    const targets=new Map([['e1',await radio('#r1','채용 사이트','name:q',false,'공고를 처음 접한 곳')],['e2',await radio('#r2','지인 추천','name:q',false,'공고를 처음 접한 곳')],
+      ['e3',await radio('#d1','예','name:done',true,'확인')],['e4',await radio('#d2','아니오','name:done',false,'확인')]]);
+    const snapshot={targets};
+    const coverage={currentFields:()=>fields.map(row=>({...row})),identityAmbiguous:()=>false,
+      markUserFilled:(_snapshot,ref)=>{fields.find(row=>row.elementRef===ref).status='user_filled';}};
+    const items=genericNeedsInputItems(snapshot,coverage);
+    // 이미 하나를 고른 묶음(done)은 묻지 않는다.
+    assert.deepEqual(items.map(item=>[item.fieldKey,item.label,item.kind,item.required,item.options]),[['k1','공고를 처음 접한 곳','select',true,['채용 사이트','지인 추천']]]);
+    assert.equal(await applyGenericUserInputs({page,snapshot,coverage,inputs:[{fieldKey:'k1',text:'없는 선택지'}]}),0);
+    assert.equal(await applyGenericUserInputs({page,snapshot,coverage,inputs:[{fieldKey:'k1',text:'지인 추천'}]}),1);
+    assert.equal(await page.$eval('#r2',element=>element.checked),true);
+    assert.deepEqual(fields.map(row=>row.status),['user_filled','user_filled','ambiguous','unprocessed']);
+  }finally{await browser.close();}
+});
