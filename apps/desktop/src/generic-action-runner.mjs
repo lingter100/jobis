@@ -1054,7 +1054,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             attempt.state=sourceAllocation?'allocated':'not_applicable';attempt.result=allocation;
             if(sourceAllocation){journal.sourceAllocations??={};journal.sourceAllocations[sourceScopeKey]=sourceAllocation;}
             await persist('source_group_checked');
-          }catch(error){attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
+          }catch(error){
+            // 칸이 한두 개뿐인 작은 묶음(어학 묶음 안의 '취득점수')은 그 칸만으로 어느 이력인지 가릴 수 없다. 이력 배정 없이 칸 이름과 묶음 이름으로
+            // 자료를 찾게 한다(2026-11-15 그리팅 다우데이타: 저장한 어학 점수가 있는데도 이력 미확정으로 물음).
+            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&group.fieldRefs.length<=2&&!snapshot.used){
+              attempt.state='not_applicable';attempt.fallback='SMALL_GROUP';await persist('source_group_checked');
+            }else{attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
             coverage.resolution(snapshot,materialTarget.element.ref,error);await persist('source_group_needs_review');
             // 저장된 칸은 보존 대상으로 관찰에서 빠져 중앙이 카드의 이력을 확정하지 못할 수 있다.
             // 비어 있는 선택 항목이면 입력하지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
@@ -1087,7 +1092,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
                 await persist('source_instructions_unconfirmed');await snapshot.close();snapshot=null;continue;
               }
             }
-            throw error;}
+            throw error;}}
         }
       }
       if(process.env.JOBIS_STEP_AUTOMATION==='1'&&await genericStepGate({snapshot,proposal,sequence,signal:localSignal,page:session.page})==='reobserve'){

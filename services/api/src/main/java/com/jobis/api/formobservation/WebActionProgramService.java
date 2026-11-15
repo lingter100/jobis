@@ -354,6 +354,11 @@ public class WebActionProgramService {
     // 이력 배정이 없는 칸: 공식 필드가 같은 승인 이력 중 아직 쓰지 않은 이력이 하나뿐이면 그 이력의 값을 쓴다.
     // 배정 없이 모델에 맡기면 이미 넣은 이력을 다음 행에 다시 고른다(2026-11-14 윈스 3단계: 자격증 두 행에 같은 자격증).
     String resolveRecord=sourceRecord!=null?sourceRecord:unusedHintedRecord(program,(List<Map<String,Object>>)preview.get("materials"),input.sourceFieldHint(),operation);
+    // 사이트 규약이 없는 양식: 묶음 이름과 칸 이름이 공식 구분·필드 하나를 가리키고 그 구분의 승인 이력이 여럿이면, 그 필드에 아직 쓰지 않은
+    // 이력 가운데 승인 순서의 첫 이력을 쓴다. 모델에 맡기면 이력이 둘일 때 답을 못 받아 저장한 값이 있는데도 물었다
+    // (2026-11-15 그리팅 다우데이타: 자격이 두 건인데 자격증명·발급기관을 물음).
+    if(resolveRecord==null&&input.sourceFieldHint()==null&&!operation.equals("upload"))
+      resolveRecord=firstUnusedCaptionRecord(program,(List<Map<String,Object>>)preview.get("materials"),element);
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
@@ -406,6 +411,25 @@ public class WebActionProgramService {
     }
     var unused=candidates.stream().filter(record->!used.contains(record)).toList();
     return unused.size()==1?unused.getFirst():null;
+  }
+  /** 칸 이름이 가리키는 공식 필드를 가진 승인 이력이 둘 이상일 때, 그 필드에 아직 쓰지 않은 첫 이력. 정할 수 없으면 null.
+   *  모든 이력을 이미 썼으면 선택 칸은 자료 없음으로 넘긴다(이력보다 많은 빈 행에 같은 이력을 되풀이해 넣지 않는다). */
+  private String firstUnusedCaptionRecord(Program program,List<Map<String,Object>> materials,WebActionInput.Element element) {
+    var hint=WebActionMaterialResolver.captionHint(element);if(hint==null)return null;
+    var candidates=new LinkedHashSet<String>();
+    for(var material:materials) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record!=null&&hint.fieldKey().equals(material.get("fieldKey"))&&Objects.toString(material.get("label"),"").startsWith(hint.section()+" · "))candidates.add(record);
+    }
+    if(candidates.size()<2)return null;
+    var used=new HashSet<String>();
+    for(String ref:work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND state='verified' AND material_ref IS NOT NULL",String.class,program.id)) {
+      var parts=ref.split(":");
+      if(parts.length==3&&"profile".equals(parts[0])&&hint.fieldKey().equals(parts[2]))used.add(parts[0]+":"+parts[1]);
+    }
+    var unused=candidates.stream().filter(record->!used.contains(record)).toList();
+    require(!unused.isEmpty()||Boolean.TRUE.equals(element.required()),422,"WEB_ACTION_MATERIAL_MISSING");
+    return unused.isEmpty()?null:unused.getFirst();
   }
   private String allocatedRecord(Program program,List<Map<String,Object>> prior,UUID id,String scope,String acknowledged) {
     var allocation=prior.isEmpty()?null:sourceAllocation(prior.getFirst());
