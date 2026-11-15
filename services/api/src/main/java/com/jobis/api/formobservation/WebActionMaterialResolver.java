@@ -236,7 +236,7 @@ public class WebActionMaterialResolver {
       Map.entry("수상/description",Set.of("수상내역")),Map.entry("수상/awardedDate",Set.of("수상일자","수상년월일")),
       Map.entry("교육/name",Set.of("과정명","교육과정명","교육과정")),Map.entry("교육/organization",Set.of("기관명","교육기관명")),
       Map.entry("교육/description",Set.of("주요내용")),
-      Map.entry("기본정보/militaryStatus",Set.of("병역사항","병역구분","병역여부","군필여부")),
+      Map.entry("기본정보/militaryStatus",Set.of("병역사항","병역구분","병역여부","군필여부")),Map.entry("기본정보/militaryServiceType",Set.of("복무형태","복무구분","역종")),
       Map.entry("기본정보/disabilityStatus",Set.of("장애사항","장애구분")),Map.entry("기본정보/veteranStatus",Set.of("보훈사항","보훈구분","보훈대상여부")));
   /** 묶음 이름이 가리키는 이력 구분(학력 제외). 봉사·프로젝트·해외경험처럼 저장 구분이 없는 묶음은 null. */
   private static String contextSection(String context) {
@@ -259,6 +259,10 @@ public class WebActionMaterialResolver {
     var keys=ApplicationProfileSchema.SECTIONS.stream().filter(candidate->candidate.label().equals(section)).flatMap(candidate->candidate.fields().stream())
         .filter(field->canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section,field.key())).map(ApplicationProfileSchema.Field::key).toList();
     return keys.size()==1?new WebActionSourceInput.FieldHint(null,section,keys.getFirst()):null;
+  }
+  /** 칸 이름이 '병역구분'인 칸. 병역 여부를 묻는 양식도 있고 복무 형태를 묻는 양식도 있다. */
+  static boolean militaryTypeCaption(WebActionInput.Element element) {
+    return !"radio".equals(element.type())&&!"radio".equals(element.role())&&"병역구분".equals(caption(Objects.toString(element.name(),"")));
   }
   /** 저장 구분이 없는 묶음(봉사·프로젝트·해외경험). */
   private static boolean unsavedSection(String context) {
