@@ -48,6 +48,16 @@ export async function genericWithin(promise,ms,fallback){
   finally{clearTimeout(timer);}
 }
 
+/** 시험 전용 진단(JOBIS_DEBUG_PAGE=1): 막은 쓰기 요청의 방법·출처·경로(숫자 가림)·본문 크기만 남긴다. 본문·쿼리·인증은 남기지 않는다. */
+function debugBlocked(reason,request,payload){
+  if(process.env.JOBIS_DEBUG_PAGE!=='1')return;
+  try{const url=new URL(request.url());
+    (globalThis.__jobisBlockedRequests??=[]).push({reason:String(reason).slice(0,80),method:request.method(),origin:url.origin,
+      path:url.pathname.replace(/[0-9]{3,}/g,'N').slice(0,90),bytes:payload?.length??0,type:request.resourceType(),at:Date.now()});
+    if(globalThis.__jobisBlockedRequests.length>60)globalThis.__jobisBlockedRequests.shift();
+  }catch{}
+}
+
 export function blockedGenericTelemetry(request,allowedOrigin){
   if(request.method()!=='POST'||request.isNavigationRequest()||request.redirectedFrom()||!['fetch','xhr','ping'].includes(request.resourceType()))return false;
   try{
@@ -305,7 +315,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=outboundPayload.length&&permit.maxBytes<=82*1024*1024&&
           Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
         grant={...permit,remaining:1,verified};current.grants.push(grant);
-      }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
+      }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');debugBlocked(error.message,request,payload);return route.abort();}
       finally{current.authorizing.delete(requestKey);}
     }
     if (!irreversible && !read && grant && current && Date.now() < current.expiresAt&&!current.used.has(requestKey)) {
@@ -327,6 +337,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     }
     const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';
     blocked.push(reason);
+    debugBlocked(reason,request,payload);
     active?.blocked.push(reason);
     // 인증·본문·쿼리를 남기지 않고 다음 복구에서 차단 종류를 구별한다.
     if(active&&active.blockedResources.length<12)active.blockedResources.push({reason,method,
