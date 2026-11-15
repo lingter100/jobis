@@ -225,6 +225,10 @@ export function describeGenericElement(element) {
   return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,valueShortcut,
     // 달력 격자를 여는 단추(aria-haspopup=grid). 격자에서 날짜를 고르는 동작은 아직 지원하지 않는다.
     calendarTrigger:(tag==='button'||role==='button')&&element.getAttribute('aria-haspopup')==='grid',
+    // 지원서 양식이 있는 화면의 머리말·바닥글 메뉴 링크(회사 소개, 채용 목록, 로그인). 누르면 지원서 밖으로 나간다.
+    siteNavigationLink:tag==='a'&&element.hasAttribute('href')&&!element.getAttribute('href').startsWith('#')&&!element.closest('form')&&
+      !!element.closest('header,nav,footer,[role="banner"],[role="navigation"],[role="contentinfo"]')&&
+      element.ownerDocument.querySelectorAll('form input:not([type="hidden"]),form textarea,form select').length>=3,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
     required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired || groupRequired,choiceGroup,
@@ -301,6 +305,9 @@ export async function captureGenericActionPage(page, context) {
           if(meta.tag==='a'&&meta.href&&!meta.href.startsWith('#')&&/개인정보\s*처리\s*방침|이용\s*약관|privacy\s*policy|terms\s*(?:of|and)\s*/i.test(meta.name)){
             descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
           }
+          // 지원서 양식 밖의 머리말·바닥글 메뉴 링크는 지원서 칸이 아니다. 모델이 다 채운 뒤 머리말의 'Apply' 메뉴를 제출 단추로 보고 눌러
+          // 요청이 막히고 작업이 끝났다(2026-11-15 그리팅 다우데이타 113번째 판단). 양식이 없는 공고 화면의 링크는 그대로 둔다.
+          if(meta.siteNavigationLink){descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;}
           // 이메일·휴대폰 확인이나 인증 요청 단추는 사이트가 본인에게 확인 메일·문자를 보내는 동작이다. 승인 자료 입력이 아니고
           // 사람이 받아서 확인해야 하므로 모델의 후보로 내놓지 않는다(2026-11-14 그리팅 '이메일 확인': 눌렀다가 요청이 막혀 작업이 멈춤).
           if((meta.tag==='button'||meta.role==='button')&&meta.type!=='submit'&&

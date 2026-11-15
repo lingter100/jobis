@@ -32,3 +32,21 @@ test('묶음 이름표가 필수인 라디오는 고르기 전에만 필수로 �
       ['파일',false,'rg:mode'],['URL',false,'rg:mode']]);
   }finally{await snapshot?.close();await browser.close();}
 });
+
+// 지원서 양식이 있는 화면에서는 머리말 메뉴 링크를 행동 후보로 내놓지 않는다(2026-11-15 그리팅 다우데이타: 머리말 'Apply'를 눌러 작업이 끝남).
+test('양식이 있는 화면의 머리말 메뉴 링크는 후보에서 빼고 양식이 없는 화면의 링크는 둔다',async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const page=await browser.newPage(),origin='https://example.com';
+  const header='<header><nav><ul><li><a href="/about">About</a></li><li><a href="/apply">Apply</a></li></ul></nav><a href="/login">로그인</a></header>';
+  const names=async body=>{
+    await page.unroute(origin+'/**').catch(()=>{});
+    await page.route(origin+'/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body}));await page.goto(origin+'/form');
+    const snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'7',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{}});
+    try{return snapshot.observation.elements.map(row=>row.name);}finally{await snapshot.close();}
+  };
+  try{
+    assert.deepEqual(await names(header+'<form><label>이름<input></label><label>이메일<input></label><label>연락처<input></label><button type="button">임시저장</button></form>'),
+      ['이름','이메일','연락처','임시저장']);
+    assert.deepEqual(await names(header+'<main><a href="/apply/1">지원하기</a></main>'),['About','Apply','로그인','지원하기']);
+  }finally{await browser.close();}
+});
