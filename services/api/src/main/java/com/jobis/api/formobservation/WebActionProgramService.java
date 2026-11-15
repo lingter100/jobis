@@ -23,6 +23,7 @@ public class WebActionProgramService {
   private final WebActionSourceAllocator sourceAllocator;
   private static final List<String> ACTIONS=List.of("click","fill","select","check","upload","done","needs_user_input");
   private static final Pattern DRAFT=Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE);
+  private static final Pattern CREDENTIAL_RISK=Pattern.compile("비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   private static final Pattern RISK=Pattern.compile("최종\\s*(?:제출|지원)|제출|지원\\s*완료|결제|삭제|동의|서약|비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:submit|purchase|checkout|delete|consent|password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   public WebActionProgramService(FormWorkspaceService work,InputJobService jobs,MaterialPreviewService previews,
       WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks,WebActionCatalogReader catalogs,WebActionSourceAllocator sourceAllocator) {
@@ -298,7 +299,10 @@ public class WebActionProgramService {
     boolean checkControl=Set.of("checkbox","radio").contains(kind)||Set.of("checkbox","radio").contains(element.role());
     String op="click".equals(action.action())&&checkControl?"check":action.action();
     require(ACTIONS.contains(op)&&!Set.of("done","needs_user_input").contains(op),422,"WEB_ACTION_NOT_EXECUTABLE");
-    require(!RISK.matcher(element.name()+" "+Objects.toString(element.context(),"")).find(),422,"WEB_ACTION_REQUIRES_USER");
+    // 긴 글 칸(자소서 문항)은 문항 글에 '제출'·'동의'·'삭제' 같은 낱말이 들어갈 수 있다. 누르거나 체크하는 동작이 아니므로 계정·인증에 관한 낱말만 막는다
+    // (2026-11-16 그리팅 그린케미칼: 문항 글의 낱말 때문에 승인한 답을 넣지 못하고 작업이 끝남).
+    boolean longText="fill".equals(op)&&("textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag()));
+    require(!(longText?CREDENTIAL_RISK:RISK).matcher(element.name()+" "+Objects.toString(element.context(),"")).find(),422,"WEB_ACTION_REQUIRES_USER");
     require(!Boolean.TRUE.equals(element.disabled()),422,"WEB_ACTION_CONTROL_DISABLED");
     require(!Set.of("password","hidden","reset").contains(kind),422,"WEB_ACTION_CONTROL_INVALID");
     require(switch(op){case "fill" -> !Boolean.TRUE.equals(element.readonly())&&(Set.of("input","textarea").contains(element.tag())||"textbox".equals(element.role()))&&!Set.of("file","checkbox","radio").contains(kind);
