@@ -23,6 +23,8 @@ public final class ApplicationProfileSchema {
           text("applicationChannel","지원경로"),text("referrer","추천인"),text("expectedSalary","희망연봉 (만원)"),text("previousSalary","직전연봉 (만원)"),
           date("availableDate","입사가능일자"),text("militaryStatus","병역"),date("militaryStartDate","입대일"),date("militaryEndDate","전역일"),
           text("militaryRank","계급"),text("militaryDischargeType","제대구분"),text("militaryBranch","군별"),text("militaryRole","병과"),
+          // 병역 여부(군필·미필)와 별도로 복무 형태(현역병·상근예비역·사회복무요원 등)를 고르게 하는 지원서가 많다(2026-11-15 그리팅 다우데이타·캐시워크 '병역구분').
+          text("militaryServiceType","복무 형태"),
           text("disabilityStatus","장애여부"),text("veteranStatus","보훈여부"))),
       new Section(Kind.EDUCATION,"학력",20,List.of(text("school","학교명"),text("major","전공"),
           text("degree","학위·학교 구분"),text("graduationStatus","졸업 상태"),month("startMonth","입학 연월"),

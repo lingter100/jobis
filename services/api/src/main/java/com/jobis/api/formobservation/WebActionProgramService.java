@@ -359,10 +359,20 @@ public class WebActionProgramService {
     // (2026-11-15 그리팅 다우데이타: 자격이 두 건인데 자격증명·발급기관을 물음).
     if(resolveRecord==null&&input.sourceFieldHint()==null&&!operation.equals("upload"))
       resolveRecord=firstUnusedCaptionRecord(program,(List<Map<String,Object>>)preview.get("materials"),element);
+    // '병역구분'은 병역 여부(군필·미필)를 묻는 양식도 있고 복무 형태(현역병·상근예비역 등)를 묻는 양식도 있다. 병역 여부를 이 작업에서 이미 다른 칸에
+    // 넣었으면 이 칸은 복무 형태로 본다(2026-11-15 그리팅 다우데이타·캐시워크: '군필' 칸 옆의 '병역구분 *'을 저장 값이 없어 물음).
+    var fieldHint=input.sourceFieldHint();
+    if(fieldHint==null&&resolveRecord==null&&WebActionMaterialResolver.militaryTypeCaption(element)) {
+      var serviceType=((List<Map<String,Object>>)preview.get("materials")).stream().filter(m->"militaryServiceType".equals(m.get("fieldKey"))
+          &&Objects.toString(m.get("label"),"").startsWith("기본정보 · ")&&WebActionSourceGroups.recordRef(m)!=null).findFirst().orElse(null);
+      boolean statusUsed=work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND state='verified' AND material_ref IS NOT NULL",String.class,program.id)
+          .stream().anyMatch(ref->ref.endsWith(":militaryStatus"));
+      if(serviceType!=null&&statusUsed){resolveRecord=WebActionSourceGroups.recordRef(serviceType);fieldHint=new WebActionSourceInput.FieldHint(null,"기본정보","militaryServiceType");}
+    }
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
-    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),resolveRecord,input.sourceFieldHint(),
+    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),resolveRecord,fieldHint,
         observation.elements().stream().map(WebActionMaterialResolver::pageNamePart).filter(Objects::nonNull)
             .collect(java.util.stream.Collectors.toSet()),modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
