@@ -36,7 +36,10 @@ const GROUPS = [
   ['채용 홈페이지', '회사 채용사이트 (자사 홈페이지)', '자사 홈페이지', '회사 홈페이지', '당사 홈페이지', '채용사이트', '채용 사이트', '홈페이지'],
 ];
 
-const normalize = value => String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+// 띄어쓰기는 비교하지 않는다('회사 채용사이트 (자사 홈페이지)' ↔ '회사 채용사이트(자사 홈페이지)', 2026-11-15 슈프리마 지원경로).
+const normalize = value => String(value ?? '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+// 회사 자체 채용 홈페이지를 뜻하는 선택지는 회사마다 표기가 다르다('당사 채용 홈페이지', '채용 홈페이지(자사)').
+const HOMEPAGE = /홈페이지|채용사이트/, PORTAL = /사람인|잡코리아|인크루트|원티드|링크드인|잡플래닛|포털|포탈|외부|기타/;
 
 /** labels 중 text와 같은 뜻의 선택지 하나. 정확히 같은 선택지가 있으면 그것을 쓴다. */
 export function genericOptionAlias(text, labels) {
@@ -47,7 +50,14 @@ export function genericOptionAlias(text, labels) {
   const groups = GROUPS.filter(row => row.some(item => normalize(item) === wanted));
   if (!groups.length) return null;
   const matched = labels.filter(label => groups.some(group => group.some(item => normalize(item) === normalize(label))));
-  return matched.length === 1 ? matched[0] : null;
+  if (matched.length) return matched.length === 1 ? matched[0] : null;
+  // 원문이 '채용 홈페이지' 묶음이고 표에 없는 표기뿐이면, 회사 홈페이지를 뜻하는 선택지가 하나일 때만 그것을 쓴다.
+  // 채용 포털을 나열한 선택지('채용사이트(사람인, 잡코리아)')는 세지 않는다.
+  if (groups.some(group => group.includes('채용 홈페이지'))) {
+    const near = labels.filter(label => HOMEPAGE.test(normalize(label)) && !PORTAL.test(normalize(label)));
+    return near.length === 1 ? near[0] : null;
+  }
+  return null;
 }
 
 /** 원문이 이 선택지 하나와 같은 뜻인가(라디오처럼 선택지 하나를 고르는 칸). */
