@@ -69,6 +69,9 @@ export function blockedGenericTelemetry(request,allowedOrigin){
       // 채용 사이트가 화면 이동 때 보내는 광고·사용 측정(2026-11-12 토스 공고 화면에서 확인).
       ['api.amplitude.com','api2.amplitude.com'].includes(url.hostname)&&['/2/httpapi','/batch'].includes(url.pathname)||
       url.hostname==='px.ads.linkedin.com'||
+      // 그리팅 채용 양식의 사용 측정. 단추를 누를 때마다 나가며, 이것 하나로 '항목 추가'·'지원하기' 클릭이 실패로 끝났다
+      // (2026-11-15 오피앤 진입, 다우데이타 교육이수사항 '항목 추가').
+      url.hostname==='ingest.greetinghr.com'&&url.pathname==='/v1/track'||
       // 구글 광고 측정. 입력칸을 옮길 때마다 본문 없이 나간다.
       url.hostname==='www.google.com'&&/^\/(?:rmkt|ccm)\/collect(?:\/|$)/.test(url.pathname)||
       /^(?:[a-z0-9-]+\.)*doubleclick\.net$/.test(url.hostname);
