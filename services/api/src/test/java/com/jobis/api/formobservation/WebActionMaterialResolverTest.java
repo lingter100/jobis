@@ -212,10 +212,10 @@ class WebActionMaterialResolverTest {
     assertThatThrownBy(()->resolver.select(text.apply("등록번호","자격증 / 면허증"),materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
     var sent=org.mockito.ArgumentCaptor.forClass(Map.class);verify(gateway,times(1)).suggestMaterials(sent.capture());
     assertThat(FormObservationValidator.canonical(sent.getValue())).contains("자격번호").doesNotContain("어학","병역");
-    // 저장 구분이 없는 묶음의 선택 칸은 모델에 묻지 않고 자료 없음으로 넘긴다.
+    // 저장 구분이 없는 묶음의 선택 칸과 어학 묶음의 만점기준은 모델에 묻지 않고 자료 없음으로 넘긴다.
     for(var row:List.of(List.of("참여역할","프로젝트"),List.of("주관기관*","봉사활동"),List.of("만점기준","공인외국어시험 취득점수")))
       assertThatThrownBy(()->resolver.select(text.apply(row.get(0),row.get(1)),materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
-    verify(gateway,times(2)).suggestMaterials(any());
+    verify(gateway,times(1)).suggestMaterials(any());
   }
   @Test void captionHintNamesTheOfficialFieldOnlyWhenGroupAndCaptionAgree() {
     java.util.function.BiFunction<String,String,WebActionInput.Element> text=(name,context)->new JsonMapper().convertValue(

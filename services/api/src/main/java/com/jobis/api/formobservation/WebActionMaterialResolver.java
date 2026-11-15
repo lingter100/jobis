@@ -90,6 +90,8 @@ public class WebActionMaterialResolver {
     if(!file) {
       String plain=caption(Objects.toString(element.name(),""));boolean check="checkbox".equals(element.type())||"checkbox".equals(element.role());
       require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      // - 어학 묶음의 '만점기준': 저장 어학에는 만점 항목이 없는데 모델이 취득 점수를 골라 넣었고, 정작 점수 칸은 값이 겹친다며 비었다(2026-11-16).
+      require(!("어학".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("만점기준","만점","만점점수","총점").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&plain.equals("즉시입사가능")),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&Set.of("재직중","현재재직중").contains(plain)&&materials.stream().noneMatch(m->"workingStatus".equals(m.get("fieldKey"))
           &&Objects.toString(m.get("text"),"").replaceAll("\\s","").startsWith("재직"))),"WEB_ACTION_MATERIAL_MISSING");
