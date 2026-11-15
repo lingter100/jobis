@@ -1037,7 +1037,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
               instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
             await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
           }
-          throw error;
+          // 묶음의 다른 칸이 보존 대상(이미 값이 있는 칸)이라 관찰에서 빠지면 남은 칸 하나로는 묶음을 관찰할 수 없다. 아무것도 쓰지 않았으므로
+          // 작업을 끝내지 않고 이력 배정 없이 칸 이름과 묶음 이름으로 자료를 찾는다(2026-11-15 그리팅 긴트: 6번째 판단에서 9칸을 남기고 종료).
+          if((error?.code??error?.message)!=='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'||snapshot.used)throw error;
+          journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE',writeDispatched:false});
+          group=null;
         }
         if(group){
           const fieldHints=[...group.fieldRefs,...(group.otherOccupiedGroups??[]).flatMap(other=>other.fieldRefs)].flatMap(ref=>{
@@ -1106,8 +1110,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           if(material&&!material.files&&!snapshot.targets.get(proposal.suggestion.element_ref)?.protocolBinding&&
             approvedMaterials.some(item=>item.materialRef===material.materialRef&&item.sourceRecordRef)){
             const mine=coverage.field(snapshot,proposal.suggestion.element_ref)?.fieldKey;
-            if(coverage.currentFields(snapshot).some(row=>row.status==='confirmed'&&row.materialRef===material.materialRef&&row.fieldKey!==mine))
-              throw Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+            if(coverage.currentFields(snapshot).some(row=>row.status==='confirmed'&&row.materialRef===material.materialRef&&row.fieldKey!==mine)){
+              // 선택 칸이면 따로 넣을 값이 없는 것이므로 묻지 않고 자료 없음으로 넘긴다(2026-11-15 그리팅 다우데이타: 어학 점수를 넣은 뒤
+              // 옆의 '만점기준' 칸에 모델이 같은 점수를 골라 사용자에게 물음). 필수 칸은 지금처럼 확인 필요로 남긴다.
+              const code=coverage.field(snapshot,proposal.suggestion.element_ref)?.required?'WEB_ACTION_MATERIAL_UNCERTAIN':'WEB_ACTION_MATERIAL_MISSING';
+              throw Object.assign(new Error(code),{code});
+            }
           }
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
