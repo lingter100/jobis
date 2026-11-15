@@ -71,10 +71,18 @@ export async function createGenericRedirectGuard({context,page,validateDestinati
         }catch{throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');}
       }
       await ensureFrame(parent);
-      try{return await attach(frame);}catch(error){
-        // 같은 프로세스의 iframe은 이미 부모 CDP 세션에 포함된다. 다른 오류는 무시하지 않는다.
-        if(!frame.isDetached()&&/does not have a separate CDP session.*part of the parent frame's session/.test(error.message))return null;
-        throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+      // 박힌 영상·지도 틀은 처음에 빈 문서로 붙었다가 다른 프로세스로 옮겨 가며 대상이 바뀐다. 그 순간 붙이면 실패하므로
+      // 잠깐 뒤 다시 붙인다(2026-11-15 그리팅 긴트: 공고 화면의 유튜브·구글 틀 때문에 진입 단계에서 멈춤).
+      // 그 사이 사라진 틀은 요청을 보낼 수 없으므로 지킬 대상이 아니다. 끝까지 붙지 않는 살아 있는 틀은 지금처럼 막는다.
+      for(let attempt=0;;attempt++){
+        if(frame.isDetached())return null;
+        try{return await attach(frame);}catch(error){
+          // 같은 프로세스의 iframe은 이미 부모 CDP 세션에 포함된다. 다른 오류는 무시하지 않는다.
+          if(frame.isDetached())return null;
+          if(/does not have a separate CDP session.*part of the parent frame's session/.test(error.message))return null;
+          if(attempt>=3)throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+          await new Promise(resolve=>setTimeout(resolve,400));
+        }
       }
     })());
     return frames.get(frame);
