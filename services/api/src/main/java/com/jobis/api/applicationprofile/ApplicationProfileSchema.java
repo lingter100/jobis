@@ -30,7 +30,9 @@ public final class ApplicationProfileSchema {
           text("schoolLocation","학교 소재지"),text("campusType","본교·분교"),text("entranceType","입학·편입 구분"),
           text("dayOrNight","주간·야간"),text("majorType","전공 구분"),text("majorCategory","전공 계열"),
           text("majorGpa","전공 평점"),text("majorGpaScale","전공 평점 만점"),text("majorRank","전공 석차"),text("majorClassSize","전공 전체 인원"),
-          date("startDate","입학일"),date("endDate","졸업·졸업예정일"),text("advisor","지도교수"),text("laboratory","소속 연구실"))),
+          date("startDate","입학일"),date("endDate","졸업·졸업예정일"),text("advisor","지도교수"),text("laboratory","소속 연구실"),
+          // 학교가 있는 나라를 따로 받는 지원서가 있다(2026-11-15 그리팅 다우데이타 대학교 '국가 *').
+          text("country","학교 국가"))),
       new Section(Kind.EMPLOYMENT,"경력",30,List.of(text("company","회사명"),text("department","부서"),
           text("jobTitle","직위·직무"),text("employmentType","고용 형태"),month("startMonth","입사 연월"),
           month("endMonth","퇴사 연월"),longText("duties","담당 업무"),date("startDate","입사일"),date("endDate","퇴사일"),
@@ -38,7 +40,9 @@ public final class ApplicationProfileSchema {
       new Section(Kind.CERTIFICATION,"자격",30,List.of(text("name","자격명"),text("issuer","발급기관"),
           date("acquiredDate","취득일"),text("certificateNumber","자격번호"))),
       new Section(Kind.LANGUAGE,"어학",30,List.of(text("testName","시험명"),text("score","점수·등급"),
-          date("testDate","응시일"),text("registrationNumber","등록번호"))),
+          date("testDate","응시일"),text("registrationNumber","등록번호"),
+          // 시험명과 별도로 어느 외국어인지 고르게 하는 지원서가 많다(2026-11-15 그리팅 다우데이타·AXA '외국어 *').
+          text("language","언어"))),
       new Section(Kind.ACTIVITY,"활동",30,List.of(text("name","활동명"),text("organization","기관"),text("role","역할"),
           month("startMonth","시작 연월"),month("endMonth","종료 연월"),longText("description","활동 내용"))),
       new Section(Kind.AWARD,"수상",30,List.of(text("name","수상명"),text("issuer","수여기관"),

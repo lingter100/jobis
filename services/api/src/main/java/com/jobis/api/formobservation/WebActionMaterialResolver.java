@@ -219,7 +219,8 @@ public class WebActionMaterialResolver {
       Map.entry("campusType",Set.of("본교분교","본분교","본분교구분")),Map.entry("majorCategory",Set.of("전공계열","계열")),
       Map.entry("entranceType",Set.of("입학구분","입학편입","입학편입구분")),Map.entry("dayOrNight",Set.of("주야간","주간야간","주야구분","주야간구분")),
       Map.entry("major",Set.of("전공","전공명","학과","학과명")),Map.entry("majorType",Set.of("전공구분","주전공")),
-      Map.entry("gpaScale",Set.of("만점기준","평점만점","만점")),Map.entry("gpa",Set.of("평점","학점","취득학점")));
+      Map.entry("gpaScale",Set.of("만점기준","평점만점","만점")),Map.entry("gpa",Set.of("평점","학점","취득학점")),
+      Map.entry("country",Set.of("국가","학교국가","소재국가","국가명")));
   /** 학력 밖 구분의 흔한 칸 이름. 키는 '구분/필드'. 값이나 이력을 정하지 않는다. */
   private static final Map<String,Set<String>> SECTION_CAPTION_ALIASES=Map.ofEntries(
       Map.entry("경력/company",Set.of("회사명","직장명","회사")),Map.entry("경력/department",Set.of("부서","부서명","근무부서")),
@@ -227,7 +228,7 @@ public class WebActionMaterialResolver {
       Map.entry("자격/name",Set.of("자격증명","자격증","자격면허명","자격증면허명")),
       Map.entry("자격/certificateNumber",Set.of("등록번호","자격증번호","취득번호","자격등록번호")),
       Map.entry("자격/acquiredDate",Set.of("취득일자","취득년월일")),Map.entry("자격/issuer",Set.of("발행기관","발급처","발행처")),
-      Map.entry("어학/testName",Set.of("어학시험명","시험종류","시험")),Map.entry("어학/score",Set.of("점수","취득점수","등급","점수등급")),
+      Map.entry("어학/testName",Set.of("어학시험명","시험종류","시험")),Map.entry("어학/language",Set.of("외국어","외국어명","외국어종류","어학종류","언어구분")),Map.entry("어학/score",Set.of("점수","취득점수","등급","점수등급")),
       Map.entry("어학/testDate",Set.of("응시일자","시험일","취득일","취득일자")),
       Map.entry("활동/organization",Set.of("기관및조직명","기관명","단체명","조직명")),Map.entry("활동/role",Set.of("직책","담당역할")),
       Map.entry("활동/description",Set.of("활동내역","주요활동")),
@@ -261,7 +262,8 @@ public class WebActionMaterialResolver {
   }
   /** 저장 구분이 없는 묶음(봉사·프로젝트·해외경험). */
   private static boolean unsavedSection(String context) {
-    return context.contains("봉사")||context.contains("프로젝트")||context.contains("해외");
+    // '외국어활용능력'(회화·작문·독해 수준)도 저장 구분이 없다. 어학 시험 묶음과 달리 시험 이력의 값을 쓰지 않는다.
+    return context.contains("봉사")||context.contains("프로젝트")||context.contains("해외")||context.contains("활용능력");
   }
   /** 묶음이 가리키는 구분의 자료만 남긴다. 구분을 알 수 없으면 그대로, 저장 구분이 없는 묶음이면 비운다. 저장 문답은 구분이 없으므로 남긴다. */
   private static List<Map<String,Object>> sectionScoped(WebActionInput.Element element,List<Map<String,Object>> materials) {

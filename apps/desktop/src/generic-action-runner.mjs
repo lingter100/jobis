@@ -45,6 +45,23 @@ const GENERIC_PROGRESS_BUTTON=/저장|다음|이전|추가|삭제|제거|등록|
 export const GENERIC_PERSON_WAIT_LIMIT_MS=15*60*1000;
 export const GENERIC_STALL_LIMIT_MS=5*60*1000;
 
+/**
+ * 묶음 이름이 가리키는 저장 이력 구분(중앙 WebActionMaterialResolver.contextSection과 같은 기준에 학력을 더한 것).
+ * 저장 구분이 없는 묶음(봉사·프로젝트·해외경험·외국어활용능력)은 'UNSAVED', 알 수 없으면 null.
+ */
+export function genericContextSection(context){
+  const text=String(context??'');
+  if(/봉사|프로젝트|해외|활용능력/.test(text))return 'UNSAVED';
+  if(/자격|면허/.test(text))return '자격';
+  if(/어학|외국어\s*시험/.test(text))return '어학';
+  if(/수상|상훈|포상/.test(text))return '수상';
+  if(/교육이수|교육사항|연수/.test(text))return '교육';
+  if(/경력|직장/.test(text))return '경력';
+  if(/활동/.test(text))return '활동';
+  if(/학력|학교|대학/.test(text))return '학력';
+  return null;
+}
+
 /** 모델 호출 전 분량 검증 실패를 행동 실패나 모델 오답으로 바꾸지 않는다. */
 export function genericActionFailureCode(error) {
   const code=error?.code??error?.message;
@@ -900,7 +917,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 학력 한 건 안의 '전공 추가'는 누르지 않는다. 저장한 학력에는 전공이 하나씩이라 더 넣을 전공이 없고, 누르면 빈 필수 행만 생긴다
         // (2026-11-15 그리팅 넛지헬스케어: 전공을 채운 뒤 '전공 추가'를 눌러 요청 차단으로 작업이 끝남).
         const singleSubItem=/^(?:전공|복수전공|부전공)\s*추가$/.test(String(chosen?.name??'').trim());
-        if(singleSubItem||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
+        // 추가 단추가 속한 묶음의 이름으로 구분을 가린다. 저장 구분이 없는 묶음(프로젝트·봉사·해외경험·외국어활용능력)이나 승인 이력이 없는 구분에는
+        // 행을 만들지 않고, 승인 이력이 있는 구분도 이력 수보다 많은 행은 만들지 않는다(첫 행은 이미 있으므로 '추가'는 이력 수 - 1번까지).
+        // 방금 채운 구분만 보던 기준으로는 넣을 이력이 없는 묶음의 '항목 추가'를 막지 못해, 빈 행이 스무 개 넘게 생기고 판단 한도에서 끝났다
+        // (2026-11-15 그리팅 AXA: 칸 65개 → 183개, PC_INPUT_ACTION_LIMIT).
+        const addSection=genericContextSection(String(chosen?.context??'')+' '+String(chosen?.name??''));
+        const addRecords=addSection&&addSection!=='UNSAVED'?new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&
+          typeof item.label==='string'&&item.label.startsWith(addSection+' · ')).map(item=>item.sourceRecordRef)):new Set();
+        const addKey=String(chosen?.context??'').replace(/\s+/g,' ').trim().slice(0,80)||'(이름 없음)';
+        const addsDone=(journal.recordAddsAllowed??[]).filter(row=>row.pageUrl===session.page.url()&&row.key===addKey).length;
+        const noRoom=addSection==='UNSAVED'||addSection&&addsDone>=Math.max(0,addRecords.size-1)||!addSection&&addsDone>=3;
+        if(singleSubItem||noRoom||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
           const pageUrl=session.page.url();journal.recordAddRejections??=[];
           genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
           journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,targetSha256:genericDigest(chosen),writeDispatched:false,generic:true});
@@ -912,6 +939,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'Every approved record of this section already has a row. Do not add another row. Fill the remaining fields of the existing rows or continue with other sections.'}));
           await persist('record_add_rejected');await snapshot.close();snapshot=null;continue;
         }
+        // 막지 않은 '추가'는 묶음별로 세어 둔다. 다음에 같은 묶음의 '추가'를 고르면 이 횟수로 남은 자리를 가린다.
+        journal.recordAddsAllowed??=[];journal.recordAddsAllowed.push({sequence,pageUrl:session.page.url(),key:addKey,writeDispatched:false});
       }
       // 이 단계에 저장할 승인 입력이 없으면 임시저장을 보내지 않고 두 번까지 알려 준다. 다음 행동은 대신 정하지 않는다.
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)&&protocol?.nothingToSave?.()){
