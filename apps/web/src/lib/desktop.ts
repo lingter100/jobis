@@ -51,6 +51,8 @@ export type NeedsInputItem = {
   inputType?: "date" | "month";
   /** 칸이 속한 묶음 이름(사이트 화면 글자). 칸 이름만으로는 무엇을 묻는지 알기 어려울 때 함께 보여 준다. */
   context?: string;
+  /** PC 앱이 사용자의 답을 이 칸에 넣어 본 횟수. 넣었는데도 칸이 남아 있으면 늘어난 채로 다시 온다. */
+  tried?: number;
   /** 칸 설명·입력 형식·글자 수 제한. */
   hint?: string;
   /** 묻는 이유. ambiguous: 저장 자료 중 어느 것인지 정하지 못함. missing: 저장 자료에 없음. */
