@@ -161,11 +161,13 @@ export function describeGenericElement(element) {
   // 학력 묶음('대학교') 안에 다시 작은 묶음('입학구분', '평점', '전공')이 있으면 작은 묶음의 이름만 남아 어느 학력의 칸인지 사라진다
   // (2026-11-14 그리팅 다우데이타: 대학교 입학구분·주전공·전공계열을 저장한 값이 있는데도 물었고, 쓰지 않는 대학원 묶음의 같은 칸도 물음).
   // 바깥 묶음의 제목이 학교 구분이면 앞에 붙인다. 다른 종류의 바깥 제목은 붙이지 않는다.
-  if(group&&!/고등학교|대학교|대학원/.test(group)){
+  // 어학 묶음('공인외국어시험') 안의 작은 묶음('취득점수')도 같다. 바깥 제목이 없으면 점수 칸이 어느 구분의 칸인지 알 수 없어
+  // 저장한 점수가 있는데도 물었다(2026-11-15 그리팅 다우데이타).
+  if(group&&!/고등학교|대학교|대학원|외국어|어학/.test(group)){
     for(let box=element.parentElement?.closest('[role="group"]'),depth=0;box&&depth<6;box=box.parentElement?.closest('[role="group"]'),depth++){
       const first=[...box.children].find(node=>!node.contains(element)&&!node.querySelector('input,textarea,select,[role="combobox"]')&&text(node));
       const title=first?text(first).replace(/\s*\*\s*$/,'').trim():'';
-      if(title.length<=12&&/^(?:고등학교|대학교|대학원)/.test(title)){group=(title+' '+group).slice(0,200);break;}
+      if(title.length<=12&&/^(?:고등학교|대학교|대학원)|외국어\s*시험|어학/.test(title)){group=(title+' '+group).slice(0,200);break;}
     }
   }
   if(role==='option'){
@@ -205,6 +207,21 @@ export function describeGenericElement(element) {
       break;
     }
   }
+  // 이력 묶음(카드)의 칸은 이름 끝의 '*'만으로 필수를 알리는 화면이 있다. 묶음을 쓰고 있을 때, 곧 같은 묶음의 다른 글 칸에 값이 있을 때만
+  // 필수로 본다(2026-11-15 그리팅 다우데이타: 시험명을 넣은 어학 묶음의 '외국어 *'를 선택 항목으로 보고 묻지 않아 필수 칸이 빈 채 남음).
+  // 비어 있는 묶음(프로젝트·봉사활동)의 '*' 칸은 지금처럼 필수가 아니다.
+  let cardRequired=false;
+  if(/\*\s*$/.test(name)&&type!=='file'&&!['radio','checkbox','hidden'].includes(type)&&!['radio','checkbox','option'].includes(role)&&
+    (['input','textarea','select'].includes(tag)||role==='combobox')){
+    for(let block=element.parentElement?.closest('[role="group"],fieldset'),level=0;block&&level<6;block=block.parentElement?.closest('[role="group"],fieldset'),level++){
+      // 묶음은 칸이 셋 이상 든 가장 가까운 묶음이다. 단추형 선택 칸만 있는 묶음('외국어활용능력')도 묶음으로 세어 화면 전체로 넘어가지 않게 한다.
+      const controls=[...block.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"]')];
+      if(controls.length<3)continue;
+      // 글 칸의 값만 본다. 단추형 선택 칸은 고르지 않았을 때도 안내 글자가 보여 값이 있는지 가릴 수 없다.
+      cardRequired=controls.some(control=>control!==element&&['INPUT','TEXTAREA'].includes(control.tagName)&&!!control.value);
+      break;
+    }
+  }
   const descriptions = named('aria-describedby') || fileSurface?.description || '';
   const limits = [];
   if (element.hasAttribute('maxlength')) limits.push({unit:'UTF16',max:Number(element.getAttribute('maxlength')),basis:'native'});
@@ -239,7 +256,7 @@ export function describeGenericElement(element) {
       element.ownerDocument.querySelectorAll('form input:not([type="hidden"]),form textarea,form select').length>=3,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired || groupRequired,choiceGroup,
+    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired || groupRequired || cardRequired,choiceGroup,
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
     limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),

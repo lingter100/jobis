@@ -58,3 +58,26 @@ test('양식이 있는 화면의 머리말 메뉴 링크는 후보에서 빼고 
     assert.deepEqual(await names(header+'<main><a href="/apply/1">지원하기</a></main>'),['About','Apply','로그인','지원하기']);
   }finally{await browser.close();}
 });
+
+// 이력 묶음의 '*' 칸은 그 묶음을 쓰고 있을 때만 필수다(2026-11-15 그리팅 다우데이타: 시험명을 넣은 어학 묶음의 '외국어 *'를 묻지 않음).
+// 어학 묶음 안 작은 묶음('취득점수')의 칸에는 바깥 제목을 붙인다.
+test('쓰고 있는 이력 묶음의 별표 칸만 필수로 읽고 어학 묶음 안 작은 묶음에 바깥 제목을 붙인다',async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const page=await browser.newPage(),origin='https://example.com';let snapshot;
+  const field=(label,control)=>`<div role="group"><label>${label}${control}</label></div>`;
+  const html=`<form>
+    <div role="group"><div>공인외국어시험</div>${field('외국어 *','<select><option>선택</option><option>영어</option></select>')}${field('시험명 *','<input value="TOEIC">')}${field('등록번호','<input>')}
+      <div role="group"><div>취득점수</div><input><input aria-label="만점기준"></div></div>
+    <div role="group"><div>프로젝트</div>${field('프로젝트명 *','<input>')}${field('근무처','<input>')}${field('참여역할','<input>')}</div>
+    <div role="group"><div>외국어활용능력</div>${field('외국어 *','<select><option>선택</option></select>')}${field('회화수준 *','<select><option>선택</option></select>')}${field('작문수준 *','<select><option>선택</option></select>')}</div>
+  </form>`;
+  try{
+    await page.route(origin+'/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:html}));await page.goto(origin+'/form');
+    snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'7',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{}});
+    const rows=snapshot.observation.elements.map(row=>[row.name,row.context,row.required]);
+    assert.deepEqual(rows,[['외국어 *','공인외국어시험',true],['시험명 *','공인외국어시험',false],['등록번호','공인외국어시험',false],
+      ['','공인외국어시험 취득점수',false],['만점기준','공인외국어시험 취득점수',false],
+      ['프로젝트명 *','프로젝트',false],['근무처','프로젝트',false],['참여역할','프로젝트',false],
+      ['외국어 *','외국어활용능력',false],['회화수준 *','외국어활용능력',false],['작문수준 *','외국어활용능력',false]]);
+  }finally{await snapshot?.close();await browser.close();}
+});
