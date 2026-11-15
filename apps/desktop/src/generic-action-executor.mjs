@@ -408,7 +408,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       (error?.networkFailure?'\nnetworkFailure='+JSON.stringify(error.networkFailure).slice(0,1500):'');
     snapshot.used=snapshot.used||attempted;
     if(reserved&&plan)await context.protocol?.failed?.(plan,error).catch(()=>{});
-    if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
+    // 실행권을 받은 뒤 시작 기록 전에 화면이 바뀌면 사이트에 쓴 것이 없다. 실패 영수증을 남겨 중앙이 이 실행권을 닫게 한다.
+    // 영수증이 없으면 발급된 실행권이 남아 이후 입력이 모두 거절된다(2026-11-15 그리팅 다우데이타: 112번째 판단에서 종료).
+    let undispatched=false;
+    if(lease&&plan&&!reserved&&!attempted&&['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error?.message)){
+      const begun=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)}).catch(()=>null);
+      undispatched=begun?.status==='reserved'&&begun.fresh===true;
+    }
+    if(reserved||undispatched) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
       ...(error.networkFailure?{networkFailure:error.networkFailure}:{})}).catch(()=>{});
     throw error;
   } finally {

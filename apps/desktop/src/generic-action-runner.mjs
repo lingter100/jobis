@@ -1213,6 +1213,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             journal.receiptReportFailure={errorCode:/^(?:PC|WEB|INPUT)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RECEIPT_UNCONFIRMED',
               status:Number.isSafeInteger(reportError?.status)?reportError.status:null};}
         }
+        // 실행권을 받은 직후 화면이 바뀌어 동작을 시작하지 않았으면 작업을 끝내지 않는다. 실패 영수증을 중앙이 받았을 때만 화면을 다시 읽어 이어간다.
+        // 연달아 세 번이면 불안정한 화면으로 보고 멈춘다.
+        if(['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error?.code??error?.message)&&!snapshot.used&&failedReceipt?.status==='needs_review'&&
+          failedReceipt.writeAttempted===false&&failedReceipt.pageRevision===observation.pageRevision&&failedReceipt.elementRef===proposal.suggestion.element_ref&&
+          (journal.acknowledgedOperations??[]).includes(failedReceipt.operationId)&&!journal.receiptReportFailure){
+          journal.staleObservationRetries??=[];
+          genericRequire(journal.staleObservationRetries.filter(row=>row.sequence>=sequence-3).length<3,'PC_GENERIC_PAGE_UNSTABLE');
+          journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false,afterAuthorization:true});
+          history.push(JSON.stringify({event:'page_changed_before_dispatch',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
+          await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
+        }
         // 단추형 선택 칸에서 승인 값과 같은 선택지를 찾지 못했으면(아무것도 고르지 않았다) 작업을 끝내지 않는다. 열린 목록을 닫고
         // 그 칸은 확인 필요로 남겨 다람쥐가 묻게 한 뒤 다른 칸을 이어간다(2026-11-14 토스 '채용 공고를 접한 경로').
         if((error?.code??error?.message)==='PC_GENERIC_OPTION_REQUIRES_USER'&&proposal.suggestion.action==='select'&&failedReceipt?.status==='needs_review'&&
