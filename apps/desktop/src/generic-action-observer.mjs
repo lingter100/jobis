@@ -218,7 +218,10 @@ export function describeGenericElement(element) {
       const controls=[...block.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"]')];
       if(controls.length<3)continue;
       // 글 칸의 값만 본다. 단추형 선택 칸은 고르지 않았을 때도 안내 글자가 보여 값이 있는지 가릴 수 없다.
-      cardRequired=controls.some(control=>control!==element&&['INPUT','TEXTAREA'].includes(control.tagName)&&!!control.value);
+      // 검색형 선택 칸(input role=combobox)도 뺀다. 고르지 않아도 기본 표시값('주전공')이 값으로 들어 있어, 쓰지 않는 대학원 묶음을
+      // 쓰는 묶음으로 보고 학교명·졸업구분을 필수로 물었다(2026-11-16 그리팅 인스파이어).
+      cardRequired=controls.some(control=>control!==element&&['INPUT','TEXTAREA'].includes(control.tagName)&&
+        control.getAttribute('role')!=='combobox'&&!control.readOnly&&!!control.value);
       break;
     }
   }

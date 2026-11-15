@@ -68,8 +68,9 @@ test('쓰고 있는 이력 묶음의 별표 칸만 필수로 읽고 어학 묶�
   const page=await browser.newPage(),origin='https://example.com';let snapshot;
   const field=(label,control)=>`<div role="group"><label>${label}${control}</label></div>`;
   const html=`<form>
-    <div role="group"><div>공인외국어시험</div>${field('외국어 *','<select><option>선택</option><option>영어</option></select>')}${field('시험명 *','<input value="TOEIC">')}${field('등록번호','<input>')}
+    <div role="group"><div>공인외국어시험</div>${field('외국어 *','<select><option>선택</option><option>영어</option></select>')}${field('시험명 *','<input role="combobox" value="TOEIC">')}${field('등록번호','<input value="12345">')}
       <div role="group"><div>취득점수</div><input><input aria-label="만점기준"></div></div>
+    <div role="group"><div>대학원</div>${field('학교명 *','<input role="combobox">')}${field('졸업구분 *','<select><option>선택</option></select>')}${field('주전공','<input role="combobox" value="주전공">')}</div>
     <div role="group"><div>프로젝트</div>${field('프로젝트명 *','<input>')}${field('근무처','<input>')}${field('참여역할','<input>')}</div>
     <div role="group"><div>외국어활용능력</div>${field('외국어 *','<select><option>선택</option></select>')}${field('회화수준 *','<select><option>선택</option></select>')}${field('작문수준 *','<select><option>선택</option></select>')}</div>
   </form>`;
@@ -77,8 +78,10 @@ test('쓰고 있는 이력 묶음의 별표 칸만 필수로 읽고 어학 묶�
     await page.route(origin+'/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:html}));await page.goto(origin+'/form');
     snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'7',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{}});
     const rows=snapshot.observation.elements.map(row=>[row.name,row.context,row.required]);
-    assert.deepEqual(rows,[['외국어 *','공인외국어시험',true],['시험명 *','공인외국어시험',false],['등록번호','공인외국어시험',false],
+    assert.deepEqual(rows,[['외국어 *','공인외국어시험',true],['시험명 *','공인외국어시험',true],['등록번호','공인외국어시험',false],
       ['','공인외국어시험 취득점수',false],['만점기준','공인외국어시험 취득점수',false],
+      // 검색형 선택 칸의 기본 표시값만 있는 묶음(쓰지 않는 대학원)은 쓰는 묶음이 아니다.
+      ['학교명 *','대학원',false],['졸업구분 *','대학원',false],['주전공','대학원',false],
       ['프로젝트명 *','프로젝트',false],['근무처','프로젝트',false],['참여역할','프로젝트',false],
       ['외국어 *','외국어활용능력',false],['회화수준 *','외국어활용능력',false],['작문수준 *','외국어활용능력',false]]);
   }finally{await snapshot?.close();await browser.close();}
