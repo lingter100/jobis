@@ -1223,8 +1223,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         }
         // 승인 자료로 확인되지 않은 체크박스·라디오는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목도 작업을 끝내지 않고 사용자에게 묻는다
         // (2026-11-16 그리팅 Andar: 50칸을 채운 뒤 필수 체크 칸 하나 때문에 작업이 끝남). 아무것도 쓰지 않은 경우에만 해당한다.
+        // 이미 골라져 있는 선택지를 다시 고르려던 경우도 같다(Andar '직전연봉 처우'의 '직접입력' 라디오).
         if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!authorizationAttempted&&!snapshot.used&&field&&(!field.required||!!userInput?.take)&&
-          chosen.valuePresent===false&&(['checkbox','radio','switch'].includes(chosen.role)||['checkbox','radio'].includes(chosen.type))){
+          (['checkbox','radio','switch'].includes(chosen.role)||['checkbox','radio'].includes(chosen.type))){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
           journal.optionalNoMaterial??=[];
           genericRequire(journal.optionalNoMaterial.filter(row=>row.fieldKey===field.fieldKey&&row.cause==='WEB_ACTION_BOOLEAN_UNCONFIRMED').length<3,'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
