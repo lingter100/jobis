@@ -1225,6 +1225,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'No approved file fits this attachment field. Leave it empty. Continue with other fields. This field still requires review.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
+        // 중앙이 '사용자가 해야 하는 동작'으로 거절한 글·선택 칸도 작업을 끝내지 않는다. 그 칸만 확인 필요로 남겨 사용자에게 묻고 다른 칸을 이어간다
+        // (2026-11-16 그리팅 그린케미칼: 자소서 문항 글의 낱말 때문에 거절돼 41칸을 채운 뒤 작업이 끝남).
+        if(error?.code==='WEB_ACTION_REQUIRES_USER'&&!authorizationAttempted&&!snapshot.used&&field&&!!userInput?.take&&
+          ['fill','select'].includes(proposal.suggestion.action)&&chosen.valuePresent===false)
+          error=Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
         // 필수 칸도 자료가 없거나 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
           (!field.required||!!userInput?.take)&&chosen.valuePresent===false){
