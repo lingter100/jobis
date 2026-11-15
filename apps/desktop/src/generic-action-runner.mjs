@@ -40,6 +40,7 @@ export const genericModelElements=modelElements;
  * 사람을 기다리는 구간(채용 사이트 로그인, 말풍선 입력)은 15분, 아무 진행 없는 상태는 5분이 지나면 멈추고 창을 보관한다.
  */
 /** 지원서 진행에 쓰이는 단추 이름. 이 밖의 일반 단추는 입력을 시작한 화면에서 누르지 않는다. */
+const GENERIC_ADDRESS_SEARCH=/(?:주소|우편\s*번호)\s*(?:찾기|검색|조회)|postcode|zip\s*code/i;
 const GENERIC_PROGRESS_BUTTON=/저장|다음|이전|추가|삭제|제거|등록|검색|찾기|조회|첨부|업로드|파일|선택|직접\s*입력|적용|완료|닫기|취소|확인|수정|펼치|접기|더\s*보기|save|next|prev|back|add|remove|delete|search|find|upload|attach|file|browse|select|choose|apply|ok|close|cancel|done|continue|edit|more/i;
 export const GENERIC_PERSON_WAIT_LIMIT_MS=15*60*1000;
 export const GENERIC_STALL_LIMIT_MS=5*60*1000;
@@ -551,6 +552,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
           return !!field&&journal.materialLeftAsIs.some(row=>row.key===field.fieldKey);})())&&
+        // 선택지를 두 번 찾지 못한 선택 칸도 다시 보여 주지 않는다. 사이트 검색 목록이 뜨지 않을 때 모델이 같은 칸만 되풀이해 고르다 한도에 걸려
+        // 작업이 끝났다(2026-11-15 그리팅 다우데이타 대학교 학교명 일곱 번). 그 칸은 확인 필요로 남아 사용자에게 묻는다.
+        !((journal.optionMismatchSkips??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.optionMismatchSkips.filter(row=>row.fieldKey===field.fieldKey).length>=2;})())&&
         !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
@@ -802,7 +807,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 누르지 않고 알려 준 뒤 다음부터 보여 주지 않는다. 규약이 묶은 제어와 선택지·탭·라디오·체크는 해당하지 않는다.
       if(proposal.suggestion.action==='click'&&!requiredAction&&chosen&&formStarted&&(chosen.tag==='button'&&(!chosen.role||chosen.role==='button'))&&
         !snapshot.targets.get(chosen.ref)?.protocolBinding&&!coverage.field(snapshot,chosen.ref)&&!GENERIC_DRAFT.test(chosen.name??'')&&
-        !GENERIC_PROGRESS_BUTTON.test(String(chosen.name??''))){
+        // 주소 찾기 단추는 '찾기'가 들어 있어도 누르지 않는다. 외부 우편번호 서비스 창을 열어 이 작업이 다룰 수 없는 요청이 나가고, 막힌 요청 하나로
+        // 작업이 끝난다(2026-11-15 그리팅 다우데이타 '주소 찾기'). 주소는 사용자가 직접 찾는다.
+        (!GENERIC_PROGRESS_BUTTON.test(String(chosen.name??''))||GENERIC_ADDRESS_SEARCH.test(String(chosen.name??'')))){
         journal.plainButtonRejections??=[];
         genericRequire(journal.plainButtonRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
         journal.plainButtonRejections.push({name:String(chosen.name??'').slice(0,60),pageUrl:session.page.url(),sequence,writeDispatched:false});
@@ -1041,6 +1048,21 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
                   :'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
               await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
             }
+            // 양식 안내를 다 읽지 못해 이력 배정을 하지 못한 경우도 아무것도 쓰지 않았으므로 작업 전체를 끝내지 않는다. 그 칸을 확인 필요로 남기고
+            // 다른 칸을 이어간다. 같은 칸에서 세 번째면 그때 멈춘다(2026-11-15 그리팅 다우데이타: 76번째 판단에서 53칸을 남기고 종료).
+            if((error?.code??error?.message)==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'&&!snapshot.used&&optional&&userInput?.take){
+              journal.materialLeftAsIs??=[];
+              if(journal.materialLeftAsIs.filter(row=>row.key===optional.fieldKey).length<2){
+                coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+                journal.materialLeftAsIs.push({key:optional.fieldKey,sequence,writeDispatched:false,reason:'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'});
+                if(materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
+                  journal.optionalNoMaterial??=[];journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
+                    reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED',sourceScopeKey});}
+                history.push(JSON.stringify({event:'material_resolution',result:'left_unchanged',ref:optional.elementRef,write_dispatched:false,
+                  instruction:'The record for this field could not be assigned now. Leave it exactly as it is and do not choose it again. Continue with the other fields.'}));
+                await persist('source_instructions_unconfirmed');await snapshot.close();snapshot=null;continue;
+              }
+            }
             throw error;}
         }
       }
@@ -1194,10 +1216,21 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             journal.receiptReportFailure={errorCode:/^(?:PC|WEB|INPUT)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RECEIPT_UNCONFIRMED',
               status:Number.isSafeInteger(reportError?.status)?reportError.status:null};}
         }
+        // 실행권을 받은 직후 화면이 바뀌어 동작을 시작하지 않았으면 작업을 끝내지 않는다. 실패 영수증을 중앙이 받았을 때만 화면을 다시 읽어 이어간다.
+        // 연달아 세 번이면 불안정한 화면으로 보고 멈춘다.
+        if(['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error?.code??error?.message)&&!snapshot.used&&failedReceipt?.status==='needs_review'&&
+          failedReceipt.writeAttempted===false&&failedReceipt.pageRevision===observation.pageRevision&&failedReceipt.elementRef===proposal.suggestion.element_ref&&
+          (journal.acknowledgedOperations??[]).includes(failedReceipt.operationId)&&!journal.receiptReportFailure){
+          journal.staleObservationRetries??=[];
+          genericRequire(journal.staleObservationRetries.filter(row=>row.sequence>=sequence-3).length<3,'PC_GENERIC_PAGE_UNSTABLE');
+          journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false,afterAuthorization:true});
+          history.push(JSON.stringify({event:'page_changed_before_dispatch',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
+          await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
+        }
         // 단추형 선택 칸에서 승인 값과 같은 선택지를 찾지 못했으면(아무것도 고르지 않았다) 작업을 끝내지 않는다. 열린 목록을 닫고
         // 그 칸은 확인 필요로 남겨 다람쥐가 묻게 한 뒤 다른 칸을 이어간다(2026-11-14 토스 '채용 공고를 접한 경로').
         if((error?.code??error?.message)==='PC_GENERIC_OPTION_REQUIRES_USER'&&proposal.suggestion.action==='select'&&failedReceipt?.status==='needs_review'&&
-          !journal.receiptReportFailure&&(journal.optionMismatchSkips??[]).length<12){
+          !journal.receiptReportFailure&&(journal.optionMismatchSkips??[]).length<40){
           const field=coverage.field(snapshot,proposal.suggestion.element_ref);
           if(field){
             await session.page.keyboard.press('Escape').catch(()=>{});

@@ -91,7 +91,10 @@ async function captureSourceGroup(snapshot,coverage,target){
     if(!kind)return null;
     genericRequire(description.label.length<=500&&description.descriptions.length<=8&&description.descriptions.every(value=>value.length<=1000),
       'PC_GENERIC_SOURCE_GROUP_DESCRIPTION_TOO_LARGE');
-    const values=[...snapshot.targets.values()].flatMap(item=>typeof item.meta.state==='string'?[item.meta.state]:
+    // 사이트가 정해 둔 선택지에서 고른 값(선택 목록·단추형 선택 칸)은 화면의 다른 글자와 같을 수 있다. 개인 입력값이 아니므로 겹침 검사에서 뺀다
+    // (2026-11-15 그리팅 다우데이타: 활동구분에서 '교육이수'를 고른 뒤 '교육이수' 묶음 제목과 겹쳐, 이후 모든 이력 묶음의 배정이 막히고 작업이 끝남).
+    const siteChoice=item=>item.meta.tag==='select'||item.meta.role==='combobox'&&item.meta.tag==='button';
+    const values=[...snapshot.targets.values()].filter(item=>!siteChoice(item)).flatMap(item=>typeof item.meta.state==='string'?[item.meta.state]:
       Array.isArray(item.meta.state)?item.meta.state.map(file=>file.name).filter(Boolean):
       item.meta.state&&typeof item.meta.state==='object'?[item.meta.state.value,...(item.meta.state.labels??[])]:[]).filter(value=>typeof value==='string'&&value);
     const instructions=await owner.evaluate(sourceInstructions,values);

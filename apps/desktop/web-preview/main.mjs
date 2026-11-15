@@ -56,7 +56,9 @@ const summarizeNeedsInput = value => value && Array.isArray(value.items) && (val
     // 무엇을 묻는지 알 수 있게 칸의 묶음 이름·입력 형식·묻는 이유도 넘긴다(사이트 화면 글자와 칸 제약만, 원문 자료 없음).
     ...(typeof item.context === "string" && item.context ? {context: item.context.slice(0, 80)} : {}),
     ...(typeof item.hint === "string" && item.hint ? {hint: item.hint.slice(0, 200)} : {}),
-    ...(["ambiguous", "missing"].includes(item.reason) ? {reason: item.reason} : {})})),
+    ...(["ambiguous", "missing"].includes(item.reason) ? {reason: item.reason} : {}),
+    // 이 칸에 사용자의 답을 넣어 본 횟수. 말풍선이 넣지 못한 칸만 다시 묻게 한다.
+    ...(Number.isInteger(item.tried) && item.tried > 0 ? {tried: item.tried} : {})})),
     ...(value.recalled ? {recalled: {labels: value.recalled.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.recalled.at) || 0}} : {}),
     ...(value.skipped ? {skipped: {labels: value.skipped.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.skipped.at) || 0}} : {})} : null;
 const sendNeedsInput = () => { if (pet && !pet.isDestroyed()) pet.webContents.send("jobis:pet:needs-input", needsInputSummary); };

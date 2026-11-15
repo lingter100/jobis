@@ -175,6 +175,28 @@ export function describeGenericElement(element) {
     if(controls.length===1){const control=controls[0],controlName=control.getAttribute('aria-label')||[...(control.labels??[])].map(labelText).join(' ');
       group=[group,controlName].filter(Boolean).join(' / ');}
   }
+  // 라디오는 선택지마다 따로 읽히지만 필수 표시는 묶음의 이름표에만 있다(2026-11-15 그리팅 모두닥 '공고를 처음 접한 곳',
+  // GS ITM '모집 분야': 필수인데 선택지가 모두 선택 칸으로 읽혀 묻지도 채우지도 않고 끝남). 같은 묶음을 알아볼 표식(choiceGroup)을 남기고,
+  // 묶음 이름표가 필수이고 아직 아무것도 고르지 않았을 때만 선택지를 필수로 본다. 하나를 고른 뒤에는 나머지 선택지가 빈 필수 칸으로 남지 않는다.
+  let choiceGroup='',groupRequired=false;
+  if(role==='radio'||type==='radio'){
+    const radioGroup=element.closest('[role="radiogroup"]');
+    choiceGroup=type==='radio'&&element.name?'name:'+element.name:
+      radioGroup?'rg:'+(radioGroup.id||[...root.querySelectorAll('[role="radiogroup"]')].indexOf(radioGroup)):'';
+    const selected=type==='radio'&&element.name?[...root.querySelectorAll('input[type="radio"]')].some(other=>other.name===element.name&&other.form===element.form&&other.checked):
+      radioGroup?[...radioGroup.querySelectorAll('[role="radio"]')].some(other=>other.getAttribute('aria-checked')==='true'):true;
+    for(let box=element.parentElement?.closest('[role="radiogroup"],[role="group"],fieldset'),depth=0;choiceGroup&&!selected&&box&&depth<3;
+      box=box.parentElement?.closest('[role="radiogroup"],[role="group"],fieldset'),depth++){
+      if(box.getAttribute('aria-required')==='true'){groupRequired=true;break;}
+      const captions=[...(box.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).map(id=>root.getElementById?.(id)).filter(Boolean),
+        ...[...box.children].filter(node=>['LABEL','LEGEND'].includes(node.tagName)&&!node.contains(element))];
+      if(!captions.length)continue;
+      // 파일·긴 글·선택 목록이 함께 든 묶음의 이름표는 그 칸의 것이다('이력서 *' 묶음 안의 파일/URL 전환 단추).
+      groupRequired=!box.querySelector('input[type="file"],textarea,select,[role="combobox"]')&&captions.some(node=>/\*\s*$/.test(text(node))||
+        [...node.attributes].some(attribute=>/required/i.test(attribute.name)&&attribute.value.trim().toLowerCase()!=='false'));
+      break;
+    }
+  }
   const descriptions = named('aria-describedby') || fileSurface?.description || '';
   const limits = [];
   if (element.hasAttribute('maxlength')) limits.push({unit:'UTF16',max:Number(element.getAttribute('maxlength')),basis:'native'});
@@ -205,7 +227,7 @@ export function describeGenericElement(element) {
     calendarTrigger:(tag==='button'||role==='button')&&element.getAttribute('aria-haspopup')==='grid',
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired,
+    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired || groupRequired,choiceGroup,
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
     limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),

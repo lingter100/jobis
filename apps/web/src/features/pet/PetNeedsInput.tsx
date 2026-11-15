@@ -4,8 +4,12 @@ import { useEffect, useState } from "react";
 
 import type { NeedsInputSummary } from "@/lib/desktop";
 
-/** 넣기를 누른 뒤 PC 앱이 칸을 채우기를 기다리는 시간. 지나도 칸이 남아 있으면 넣지 못한 것으로 보고 다시 묻는다. */
-const RETRY_AFTER_MS = 30000;
+/**
+ * 넣기를 누른 뒤 PC 앱이 답을 가져가지 못한 채 이 시간이 지나면 다시 묻는다.
+ * 넣지 못했는지는 시간이 아니라 PC 앱이 알려 주는 시도 횟수(tried)로 판단한다. 판단 호출이 길어지면 답을 가져가기 전에
+ * 30초가 지나, 아직 넣어 보지도 않은 칸을 넣지 못했다고 보여 주었다(2026-11-15).
+ */
+const RETRY_AFTER_MS = 180000;
 
 /**
  * 다람쥐 말풍선 안에서 확인이 필요한 칸을 바로 채운다(2026-11-13 사용자 결정).
@@ -19,7 +23,7 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   // 넣기를 누른 시각(칸 키별)과 비워 두기로 한 칸.
-  const [submitted, setSubmitted] = useState<Record<string, number>>({});
+  const [submitted, setSubmitted] = useState<Record<string, { at: number; tried: number }>>({});
   const [skipped, setSkipped] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -30,17 +34,16 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
     return () => clearInterval(timer);
   }, [submitted]);
 
-  const retried = needs.items.filter(
-    (item) => submitted[item.fieldKey] && now - submitted[item.fieldKey] >= RETRY_AFTER_MS,
-  );
+  // 넣기를 누른 뒤 PC 앱이 넣어 봤는데도 남은 칸(시도 횟수가 늘어남)이거나 너무 오래 가져가지 않은 칸.
+  const failed = (item: NeedsInputSummary["items"][number]) => {
+    const sent = submitted[item.fieldKey];
+    return !!sent && ((item.tried ?? 0) > sent.tried || now - sent.at >= RETRY_AFTER_MS);
+  };
+  const retried = needs.items.filter(failed);
   const items = needs.items.filter(
-    (item) =>
-      !skipped.includes(item.fieldKey) &&
-      (!submitted[item.fieldKey] || now - submitted[item.fieldKey] >= RETRY_AFTER_MS),
+    (item) => !skipped.includes(item.fieldKey) && (!submitted[item.fieldKey] || failed(item)),
   );
-  const waiting = needs.items.some(
-    (item) => submitted[item.fieldKey] && now - submitted[item.fieldKey] < RETRY_AFTER_MS,
-  );
+  const waiting = needs.items.some((item) => submitted[item.fieldKey] && !failed(item));
 
   if (!items.length) {
     if (!waiting) return null;
@@ -71,7 +74,10 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
         jobId: needs.jobId,
         values: [{ fieldKey: item.fieldKey, text }],
       });
-      setSubmitted((current) => ({ ...current, [item.fieldKey]: Date.now() }));
+      setSubmitted((current) => ({
+        ...current,
+        [item.fieldKey]: { at: Date.now(), tried: item.tried ?? 0 },
+      }));
       setValue("");
       setIndex(0);
     } catch {

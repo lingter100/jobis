@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { describeGenericElement } from './generic-action-observer.mjs';
 import { genericDigest,genericRequire,GENERIC_RISK } from './generic-action-policy.mjs';
 import { createComboboxSearchGuard } from './generic-combobox-search-guard.mjs';
+import { genericCorporateNameEquals } from './generic-option-alias.mjs';
 
 function popupState(control){
   const root=control.getRootNode(),ids=[...new Set(['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean)))];
@@ -125,9 +126,18 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
     genericRequire(current.state===text&&actualValue===rawValue,'PC_GENERIC_OPTION_QUERY_CHANGED');
   };
   let seenOptions=[];
-  const deadline=Date.now()+5000;let prior=null,since=0,arrowAt=null,openerAt=null,enterTried=false,searchGuard;
+  let deadline=Date.now()+5000,everListed=false,retyped=false;let prior=null,since=0,arrowAt=null,openerAt=null,enterTried=false,searchGuard;
+  const typedHere=!existingQuery&&(target.meta.editable||['input','textarea'].includes(target.meta.tag))&&!target.meta.readonly;
   try{
-  while(Date.now()<deadline){
+  while(true){
+    if(Date.now()>=deadline){
+      // 검색어를 넣었는데 선택지가 한 번도 뜨지 않았으면 맞는 선택지가 없는 것이 아니라 목록이 아직 뜨지 않은 것이다. 검색어를 한 번 다시 넣고
+      // 더 기다린다(2026-11-15 그리팅 학교명·자격증명·시험명: 첫 시도에는 목록이 뜨지 않아 값이 있는데도 사용자에게 물었고, 다시 하면 들어갔다).
+      if(everListed||retyped||!typedHere)break;
+      retyped=true;await check();signal?.throwIfAborted();
+      await target.handle.fill('',{timeout:5000});await wait(200,undefined,{signal});await target.handle.fill(text,{timeout:5000});
+      await reconnect();deadline=Date.now()+10000;prior=null;
+    }
     await check();signal?.throwIfAborted();
     await searchGuard?.assertReadOnly();
     const popup=await target.handle.evaluate(popupState);
@@ -158,6 +168,7 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
         const primary=await handle.evaluate(optionPrimary);
         if(meta.visible)related.push({handle,meta,primary});
       }
+      if(related.length)everListed=true;
       const exactMatches=related.filter(item=>!item.meta.disabled&&item.meta.name===text);
       const matches=exactMatches.length?exactMatches:related.filter(item=>!item.meta.disabled&&item.primary===text);
       genericRequire(matches.length<2,'PC_GENERIC_OPTION_AMBIGUOUS');
@@ -172,6 +183,21 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
         const control=await target.handle.evaluate(describeGenericElement);
         genericRequire(control.state===text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
         return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false};
+      }
+      // 같은 글자의 선택지가 없고 검색 결과가 가라앉았을 때(0.9초 동안 같은 목록), 법인 표기만 다른 회사 이름이 하나뿐이면 그것을 고른다.
+      // 칸에는 사이트의 표기가 들어가므로 고른 글자(projected)를 돌려주어 기록에 남긴다.
+      const corporateMatches=matches.length?[]:related.filter(item=>!item.meta.disabled&&
+        (genericCorporateNameEquals(text,item.primary)||genericCorporateNameEquals(text,item.meta.name)));
+      if(corporateMatches.length===1&&fingerprint===prior&&Date.now()-since>=900){
+        await check();signal?.throwIfAborted();
+        await searchGuard?.assertReadOnly();await searchGuard?.close();searchGuard=null;
+        const selected=corporateMatches[0],latest=await selected.handle.evaluate(describeGenericElement);
+        genericRequire(!latest.disabled&&latest.visible&&latest.name===selected.meta.name,'PC_GENERIC_OPTION_CHANGED');
+        await selected.handle.click({timeout:5000});
+        await reconnect();
+        const control=await target.handle.evaluate(describeGenericElement);
+        genericRequire([selected.primary,selected.meta.name].includes(control.state),'PC_GENERIC_OPTION_SELECTION_MISMATCH');
+        return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false,projected:control.state};
       }
       // 검색 결과가 가라앉았는데(0.9초 동안 같은 목록) 선택지가 "검색어 그대로 넣기" 하나뿐이면 그것을 누른다.
       // 다른 선택지가 함께 있으면 누르지 않는다(비슷한 이름의 등록된 항목을 건너뛰고 임의로 새로 넣지 않는다).

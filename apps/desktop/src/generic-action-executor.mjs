@@ -275,7 +275,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,optionText:optionMaterial!==material?optionMaterial.text:undefined,knownMaterials,uploadMaterials});
     await context.protocol?.prepare({snapshot,target,material:optionMaterial,uploadMaterials,payloads,plan,evidence:requestEvidence});
     lease.bindEvidence(requestEvidence);
-    let shownText;
+    let shownText,selectedProjection;
     const expectedState=operation==='fill'?inputText:operation==='check'?desired:
       operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:optionMaterial.text):
       operation==='upload'?uploadMaterials.map(item=>({name:item.file.name,sizeBytes:item.file.sizeBytes,mimeType:item.file.mimeType})):undefined;
@@ -334,6 +334,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
           genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
         },reconnect:()=>reconnectGenericTarget(page,snapshot,target,signal)});
+        // 법인 표기만 다른 회사 이름을 골랐으면 사이트에 들어간 글자를 대응 결과로 남긴다.
+        if(typeof receipt.selection?.projected==='string'){
+          selectedProjection=receipt.selection.projected;genericOptionProjections.set(receipt,selectedProjection);delete receipt.selection.projected;
+          optionMaterial={...optionMaterial,text:selectedProjection};}
       }
       else if(operation==='check'){
         if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
@@ -387,7 +391,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     receipt.alreadyMatched=already;
     if(receipt.verified&&expectedState!==undefined){
       const finalMeta=await readGenericTarget(context,target);
-      genericRequire(genericDigest(finalMeta.state)===genericDigest(shownText??expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+      genericRequire(genericDigest(finalMeta.state)===genericDigest(shownText??selectedProjection??expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.afterStateSha256=genericDigest(finalMeta.state);
       if(shownText!==undefined)receipt.displayProjection={kind:'separator_format',sourceSha256:material.sha256,displaySha256:genericHash(shownText)};
       if(operation==='fill'&&inputText!==material.text)receipt.displayProjection={kind:'date_precision',
@@ -404,7 +408,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       (error?.networkFailure?'\nnetworkFailure='+JSON.stringify(error.networkFailure).slice(0,1500):'');
     snapshot.used=snapshot.used||attempted;
     if(reserved&&plan)await context.protocol?.failed?.(plan,error).catch(()=>{});
-    if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
+    // 실행권을 받은 뒤 시작 기록 전에 화면이 바뀌면 사이트에 쓴 것이 없다. 실패 영수증을 남겨 중앙이 이 실행권을 닫게 한다.
+    // 영수증이 없으면 발급된 실행권이 남아 이후 입력이 모두 거절된다(2026-11-15 그리팅 다우데이타: 112번째 판단에서 종료).
+    let undispatched=false;
+    if(lease&&plan&&!reserved&&!attempted&&['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error?.message)){
+      const begun=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)}).catch(()=>null);
+      undispatched=begun?.status==='reserved'&&begun.fresh===true;
+    }
+    if(reserved||undispatched) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
       ...(error.networkFailure?{networkFailure:error.networkFailure}:{})}).catch(()=>{});
     throw error;
   } finally {

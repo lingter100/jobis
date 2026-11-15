@@ -54,3 +54,17 @@ export function genericOptionAlias(text, labels) {
 export function genericOptionAliasEquals(text, label) {
   return genericOptionAlias(text, [label]) === label;
 }
+
+// 법인 표기('(주)', '㈜', '주식회사', '(유)', '유한회사')만 다른 회사 이름은 같은 회사로 본다
+// (2026-11-15 그리팅 다우데이타 회사명: 저장한 '(주)안랩'과 검색 목록의 '주식회사 안랩'이 달라 값이 있는데도 물음).
+const corporate = value => String(value ?? '').normalize('NFC').replace(/㈜|\(\s*[주유]\s*\)|주식회사|유한책임회사|유한회사/g, '').replace(/\s+/g, '').toLowerCase();
+const CORPORATE_MARK = /㈜|\(\s*[주유]\s*\)|주식회사|유한책임회사|유한회사/;
+
+/**
+ * 두 이름이 법인 표기만 다르고 나머지는 같은가. 저장한 원문(text)에 법인 표기가 있을 때만 같다고 본다.
+ * 원문에 법인 표기가 없으면('예시소프트') 법인 표기가 붙은 등록 항목('예시소프트(주)')을 임의로 고르지 않고 사용자에게 넘긴다.
+ */
+export function genericCorporateNameEquals(text, label) {
+  const a = corporate(text), b = corporate(label);
+  return a.length >= 2 && a === b && CORPORATE_MARK.test(String(text ?? ''));
+}
