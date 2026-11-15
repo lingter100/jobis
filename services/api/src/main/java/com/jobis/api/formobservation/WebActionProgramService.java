@@ -878,7 +878,12 @@ public class WebActionProgramService {
         boolean notSelected=!localVerified&&"select".equals(lease.get("action_name"))&&"PC_GENERIC_OPTION_REQUIRES_USER".equals(receipt.get("errorCode"))
             &&!Boolean.TRUE.equals(receipt.get("verified"))&&!Boolean.TRUE.equals(receipt.get("saveRequested"))
             &&(!(receipt.get("network") instanceof Map<?,?> network)||network.get("writeRequests") instanceof Number count&&count.doubleValue()==0);
-        work.jdbc.update("UPDATE automation_action_lease SET state=?,result_hash=? WHERE id=?",localVerified?"verified":notSelected?"not_selected":"needs_review",digest,lease.get("id"));
+        // 실행권을 받은 직후 화면이 바뀌어 동작을 시작하지 않은 경우도 사이트에 쓴 것이 없다. 같은 상태로 닫아 PC가 화면을 다시 읽고
+        // 이어가게 한다(2026-11-15 그리팅 다우데이타: 112번째 판단에서 22칸을 남기고 종료).
+        boolean notDispatched=!localVerified&&Set.of("PC_GENERIC_PAGE_CHANGED","PC_GENERIC_ELEMENT_CHANGED").contains(receipt.get("errorCode"))
+            &&Boolean.FALSE.equals(receipt.get("writeAttempted"))&&!Boolean.TRUE.equals(receipt.get("verified"))&&!Boolean.TRUE.equals(receipt.get("saveRequested"))
+            &&(!(receipt.get("network") instanceof Map<?,?> idle)||idle.get("writeRequests") instanceof Number writes&&writes.doubleValue()==0);
+        work.jdbc.update("UPDATE automation_action_lease SET state=?,result_hash=? WHERE id=?",localVerified?"verified":notSelected||notDispatched?"not_selected":"needs_review",digest,lease.get("id"));
       }
       return Map.of("operationId",receipt.get("operationId"),"receiptSha256",digest,"accepted",true,"persisted",false,"submissionAuthorized",false);
     });
