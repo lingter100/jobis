@@ -1072,6 +1072,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE',writeDispatched:false});
           group=null;
         }
+        // 칸이 한두 개뿐인 묶음(대상/비대상 라디오 한 쌍, 어학 묶음 안의 취득점수)은 그 칸만으로 어느 이력인지 가릴 수 없다. 이력 배정을 하지 않고
+        // 칸 이름과 묶음 이름으로 자료를 찾는다. 배정을 맡기면 엉뚱한 이력이 배정돼 저장 값이 있는 칸을 물었다(2026-11-16 그리팅 스타자동차 '장애여부').
+        // 사이트 규약에 묶인 칸은 규약의 배정을 그대로 쓴다.
+        if(group&&group.fieldRefs.length<=2&&!snapshot.targets.get(materialTarget.element.ref)?.protocolBinding){
+          journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'SMALL_GROUP',writeDispatched:false});group=null;}
         if(group){
           const fieldHints=[...group.fieldRefs,...(group.otherOccupiedGroups??[]).flatMap(other=>other.fieldRefs)].flatMap(ref=>{
             const hint=protocol?.fieldHint?.(snapshot.targets.get(ref));return hint?[{ref,...hint}]:[];});
