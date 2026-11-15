@@ -155,6 +155,20 @@ public class WebActionMaterialResolver {
       }).toList();
       if(captioned.size()==1)return captioned.getFirst();
     }
+    // 라디오도 같다. 묶음 이름의 끝이 공식 필드명(또는 기본정보의 흔한 다른 이름)과 같은 승인 값이 하나뿐이고, 이 선택지가 그 값과
+    // 같은 뜻이면 그 값을 쓴다(2026-11-15 그리팅 동국제강 '장애여부' 대상/비대상: 저장한 값이 있는데 모델이 잇지 못해 필수 항목으로 물음).
+    // 값과 다른 선택지는 기존처럼 모델이 가른다.
+    if(sourceRecord==null&&!file&&("radio".equals(element.type())||"radio".equals(element.role()))) {
+      var captioned=eligible.stream().filter(material->"profile".equals(material.get("kind"))).filter(material->{
+        String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
+        return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
+            .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
+                // 한 사람에 하나뿐인 기본정보 항목만 본다. 반복 이력(학력·경력)의 라디오는 어느 이력의 값인지 배정이 가려야 한다.
+                &&"기본정보".equals(section.label())
+                &&(canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section.label(),field.key()))));
+      }).toList();
+      if(captioned.size()==1&&WebActionOptionAlias.equivalent(Objects.toString(captioned.getFirst().get("text"),""),element.name()))return captioned.getFirst();
+    }
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
     // 모델이 맞는 자료가 없다고 답한 선택 칸은 묻지 않고 자료 없음으로 넘긴다. 필수 칸은 사용자에게 확인한다
     // (2026-11-13 사용자 결정: 이력에 없는 선택 항목까지 묻지 않는다).

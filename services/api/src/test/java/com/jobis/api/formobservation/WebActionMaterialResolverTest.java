@@ -179,6 +179,18 @@ class WebActionMaterialResolverTest {
     assertThat(resolver.select(radio,List.of(original),"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(original);
     assertThat(original.get("text")).isEqualTo("야간");verifyNoInteractions(gateway);
   }
+  @Test void unboundRadioWhoseGroupCaptionIsOfficialFieldUsesTheSavedValueOnlyForTheMatchingOption() {
+    // 2026-11-15 그리팅 동국제강 '장애여부' 대상/비대상: 저장한 값이 있는데 모델이 잇지 못해 필수 항목으로 물었다.
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var saved=boundProfile(row,"disabilityStatus","기본정보 · 장애여부","비대상");var veteran=boundProfile(row,"veteranStatus","기본정보 · 보훈여부","비대상");
+    var matching=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","type","radio","name","비대상","context","장애여부 *","required",true),WebActionInput.Element.class);
+    assertThat(resolver.select(matching,List.of(saved,veteran))).isSameAs(saved);verifyNoInteractions(gateway);
+    // 저장한 값과 다른 선택지는 기존처럼 모델이 가른다.
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    var other=new JsonMapper().convertValue(Map.of("ref","e1","tag","input","type","radio","name","대상","context","장애여부 *","required",true),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(other,List.of(saved,veteran))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(1)).suggestMaterials(any());
+  }
   @Test void radioCaptionRequiresBoundUniqueWholeFieldAndDoesNotUseSubstringOrUnknownAlias() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");
