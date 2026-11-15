@@ -135,6 +135,7 @@
 | [TS-0110](troubleshooting/0110-public-form-toss-greeting-stalls.md) | 로그인 없는 공개 지원서(토스·그리팅) 자동 입력 중단 | desktop | 진행 중 |
 | [TS-0111](troubleshooting/0111-security-boundary-remediation.md) | 보안 경계 우회와 운영자 자격 증명 노출 해결 | project | 해결 |
 | [TS-0112](troubleshooting/0112-generic-run-ends-early.md) | 자동 입력이 칸을 남기고 중간에 끝나는 문제 | desktop | 진행 중 |
+| [TS-0113](troubleshooting/0113-asked-despite-saved-value.md) | 저장 값이 있는 칸을 묻고 다른 묶음에 값이 들어가는 문제 | desktop | 해결 |
 
 ## 실험
 

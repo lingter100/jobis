@@ -550,6 +550,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
         // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
         !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
+        // 더 넣을 이력이 없어 두 번 거절한 '추가' 단추도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 단추를 되풀이해 골라 여덟 번째에 작업이 끝났다
+        // (2026-11-15 그리팅 AXA: 필수 답을 받은 뒤 '항목 추가'를 되풀이해 97번째 판단에서 종료).
+        !((journal.recordAddRejections??[]).length&&journal.recordAddRejections.filter(row=>row.targetSha256&&row.targetSha256===genericDigest(e)).length>=2)&&
         // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
@@ -860,11 +863,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           ref:proposal.suggestion.element_ref,result:queryPending?'select_required':'already_verified',write_dispatched:false}));
         await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
       }
-      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알리며, 페이지마다 여덟 번을 넘으면 멈춘다.
+      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알린다. 같은 단추는 두 번 거절한 뒤 후보에서 빼며, 페이지마다 서른 번을 넘으면 멈춘다.
       if(proposal.suggestion.action==='click'&&protocol?.cappedRecordAdds?.(snapshot,approvedMaterials).includes(proposal.suggestion.element_ref)){
         const pageUrl=session.page.url();journal.recordAddRejections??=[];
-        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
-        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false});
+        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
+        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,targetSha256:genericDigest(chosen),writeDispatched:false});
         history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
           issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
           instruction:'Every approved record of this section already has a row. Do not add another row. Fill the existing rows or continue with other sections.'}));
@@ -899,8 +902,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         const singleSubItem=/^(?:전공|복수전공|부전공)\s*추가$/.test(String(chosen?.name??'').trim());
         if(singleSubItem||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
           const pageUrl=session.page.url();journal.recordAddRejections??=[];
-          genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
-          journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false,generic:true});
+          genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
+          journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,targetSha256:genericDigest(chosen),writeDispatched:false,generic:true});
           // 같은 '추가'를 되풀이하지 않도록, 다음 한 번은 아직 처리하지 않은 칸만 보여 준다(어느 칸에 무엇을 넣을지는 정하지 않는다).
           {const refs=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed').map(field=>field.elementRef);
             if(refs.length&&journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl&&row.generic).length>1)journal.pendingReviewFocus={pageUrl,refs};}
@@ -1037,7 +1040,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
               instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
             await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
           }
-          throw error;
+          // 묶음의 다른 칸이 보존 대상(이미 값이 있는 칸)이라 관찰에서 빠지면 남은 칸 하나로는 묶음을 관찰할 수 없다. 아무것도 쓰지 않았으므로
+          // 작업을 끝내지 않고 이력 배정 없이 칸 이름과 묶음 이름으로 자료를 찾는다(2026-11-15 그리팅 긴트: 6번째 판단에서 9칸을 남기고 종료).
+          if((error?.code??error?.message)!=='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'||snapshot.used)throw error;
+          journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE',writeDispatched:false});
+          group=null;
         }
         if(group){
           const fieldHints=[...group.fieldRefs,...(group.otherOccupiedGroups??[]).flatMap(other=>other.fieldRefs)].flatMap(ref=>{
@@ -1106,8 +1113,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           if(material&&!material.files&&!snapshot.targets.get(proposal.suggestion.element_ref)?.protocolBinding&&
             approvedMaterials.some(item=>item.materialRef===material.materialRef&&item.sourceRecordRef)){
             const mine=coverage.field(snapshot,proposal.suggestion.element_ref)?.fieldKey;
-            if(coverage.currentFields(snapshot).some(row=>row.status==='confirmed'&&row.materialRef===material.materialRef&&row.fieldKey!==mine))
-              throw Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+            if(coverage.currentFields(snapshot).some(row=>row.status==='confirmed'&&row.materialRef===material.materialRef&&row.fieldKey!==mine)){
+              // 선택 칸이면 따로 넣을 값이 없는 것이므로 묻지 않고 자료 없음으로 넘긴다(2026-11-15 그리팅 다우데이타: 어학 점수를 넣은 뒤
+              // 옆의 '만점기준' 칸에 모델이 같은 점수를 골라 사용자에게 물음). 필수 칸은 지금처럼 확인 필요로 남긴다.
+              const code=coverage.field(snapshot,proposal.suggestion.element_ref)?.required?'WEB_ACTION_MATERIAL_UNCERTAIN':'WEB_ACTION_MATERIAL_MISSING';
+              throw Object.assign(new Error(code),{code});
+            }
           }
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});

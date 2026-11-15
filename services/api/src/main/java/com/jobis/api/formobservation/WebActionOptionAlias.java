@@ -39,7 +39,7 @@ final class WebActionOptionAlias {
       List.of("공학","공학계","공학계열"),List.of("사회","사회계","사회계열"),List.of("교육","교육계","교육계열"),List.of("예체능","예체능계","예체능계열"),
       List.of("채용 홈페이지","회사 채용사이트 (자사 홈페이지)","자사 홈페이지","회사 홈페이지","당사 홈페이지","채용사이트","채용 사이트","홈페이지"));
   private static String normalize(String value) {
-    return Normalizer.normalize(value==null?"":value,Normalizer.Form.NFC).replaceAll("\\s+"," ").strip().toLowerCase(Locale.ROOT);
+    return Normalizer.normalize(value==null?"":value,Normalizer.Form.NFC).replaceAll("\\s+","").toLowerCase(Locale.ROOT); // 띄어쓰기는 비교하지 않는다(PC 대응표와 같다)
   }
   /** 원문이 이 선택지 글자와 같은 뜻인가. 정확히 같으면 true, 같은 묶음에 있으면 true. */
   static boolean equivalent(String text,String label) {
