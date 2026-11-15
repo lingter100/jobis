@@ -565,6 +565,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           // 필수 칸이면 끝에서 사용자에게 묻는다.
           return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
             journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
+        // 고르기 대신 누르기만 세 번 한 선택 칸도 다시 보여 주지 않는다(확인 필요로 남아 사용자에게 묻는다).
+        !((journal.comboboxClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3;})())&&
         // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
         !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
         // 더 넣을 이력이 없어 두 번 거절한 '추가' 단추도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 단추를 되풀이해 골라 여덟 번째에 작업이 끝났다
@@ -756,7 +759,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(!recoveryOnly&&!!userInput?.take&&['done','needs_user_input'].includes(proposal.suggestion.action)){
         // 묻기 전에 한 번은 그 필수 칸부터 채우게 한다. 이력 묶음의 별표 칸처럼 저장한 값이 있는데 모델이 아직 손대지 않은 칸이 있다
         // (2026-11-16 그리팅 다우데이타: 95번째 판단에서 끝내려 해 저장 값이 있는 '상훈명'·'교육기관'을 물음). 진행이 없는데 다시 끝내려 하면 그때 묻는다.
-        {const untouched=coverage.currentFields(snapshot).filter(field=>{const element=observation.elements.find(row=>row.ref===field.elementRef);
+        {const untouched=coverage.currentFields(snapshot).filter(field=>{const element=decisionObservation.elements.find(row=>row.ref===field.elementRef);
             return field.required&&field.status==='unprocessed'&&field.kind!=='file'&&element&&element.type!=='file'&&element.valuePresent===false&&
               !coverage.identityAmbiguous(snapshot,field.elementRef)&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey);});
           const version=genericProgressVersion(coverage);journal.requiredFinishNudges??=[];
@@ -768,7 +771,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           }}
         const askRefs=[];
         for(const field of coverage.currentFields(snapshot)){
-          const element=observation.elements.find(row=>row.ref===field.elementRef);
+          // 이번 판단에서 모델에게 실제로 보여 준 칸만 '모델이 남긴 칸'으로 본다. 파일 칸만 보여 주는 단계에서 넘어가려 했을 때, 보여 주지도 않은
+          // 필수 칸(저장 값이 있는 상훈명·교육기관)을 자료 없음으로 물었다(2026-11-16 그리팅 다우데이타).
+          const element=decisionObservation.elements.find(row=>row.ref===field.elementRef);
           if(!field.required||field.status!=='unprocessed'||field.kind==='file'||!element||element.type==='file'||element.valuePresent!==false||
             coverage.identityAmbiguous(snapshot,field.elementRef)||(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey))continue;
           coverage.resolution(snapshot,field.elementRef,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
@@ -840,7 +845,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.comboboxClickRejections??=[];
           // 이미 승인 값으로 고른 선택 칸을 다시 누르려는 것이면, 거절하고 다음부터 그 칸을 보여 주지 않는다(2026-11-14 그리팅 성별: 세 번 눌러 멈춤).
           if(field.status==='confirmed'){journal.textClickRejections??=[];journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});}
-          else genericRequire(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length<3,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
+          // 세 번째에도 누르기만 하면 작업을 끝내지 않고 그 칸을 확인 필요로 남겨 사용자에게 묻는다. 다음부터는 후보에서 뺀다
+          // (2026-11-16 그리팅 동아쏘시오: 선택 칸을 네 번 눌러 61번째 판단에서 작업이 끝남).
+          else if(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=2&&!['unavailable','ambiguous','user_filled'].includes(field.status)){
+            coverage.resolution(snapshot,chosen.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+            journal.optionalNoMaterial??=[];
+            if(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey))journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,
+              writeDispatched:false,reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'SELECTION_ACTION_NOT_USED'});
+          }
+          genericRequire(journal.comboboxClickRejections.length<40,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
           journal.comboboxClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
           const noMaterial=['unavailable','ambiguous'].includes(field.status);
           history.push(JSON.stringify({event:'validation_feedback',result:noMaterial?'selection_field_left_unchanged':'material_selection_action_required',ref:chosen.ref,
@@ -1070,6 +1083,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE',writeDispatched:false});
           group=null;
         }
+        // 칸이 한두 개뿐인 묶음(대상/비대상 라디오 한 쌍, 어학 묶음 안의 취득점수)은 그 칸만으로 어느 이력인지 가릴 수 없다. 이력 배정을 하지 않고
+        // 칸 이름과 묶음 이름으로 자료를 찾는다. 배정을 맡기면 엉뚱한 이력이 배정돼 저장 값이 있는 칸을 물었다(2026-11-16 그리팅 스타자동차 '장애여부').
+        // 사이트 규약에 묶인 칸은 규약의 배정을 그대로 쓴다.
+        if(group&&group.fieldRefs.length<=2&&!snapshot.targets.get(materialTarget.element.ref)?.protocolBinding){
+          journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'SMALL_GROUP',writeDispatched:false});group=null;}
         if(group){
           const fieldHints=[...group.fieldRefs,...(group.otherOccupiedGroups??[]).flatMap(other=>other.fieldRefs)].flatMap(ref=>{
             const hint=protocol?.fieldHint?.(snapshot.targets.get(ref));return hint?[{ref,...hint}]:[];});
@@ -1195,12 +1213,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
         }
-        // 승인 자료로 확인되지 않은 선택 체크박스는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
-        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&
-          chosen.valuePresent===false&&(chosen.role==='checkbox'||chosen.type==='checkbox')){
+        // 승인 자료로 확인되지 않은 체크박스·라디오는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목도 작업을 끝내지 않고 사용자에게 묻는다
+        // (2026-11-16 그리팅 Andar: 50칸을 채운 뒤 필수 체크 칸 하나 때문에 작업이 끝남). 아무것도 쓰지 않은 경우에만 해당한다.
+        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!authorizationAttempted&&!snapshot.used&&field&&(!field.required||!!userInput?.take)&&
+          chosen.valuePresent===false&&(['checkbox','radio','switch'].includes(chosen.role)||['checkbox','radio'].includes(chosen.type))){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
           journal.optionalNoMaterial??=[];
-          genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
+          genericRequire(journal.optionalNoMaterial.filter(row=>row.fieldKey===field.fieldKey&&row.cause==='WEB_ACTION_BOOLEAN_UNCONFIRMED').length<3,'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
           journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
             reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
           history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
@@ -1218,6 +1237,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'No approved file fits this attachment field. Leave it empty. Continue with other fields. This field still requires review.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
+        // 중앙이 '사용자가 해야 하는 동작'으로 거절한 글·선택 칸도 작업을 끝내지 않는다. 그 칸만 확인 필요로 남겨 사용자에게 묻고 다른 칸을 이어간다
+        // (2026-11-16 그리팅 그린케미칼: 자소서 문항 글의 낱말 때문에 거절돼 41칸을 채운 뒤 작업이 끝남).
+        if(error?.code==='WEB_ACTION_REQUIRES_USER'&&!authorizationAttempted&&!snapshot.used&&field&&!!userInput?.take&&
+          ['fill','select'].includes(proposal.suggestion.action)&&chosen.valuePresent===false)
+          error=Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
         // 필수 칸도 자료가 없거나 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
           (!field.required||!!userInput?.take)&&chosen.valuePresent===false){

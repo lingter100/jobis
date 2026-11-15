@@ -218,7 +218,10 @@ export function describeGenericElement(element) {
       const controls=[...block.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"]')];
       if(controls.length<3)continue;
       // 글 칸의 값만 본다. 단추형 선택 칸은 고르지 않았을 때도 안내 글자가 보여 값이 있는지 가릴 수 없다.
-      cardRequired=controls.some(control=>control!==element&&['INPUT','TEXTAREA'].includes(control.tagName)&&!!control.value);
+      // 검색형 선택 칸(input role=combobox)도 뺀다. 고르지 않아도 기본 표시값('주전공')이 값으로 들어 있어, 쓰지 않는 대학원 묶음을
+      // 쓰는 묶음으로 보고 학교명·졸업구분을 필수로 물었다(2026-11-16 그리팅 인스파이어).
+      cardRequired=controls.some(control=>control!==element&&['INPUT','TEXTAREA'].includes(control.tagName)&&
+        control.getAttribute('role')!=='combobox'&&!control.readOnly&&!!control.value);
       break;
     }
   }
@@ -253,7 +256,12 @@ export function describeGenericElement(element) {
     // 지원서 양식이 있는 화면의 머리말·바닥글 메뉴 링크(회사 소개, 채용 목록, 로그인). 누르면 지원서 밖으로 나간다.
     siteNavigationLink:tag==='a'&&element.hasAttribute('href')&&!element.getAttribute('href').startsWith('#')&&!element.closest('form')&&
       !!element.closest('header,nav,footer,[role="banner"],[role="navigation"],[role="contentinfo"]')&&
-      element.ownerDocument.querySelectorAll('form input:not([type="hidden"]),form textarea,form select').length>=3,
+      (element.ownerDocument.querySelectorAll('form input:not([type="hidden"]),form textarea,form select').length>=3||
+        // 양식이 없는 공고 화면에서도, 본문에 같은 이름의 단추·링크가 있으면 머리말 쪽은 메뉴다. 공고의 '지원하기' 대신 머리말 '지원하기'를 누르면
+        // 채용 목록으로 나간다(2026-11-16 그리팅 오피앤: 목록 화면의 검색 칸 하나만 보고 사용자 대기).
+        (mine=>!!mine&&[...element.ownerDocument.querySelectorAll('a,button,[role="button"]')].some(other=>other!==element&&
+          !other.closest('header,nav,footer,[role="banner"],[role="navigation"],[role="contentinfo"]')&&
+          text(other).replace(/\s+/g,'')===mine&&other.checkVisibility?.({visibilityProperty:true,opacityProperty:true})))(text(element).replace(/\s+/g,''))),
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
     required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required || labelRequired || groupRequired || cardRequired,choiceGroup,

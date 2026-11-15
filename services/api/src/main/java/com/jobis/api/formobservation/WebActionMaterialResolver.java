@@ -90,6 +90,8 @@ public class WebActionMaterialResolver {
     if(!file) {
       String plain=caption(Objects.toString(element.name(),""));boolean check="checkbox".equals(element.type())||"checkbox".equals(element.role());
       require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      // - 어학 묶음의 '만점기준': 저장 어학에는 만점 항목이 없는데 모델이 취득 점수를 골라 넣었고, 정작 점수 칸은 값이 겹친다며 비었다(2026-11-16).
+      require(!("어학".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("만점기준","만점","만점점수","총점").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&plain.equals("즉시입사가능")),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&Set.of("재직중","현재재직중").contains(plain)&&materials.stream().noneMatch(m->"workingStatus".equals(m.get("fieldKey"))
           &&Objects.toString(m.get("text"),"").replaceAll("\\s","").startsWith("재직"))),"WEB_ACTION_MATERIAL_MISSING");
@@ -234,7 +236,7 @@ public class WebActionMaterialResolver {
       Map.entry("어학/testName",Set.of("어학시험명","시험종류","시험")),Map.entry("어학/language",Set.of("외국어","외국어명","외국어종류","어학종류","언어구분")),Map.entry("어학/score",Set.of("점수","취득점수","등급","점수등급")),
       Map.entry("어학/testDate",Set.of("응시일자","시험일","취득일","취득일자")),
       Map.entry("활동/organization",Set.of("기관및조직명","기관명","단체명","조직명")),Map.entry("활동/role",Set.of("직책","담당역할")),
-      Map.entry("활동/description",Set.of("활동내역","주요활동")),
+      Map.entry("활동/description",Set.of("활동내역","주요활동")),Map.entry("활동/activityType",Set.of("활동구분","활동종류","활동유형")),
       Map.entry("수상/name",Set.of("상훈명","수상명칭","포상명")),Map.entry("수상/issuer",Set.of("수여처","시상기관","수상기관")),
       Map.entry("수상/description",Set.of("수상내역")),Map.entry("수상/awardedDate",Set.of("수상일자","수상년월일")),
       Map.entry("교육/name",Set.of("과정명","교육과정명","교육과정")),Map.entry("교육/organization",Set.of("기관명","교육기관명")),
