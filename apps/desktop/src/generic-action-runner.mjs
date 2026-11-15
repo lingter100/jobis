@@ -571,6 +571,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           // 필수 칸이면 끝에서 사용자에게 묻는다.
           return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
             journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
+        // 넣을 이력이 없는 묶음의 '추가' 단추는 처음부터 보여 주지 않는다. 고른 뒤에 거절하면 모델이 묶음마다 두 번씩 눌러 보느라 남은 판단을
+        // 다 쓰고 한도에서 끝났다(2026-11-16 그리팅 다우데이타: 칸을 다 채운 뒤 150~200번째 판단을 '항목 추가' 거절로 씀). 기준은 고른 뒤의 거절과 같다.
+        !((e.tag==='button'||e.role==='button')&&!protocol?.cappedRecordAdds&&/추가|^\+$|\badd\b/i.test(e.name??'')&&!/파일|첨부|file|attach/i.test(e.name??'')&&(()=>{
+          if(/^(?:전공|복수전공|부전공)\s*추가$/.test(String(e.name??'').trim()))return true;
+          const section=genericContextSection(String(e.context??'')+' '+String(e.name??''));
+          if(section==='UNSAVED')return true;
+          if(!section)return false;
+          const records=new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string'&&
+            item.label.startsWith(section+' · ')).map(item=>item.sourceRecordRef));
+          const key=String(e.context??'').replace(/\s+/g,' ').trim().slice(0,80)||'(이름 없음)';
+          return (journal.recordAddsAllowed??[]).filter(row=>row.pageUrl===session.page.url()&&row.key===key).length>=Math.max(0,records.size-1);})())&&
+        // 값을 넣기 시작한 뒤에는 최종 제출 단추를 보여 주지 않는다. 이 작업은 제출하지 않으며(제출 권한 없음), 보이면 넣을 것이 떨어진 모델이 고른다.
+        !(formStarted&&(e.tag==='button'||e.role==='button'||e.type==='submit')&&/^(?:최종\s*)?제출(?:하기)?$|^지원서\s*제출(?:하기)?$|^최종\s*지원(?:하기)?$/.test(String(e.name??'').trim()))&&
         // 고르기 대신 누르기만 세 번 한 선택 칸도 다시 보여 주지 않는다(확인 필요로 남아 사용자에게 묻는다).
         !((journal.comboboxClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
           return !!field&&journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3;})())&&
