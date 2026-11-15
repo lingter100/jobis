@@ -229,6 +229,18 @@ class WebActionMaterialResolverTest {
     assertThat(WebActionMaterialResolver.captionHint(text.apply("등급","자격증 / 면허증"))).isNull();
     assertThat(WebActionMaterialResolver.captionHint(text.apply("참여역할","프로젝트"))).isNull();
   }
+  @Test void languageNameFieldUsesTheSavedLanguageAndSkillLevelGroupDoesNot() {
+    // 2026-11-15 그리팅 다우데이타·AXA: 어학 묶음의 '외국어 *'는 시험명과 별도 항목이라 저장 항목이 없어 물었다. '언어' 항목을 추가했다.
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String l=UUID.randomUUID().toString();
+    var language=boundProfile(l,"language","어학 · TOEIC · 언어","영어");
+    var materials=List.of(boundProfile(l,"testName","어학 · TOEIC · 시험명","TOEIC"),language);
+    java.util.function.BiFunction<String,String,WebActionInput.Element> choice=(name,context)->new JsonMapper().convertValue(
+        Map.of("ref","e0","tag","button","type","button","role","combobox","name",name,"context",context,"required",false),WebActionInput.Element.class);
+    assertThat(resolver.select(choice.apply("외국어 *","공인외국어시험"),materials)).isSameAs(language);
+    // 회화·작문·독해 수준을 묻는 묶음은 저장 구분이 없다. 시험 이력의 언어를 쓰지 않는다.
+    assertThatThrownBy(()->resolver.select(choice.apply("외국어 *","외국어활용능력"),materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    verifyNoInteractions(gateway);
+  }
   @Test void radioCaptionRequiresBoundUniqueWholeFieldAndDoesNotUseSubstringOrUnknownAlias() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");
