@@ -565,6 +565,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           // 필수 칸이면 끝에서 사용자에게 묻는다.
           return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
             journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
+        // 고르기 대신 누르기만 세 번 한 선택 칸도 다시 보여 주지 않는다(확인 필요로 남아 사용자에게 묻는다).
+        !((journal.comboboxClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3;})())&&
         // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
         !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
         // 더 넣을 이력이 없어 두 번 거절한 '추가' 단추도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 단추를 되풀이해 골라 여덟 번째에 작업이 끝났다
@@ -842,7 +845,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.comboboxClickRejections??=[];
           // 이미 승인 값으로 고른 선택 칸을 다시 누르려는 것이면, 거절하고 다음부터 그 칸을 보여 주지 않는다(2026-11-14 그리팅 성별: 세 번 눌러 멈춤).
           if(field.status==='confirmed'){journal.textClickRejections??=[];journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});}
-          else genericRequire(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length<3,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
+          // 세 번째에도 누르기만 하면 작업을 끝내지 않고 그 칸을 확인 필요로 남겨 사용자에게 묻는다. 다음부터는 후보에서 뺀다
+          // (2026-11-16 그리팅 동아쏘시오: 선택 칸을 네 번 눌러 61번째 판단에서 작업이 끝남).
+          else if(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=2&&!['unavailable','ambiguous','user_filled'].includes(field.status)){
+            coverage.resolution(snapshot,chosen.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+            journal.optionalNoMaterial??=[];
+            if(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey))journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,
+              writeDispatched:false,reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'SELECTION_ACTION_NOT_USED'});
+          }
+          genericRequire(journal.comboboxClickRejections.length<40,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
           journal.comboboxClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
           const noMaterial=['unavailable','ambiguous'].includes(field.status);
           history.push(JSON.stringify({event:'validation_feedback',result:noMaterial?'selection_field_left_unchanged':'material_selection_action_required',ref:chosen.ref,
