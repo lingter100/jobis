@@ -60,6 +60,8 @@ export class PcAgent {
   // 자료가 불확실해 건너뛴 칸(사이트 칸 이름·선택지만)과 사용자가 앱 입력창에서 준 값. 원문 자료는 담지 않는다(2026-11-13 사용자 결정).
   private needsInputValue:{jobId:string;items:any[];recalled?:{labels:string[];at:number};skipped?:{labels:string[];at:number}}|null=null;
   private userInputs=new Map<string,{fieldKey:string;text:string}[]>();
+  // 실행기가 가져가 넣어 본 횟수(작업·칸별). 말풍선이 '넣는 중'과 '넣지 못함'을 시간 대신 이 값으로 가른다.
+  private triedInputs=new Map<string,Record<string,number>>();
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});
       this.preview=createAutomationPreview({getOwner:async()=>this.activeOwner?this.activeOwner():this.device?.ownerId??null,onChange:changed});
@@ -303,9 +305,12 @@ export class PcAgent {
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
         userInput:{
-          take:()=>{const values=this.userInputs.get(job.id)??[];this.userInputs.delete(job.id);return values;},
+          take:()=>{const values=this.userInputs.get(job.id)??[];this.userInputs.delete(job.id);
+            if(values.length){const tried=this.triedInputs.get(job.id)??{};for(const row of values)tried[row.fieldKey]=(tried[row.fieldKey]??0)+1;this.triedInputs.set(job.id,tried);}
+            return values;},
           hasPending:()=>!!this.userInputs.get(job.id)?.length,
-          report:(items:any[])=>{const current=this.needsInputValue,same=current&&current.jobId===job.id,recalled=same?current.recalled:undefined,skipped=same?current.skipped:undefined;
+          report:(reported:any[])=>{const tried=this.triedInputs.get(job.id)??{},items=reported.map(item=>tried[item.fieldKey]?{...item,tried:tried[item.fieldKey]}:item);
+            const current=this.needsInputValue,same=current&&current.jobId===job.id,recalled=same?current.recalled:undefined,skipped=same?current.skipped:undefined;
             const next=items.length||recalled||skipped?{jobId:job.id,items,...(recalled?{recalled}:{}),...(skipped?{skipped}:{})}:null;
             if(JSON.stringify(next)!==JSON.stringify(this.needsInputValue)){this.needsInputValue=next;this.changed();}},
           // 자료가 없어 비워 둔 선택 칸 이름(값 없음). 다람쥐가 잠깐 알린다.
@@ -346,7 +351,7 @@ export class PcAgent {
       }else{preview?.close();await interaction?.close();}
       // 끝난 작업의 확인 필요 목록은 더 받을 곳이 없으므로 지운다.
       if(this.needsInputValue?.jobId===job.id){this.needsInputValue=null;this.changed();}
-      this.userInputs.delete(job.id);
+      this.userInputs.delete(job.id);this.triedInputs.delete(job.id);
       this.controller=null;
     }
   }
