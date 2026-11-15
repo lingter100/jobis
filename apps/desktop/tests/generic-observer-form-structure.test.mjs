@@ -56,6 +56,8 @@ test('양식이 있는 화면의 머리말 메뉴 링크는 후보에서 빼고 
     assert.deepEqual(await names(header+'<form><label>이름<input></label><label>이메일<input></label><label>연락처<input></label><button type="button">임시저장</button></form>'),
       ['이름','이메일','연락처','임시저장']);
     assert.deepEqual(await names(header+'<main><a href="/apply/1">지원하기</a></main>'),['About','Apply','로그인','지원하기']);
+    // 양식이 없는 공고 화면: 본문에 같은 이름의 단추가 있으면 머리말의 같은 이름 링크는 후보에서 뺀다(2026-11-16 그리팅 오피앤 '지원하기').
+    assert.deepEqual(await names('<header><nav><a href="/about">회사 소개</a><a href="/apply">지원하기</a></nav></header><main><h1>공고</h1><button type="button">지원하기</button></main>'),['회사 소개','지원하기']);
   }finally{await browser.close();}
 });
 
