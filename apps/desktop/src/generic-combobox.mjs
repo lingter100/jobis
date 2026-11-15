@@ -126,9 +126,18 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
     genericRequire(current.state===text&&actualValue===rawValue,'PC_GENERIC_OPTION_QUERY_CHANGED');
   };
   let seenOptions=[];
-  const deadline=Date.now()+5000;let prior=null,since=0,arrowAt=null,openerAt=null,enterTried=false,searchGuard;
+  let deadline=Date.now()+5000,everListed=false,retyped=false;let prior=null,since=0,arrowAt=null,openerAt=null,enterTried=false,searchGuard;
+  const typedHere=!existingQuery&&(target.meta.editable||['input','textarea'].includes(target.meta.tag))&&!target.meta.readonly;
   try{
-  while(Date.now()<deadline){
+  while(true){
+    if(Date.now()>=deadline){
+      // 검색어를 넣었는데 선택지가 한 번도 뜨지 않았으면 맞는 선택지가 없는 것이 아니라 목록이 아직 뜨지 않은 것이다. 검색어를 한 번 다시 넣고
+      // 더 기다린다(2026-11-15 그리팅 학교명·자격증명·시험명: 첫 시도에는 목록이 뜨지 않아 값이 있는데도 사용자에게 물었고, 다시 하면 들어갔다).
+      if(everListed||retyped||!typedHere)break;
+      retyped=true;await check();signal?.throwIfAborted();
+      await target.handle.fill('',{timeout:5000});await wait(200,undefined,{signal});await target.handle.fill(text,{timeout:5000});
+      await reconnect();deadline=Date.now()+10000;prior=null;
+    }
     await check();signal?.throwIfAborted();
     await searchGuard?.assertReadOnly();
     const popup=await target.handle.evaluate(popupState);
@@ -159,6 +168,7 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
         const primary=await handle.evaluate(optionPrimary);
         if(meta.visible)related.push({handle,meta,primary});
       }
+      if(related.length)everListed=true;
       const exactMatches=related.filter(item=>!item.meta.disabled&&item.meta.name===text);
       const matches=exactMatches.length?exactMatches:related.filter(item=>!item.meta.disabled&&item.primary===text);
       genericRequire(matches.length<2,'PC_GENERIC_OPTION_AMBIGUOUS');
