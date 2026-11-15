@@ -185,11 +185,10 @@ class WebActionMaterialResolverTest {
     var saved=boundProfile(row,"disabilityStatus","기본정보 · 장애여부","비대상");var veteran=boundProfile(row,"veteranStatus","기본정보 · 보훈여부","비대상");
     var matching=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","type","radio","name","비대상","context","장애여부 *","required",true),WebActionInput.Element.class);
     assertThat(resolver.select(matching,List.of(saved,veteran))).isSameAs(saved);verifyNoInteractions(gateway);
-    // 저장한 값과 다른 선택지는 기존처럼 모델이 가른다.
-    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    // 저장한 값과 다른 선택지는 모델에 묻지 않고 자료 없음으로 넘긴다.
     var other=new JsonMapper().convertValue(Map.of("ref","e1","tag","input","type","radio","name","대상","context","장애여부 *","required",true),WebActionInput.Element.class);
-    assertThatThrownBy(()->resolver.select(other,List.of(saved,veteran))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
-    verify(gateway,times(1)).suggestMaterials(any());
+    assertThatThrownBy(()->resolver.select(other,List.of(saved,veteran))).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    verifyNoInteractions(gateway);
   }
   @Test void unassignedCardFieldsUseOnlyTheSectionNamedByTheirGroup() {
     // 2026-11-15 그리팅 다우데이타: 자격증 묶음의 '등록번호'에 어학 등록번호가 들어갔고, 저장 구분이 없는 묶음(프로젝트·봉사)의 선택 칸을 이름이 비슷하다며 물었다.

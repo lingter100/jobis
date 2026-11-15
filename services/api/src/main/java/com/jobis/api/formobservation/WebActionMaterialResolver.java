@@ -174,6 +174,9 @@ public class WebActionMaterialResolver {
                 &&(canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section.label(),field.key()))));
       }).toList();
       if(captioned.size()==1&&WebActionOptionAlias.equivalent(Objects.toString(captioned.getFirst().get("text"),""),element.name()))return captioned.getFirst();
+      // 저장한 값과 다른 선택지는 고를 것이 아니다. 모델에 묻지 않고 자료 없음으로 넘긴다. 모델에 맡기면 이 선택지를 먼저 고른 실행에서
+      // 확인 필요가 되어 묶음 전체를 사용자에게 물었다(2026-11-16 그리팅 다우데이타 '장애여부').
+      require(captioned.size()!=1,"WEB_ACTION_MATERIAL_MISSING");
     }
     // 이력 배정이 없는 칸은 묶음이 가리키는 구분의 자료와 저장 문답만 모델에 보낸다. 그 구분의 자료가 하나도 없으면 전체를 그대로 보낸다.
     var pool=eligible;
