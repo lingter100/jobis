@@ -33,7 +33,9 @@ test('같은 상태의 반복 클릭은 화면·원 ACK·첨부를 보존하며 
   const entries=new Map(),store={read:async key=>structuredClone(entries.get(key)??null),write:async(key,value)=>entries.set(key,structuredClone(value))};
   const pauses=createGenericPausedSessions({store}),acks=[],results=[],notifications=[];let live,authorizations=0,suggestions=0;
   const transport={program:async()=>program,suggest:async(_d,_j,body)=>{
-   suggestions++;const action=body.sequence===1?'fill':body.sequence===2?'upload':mode!=='loop'&&body.sequence===7?'done':'click';
+   // 두 번 눌러도 달라지지 않은 단추는 세 번째 제안에서 거절되고 다음 관찰부터 보이지 않는다. 그때는 끝낸다(2026-11-15).
+   suggestions++;const wanted=body.sequence===1?'fill':body.sequence===2?'upload':mode!=='loop'&&body.sequence===7?'done':'click';
+   const action=wanted==='click'&&!body.elements.some(e=>e.name==='Attachment preview')?'done':wanted;
    return{contractVersion:'web-action-suggestion.v1',jobId:job.id,sequence:body.sequence,siteSessionId:body.siteSessionId,
     pageRevision:body.pageRevision,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
     suggestion:{action,element_ref:action==='done'?null:body.elements.find(e=>e.name===(action==='fill'?'Name':action==='upload'?'자격증 증빙':'Attachment preview')).ref}};},
@@ -47,12 +49,11 @@ test('같은 상태의 반복 클릭은 화면·원 ACK·첨부를 보존하며 
     jobs:{event:async()=>({...job,state:'observing'})},notify:(state,message)=>notifications.push({state,message}),
     preserveSession:row=>pauses.retain(row),openPage:async()=>{const context=await browser.newContext();live=await context.newPage();
      await live.goto(job.applicationUrl);return{page:live,close:()=>context.close()};}});
-   if(mode==='loop')await assert.rejects(run,/PC_GENERIC_CLICK_NO_PROGRESS/);
-   else assert.equal((await run).status,'model_stopped_unverified');
+   assert.equal((await run).status,'model_stopped_unverified');
    assert.equal(live.isClosed(),false);assert.equal(pauses.occupied,true);
    const state=await live.evaluate(()=>({clicks:window.clicks,inputs:window.inputs,saves:window.saves??0}));
    assert.deepEqual(state,{clicks:mode==='loop'?2:4,inputs:1,saves:0});
-   assert.equal(authorizations,mode==='loop'?4:6);assert.equal(suggestions,mode==='loop'?5:7);
+   assert.equal(authorizations,mode==='loop'?4:6);assert.equal(suggestions,mode==='loop'?6:7);
    assert.equal(acks.length,authorizations);assert.equal(acks.filter(row=>row.action==='upload').length,1);
    assert.equal(await live.locator('#name').inputValue(),material.text);
    const handle=await live.locator('input[type=file]').elementHandle();
@@ -60,8 +61,9 @@ test('같은 상태의 반복 클릭은 화면·원 ACK·첨부를 보존하며 
    const journal=entries.get('generic-job-'+job.id);
    assert.deepEqual(journal.receipts,acks);assert.ok(notifications.some(row=>row.state==='paused_unsaved'));
    if(mode==='loop'){
-    assert.equal(journal.errorCode,'PC_GENERIC_CLICK_NO_PROGRESS');assert.equal(journal.clickProgress.dispatches.length,2);
-    assert.equal(results[0].status,'needs_review');assert.equal(results[0].errorCode,'PC_GENERIC_CLICK_NO_PROGRESS');
+    // 세 번째는 누르지 않고 거절만 남긴다. 작업은 끝내지 않는다.
+    assert.equal(journal.clickProgress.dispatches.length,2);assert.equal(journal.noProgressClickRejections.length,1);
+    assert.equal(journal.noProgressClickRejections[0].writeDispatched,false);
    }
    assert.equal(await live.evaluate(()=>fetch('/blocked-after-pause',{method:'POST',body:'synthetic'}).then(()=>false,()=>true)),true);
    assert.equal(writes,0);

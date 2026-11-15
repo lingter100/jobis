@@ -548,6 +548,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           // 필수 칸이면 끝에서 사용자에게 묻는다.
           return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
             journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
+        // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
+        !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
         // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
@@ -988,8 +990,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericRequire(!journal.completion.blocked||optionalDraft||recoveryDraft,'PC_GENERIC_INCOMPLETE_FORM');
       }
       const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
-      if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,
-        'PC_GENERIC_CLICK_NO_PROGRESS');
+      // 두 번 눌러도 달라지지 않은 것을 또 고르면 누르지 않는다. 작업 전체를 끝내지 않고 그 요소를 모델에게 다시 보여 주지 않은 채 이어간다
+      // (2026-11-15 그리팅 다우데이타: 읽기 전용 우편번호·주소 칸을 번갈아 누르다 119번째 판단에서 20칸을 남기고 종료). 이런 거절이 쌓이면 그때 멈춘다.
+      if(clickTargetSha256&&journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length>=2){
+        journal.noProgressClickRejections??=[];
+        genericRequire(journal.noProgressClickRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+        journal.noProgressClickRejections.push({targetSha256:clickTargetSha256,sequence,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'click_has_no_effect',ref:proposal.suggestion.element_ref,write_dispatched:false,
+          instruction:'Clicking this control twice changed nothing, so it was not clicked again. Do not choose it. Continue with the other fields; if nothing else remains, finish.'}));
+        await persist('click_no_progress_rejected');await snapshot.close();snapshot=null;continue;
+      }
       const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
