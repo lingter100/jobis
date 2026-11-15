@@ -153,14 +153,41 @@ public class WebActionMaterialResolver {
                     // 한 사람에 하나뿐인 기본정보 항목은 흔한 다른 이름도 같은 항목으로 본다('병역사항' ↔ 병역).
                     ||"기본정보".equals(section.label())&&educationCaptionAlias(element,section.label(),field.key()))));
       }).toList();
+      // 묶음이 가리키는 구분과 다른 구분의 값은 이름이 같아도 쓰지 않는다
+      // (2026-11-15 그리팅 다우데이타: 자격증 묶음의 '등록번호'에 어학 등록번호가 들어가고, 정작 어학 칸은 값이 겹친다며 물음).
+      captioned=sectionScoped(element,captioned);
       if(captioned.size()==1)return captioned.getFirst();
     }
-    var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
+    // 저장 구분이 없는 묶음(봉사·프로젝트·해외경험)의 선택 칸은 모델에 묻지 않고 자료 없음으로 넘긴다. 이름이 비슷한 다른 구분의 값
+    // ('참여역할' ↔ 활동 역할, '주관기관' ↔ 기관)이 있다는 이유로 사용자에게 물었다(2026-11-15 그리팅 다우데이타).
+    require(!(sourceRecord==null&&!file&&!Boolean.TRUE.equals(element.required())&&unsavedSection(Objects.toString(element.context(),""))),"WEB_ACTION_MATERIAL_MISSING");
+    // 라디오도 같다. 묶음 이름의 끝이 공식 필드명(또는 기본정보의 흔한 다른 이름)과 같은 승인 값이 하나뿐이고, 이 선택지가 그 값과
+    // 같은 뜻이면 그 값을 쓴다(2026-11-15 그리팅 동국제강 '장애여부' 대상/비대상: 저장한 값이 있는데 모델이 잇지 못해 필수 항목으로 물음).
+    // 값과 다른 선택지는 기존처럼 모델이 가른다.
+    if(sourceRecord==null&&!file&&("radio".equals(element.type())||"radio".equals(element.role()))) {
+      var captioned=eligible.stream().filter(material->"profile".equals(material.get("kind"))).filter(material->{
+        String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
+        return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
+            .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
+                // 한 사람에 하나뿐인 기본정보 항목만 본다. 반복 이력(학력·경력)의 라디오는 어느 이력의 값인지 배정이 가려야 한다.
+                &&"기본정보".equals(section.label())
+                &&(canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section.label(),field.key()))));
+      }).toList();
+      if(captioned.size()==1&&WebActionOptionAlias.equivalent(Objects.toString(captioned.getFirst().get("text"),""),element.name()))return captioned.getFirst();
+    }
+    // 이력 배정이 없는 칸은 묶음이 가리키는 구분의 자료와 저장 문답만 모델에 보낸다. 그 구분의 자료가 하나도 없으면 전체를 그대로 보낸다.
+    var pool=eligible;
+    if(sourceRecord==null&&!file) {
+      var scoped=sectionScoped(element,eligible);
+      if(scoped.stream().anyMatch(m->"profile".equals(m.get("kind"))))pool=scoped;
+    }
+    var chosen=choose(element,pool,new WebActionSourceGroups(materials),observer);
     // 모델이 맞는 자료가 없다고 답한 선택 칸은 묻지 않고 자료 없음으로 넘긴다. 필수 칸은 사용자에게 확인한다
     // (2026-11-13 사용자 결정: 이력에 없는 선택 항목까지 묻지 않는다).
     // 파일 칸과 반복 이력(배정된 원본 행)의 칸은 자료가 있는데 어느 것인지 애매한 경우가 많아 그대로 확인 필요로 둔다.
     // 모델이 자료를 놓쳤을 수 있으므로, 칸 이름과 이름이 겹치는 승인 자료가 있으면 선택 칸이어도 애매함으로 보고 묻는다.
-    require(chosen!=null,file||sourceRecord!=null||Boolean.TRUE.equals(element.required())||namedLike(element,eligible)
+    // 이름이 겹치는지는 묶음이 가리키는 구분의 자료로만 본다('취득점수 만점기준' ↔ 학력 만점 기준처럼 다른 구분의 이름은 세지 않는다).
+    require(chosen!=null,file||sourceRecord!=null||Boolean.TRUE.equals(element.required())||namedLike(element,file?eligible:sectionScoped(element,eligible))
         ?"WEB_ACTION_MATERIAL_UNCERTAIN":"WEB_ACTION_MATERIAL_MISSING");
     // 성만 받는 칸에 성명 전체를 넣지 않는다. 저장 자료에는 성과 이름을 나눈 값이 없고, 원문을 잘라 만들지 않는다.
     require(!("fullName".equals(chosen.get("fieldKey"))&&SURNAME_ONLY.contains(caption(element.name()).toLowerCase(Locale.ROOT))),"WEB_ACTION_MATERIAL_UNCERTAIN");
@@ -220,6 +247,16 @@ public class WebActionMaterialResolver {
     if(context.contains("경력")||context.contains("직장"))return "경력";
     if(context.contains("활동"))return "활동";
     return null;
+  }
+  /** 저장 구분이 없는 묶음(봉사·프로젝트·해외경험). */
+  private static boolean unsavedSection(String context) {
+    return context.contains("봉사")||context.contains("프로젝트")||context.contains("해외");
+  }
+  /** 묶음이 가리키는 구분의 자료만 남긴다. 구분을 알 수 없으면 그대로, 저장 구분이 없는 묶음이면 비운다. 저장 문답은 구분이 없으므로 남긴다. */
+  private static List<Map<String,Object>> sectionScoped(WebActionInput.Element element,List<Map<String,Object>> materials) {
+    String context=Objects.toString(element.context(),""),section=contextSection(context);
+    if(section==null&&!unsavedSection(context))return materials;
+    return materials.stream().filter(m->!"profile".equals(m.get("kind"))||section!=null&&Objects.toString(m.get("label"),"").startsWith(section+" · ")).toList();
   }
   /** 칸의 묶음이 가리키는 구분의 승인 이력이 하나뿐일 때 그 이력. 그 밖에는 null. */
   private static String singleSectionRecord(WebActionInput.Element element,List<Map<String,Object>> eligible) {

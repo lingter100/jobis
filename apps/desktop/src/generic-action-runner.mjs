@@ -548,6 +548,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           // 필수 칸이면 끝에서 사용자에게 묻는다.
           return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
             journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
+        // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
+        !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
         // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
@@ -660,10 +662,24 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       // 필수 확인 항목이 남은 채 다음 단계·저장·완료로 가지 않는다. 사용자가 입력할 때까지 창을 그대로 두고 기다린다.
       // 저장 전 미완료 검사(PC_GENERIC_INCOMPLETE_FORM)보다 먼저 판단해야 기다릴 수 있다(2026-11-13 윈스 지원분야).
-      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required):[];
+      // 파일 칸은 말풍선에서 줄 수 없으므로 기다리는 대상에서 뺀다(지원서 창에서 직접 올린다).
+      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required&&item.kind!=='file'):[];
         const proposedTarget=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
         const leaving=['done','needs_user_input'].includes(proposal.suggestion.action)||proposal.suggestion.action==='click'&&
           (GENERIC_DRAFT.test(proposedTarget?.meta?.name??'')||/다음|next/i.test(proposedTarget?.meta?.name??''));
+        // 모델이 아직 보지 않은 빈 칸을 남기고 끝내려 하면 사용자를 기다리기 전에 남은 칸부터 이어가게 한다. 진행이 없는데 다시 끝내려 하면
+        // 그때 기다린다(2026-11-15 그리팅 다우데이타: 81번째 판단에서 41칸을 남기고 사용자 답을 기다림. 같은 양식이 다른 실행에서는 119번째까지 감).
+        if(pending.length&&leaving&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+          const remaining=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed'&&field.kind!=='file'&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
+            decisionObservation.elements.some(element=>element.ref===field.elementRef&&element.valuePresent===false&&element.type!=='file'));
+          const version=genericProgressVersion(coverage);journal.earlyFinishNudges??=[];
+          if(remaining.length&&journal.earlyFinishNudges.length<12&&!journal.earlyFinishNudges.some(row=>row.progressVersion===version)){
+            journal.earlyFinishNudges.push({sequence,progressVersion:version,remaining:remaining.length,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'unreviewed_fields_remain',refs:remaining.slice(0,12).map(field=>field.elementRef),write_dispatched:false,
+              instruction:'Do not finish yet. These empty fields have not been reviewed. Fill each one that has approved material, one at a time. The person will be asked for the others afterwards.'}));
+            await persist('early_finish_reconsideration');await snapshot.close();snapshot=null;continue;
+          }
+        }
         if(pending.length&&leaving){
           notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
           await snapshot.close();snapshot=null;
@@ -974,8 +990,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericRequire(!journal.completion.blocked||optionalDraft||recoveryDraft,'PC_GENERIC_INCOMPLETE_FORM');
       }
       const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
-      if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,
-        'PC_GENERIC_CLICK_NO_PROGRESS');
+      // 두 번 눌러도 달라지지 않은 것을 또 고르면 누르지 않는다. 작업 전체를 끝내지 않고 그 요소를 모델에게 다시 보여 주지 않은 채 이어간다
+      // (2026-11-15 그리팅 다우데이타: 읽기 전용 우편번호·주소 칸을 번갈아 누르다 119번째 판단에서 20칸을 남기고 종료). 이런 거절이 쌓이면 그때 멈춘다.
+      if(clickTargetSha256&&journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length>=2){
+        journal.noProgressClickRejections??=[];
+        genericRequire(journal.noProgressClickRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+        journal.noProgressClickRejections.push({targetSha256:clickTargetSha256,sequence,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'click_has_no_effect',ref:proposal.suggestion.element_ref,write_dispatched:false,
+          instruction:'Clicking this control twice changed nothing, so it was not clicked again. Do not choose it. Continue with the other fields; if nothing else remains, finish.'}));
+        await persist('click_no_progress_rejected');await snapshot.close();snapshot=null;continue;
+      }
       const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;

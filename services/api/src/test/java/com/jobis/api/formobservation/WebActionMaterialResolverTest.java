@@ -179,6 +179,45 @@ class WebActionMaterialResolverTest {
     assertThat(resolver.select(radio,List.of(original),"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(original);
     assertThat(original.get("text")).isEqualTo("야간");verifyNoInteractions(gateway);
   }
+  @Test void unboundRadioWhoseGroupCaptionIsOfficialFieldUsesTheSavedValueOnlyForTheMatchingOption() {
+    // 2026-11-15 그리팅 동국제강 '장애여부' 대상/비대상: 저장한 값이 있는데 모델이 잇지 못해 필수 항목으로 물었다.
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var saved=boundProfile(row,"disabilityStatus","기본정보 · 장애여부","비대상");var veteran=boundProfile(row,"veteranStatus","기본정보 · 보훈여부","비대상");
+    var matching=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","type","radio","name","비대상","context","장애여부 *","required",true),WebActionInput.Element.class);
+    assertThat(resolver.select(matching,List.of(saved,veteran))).isSameAs(saved);verifyNoInteractions(gateway);
+    // 저장한 값과 다른 선택지는 기존처럼 모델이 가른다.
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    var other=new JsonMapper().convertValue(Map.of("ref","e1","tag","input","type","radio","name","대상","context","장애여부 *","required",true),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(other,List.of(saved,veteran))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(1)).suggestMaterials(any());
+  }
+  @Test void unassignedCardFieldsUseOnlyTheSectionNamedByTheirGroup() {
+    // 2026-11-15 그리팅 다우데이타: 자격증 묶음의 '등록번호'에 어학 등록번호가 들어갔고, 저장 구분이 없는 묶음(프로젝트·봉사)의 선택 칸을 이름이 비슷하다며 물었다.
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    String p=UUID.randomUUID().toString(),l=UUID.randomUUID().toString(),a=UUID.randomUUID().toString(),c1=UUID.randomUUID().toString(),c2=UUID.randomUUID().toString();
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    var score=boundProfile(l,"score","어학 · TOEIC · 점수·등급","900");var registration=boundProfile(l,"registrationNumber","어학 · TOEIC · 등록번호","12345");
+    var military=boundProfile(p,"militaryStatus","기본정보 · 시험 · 병역","군필");
+    var materials=List.of(military,boundProfile(p,"militaryBranch","기본정보 · 시험 · 군별","육군"),
+        boundProfile(l,"testName","어학 · TOEIC · 시험명","TOEIC"),score,registration,
+        boundProfile(c1,"name","자격 · 기사 · 자격증명","기사"),boundProfile(c1,"certificateNumber","자격 · 기사 · 자격번호","A-1"),
+        boundProfile(c2,"name","자격 · 산업기사 · 자격증명","산업기사"),boundProfile(c2,"certificateNumber","자격 · 산업기사 · 자격번호","B-2"),
+        boundProfile(a,"name","활동 · 동아리 · 활동명","동아리"),boundProfile(a,"organization","활동 · 동아리 · 기관","학교"),boundProfile(a,"role","활동 · 동아리 · 역할","회장"));
+    java.util.function.BiFunction<String,String,WebActionInput.Element> text=(name,context)->new JsonMapper().convertValue(
+        Map.of("ref","e0","tag","input","type","text","role","","name",name,"context",context,"required",false),WebActionInput.Element.class);
+    assertThat(resolver.select(text.apply("등록번호","공인외국어시험"),materials)).isSameAs(registration);
+    // 바깥 묶음 이름이 함께 오면 이름 없는 점수 칸도 어학 점수로 잇는다.
+    assertThat(resolver.select(text.apply("","공인외국어시험 취득점수"),materials)).isSameAs(score);
+    verifyNoInteractions(gateway);
+    // 자격증 묶음의 '등록번호'는 어학 등록번호를 쓰지 않는다. 자격이 둘이라 어느 것인지는 모델이 자격 자료 안에서만 가른다.
+    assertThatThrownBy(()->resolver.select(text.apply("등록번호","자격증 / 면허증"),materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    var sent=org.mockito.ArgumentCaptor.forClass(Map.class);verify(gateway,times(1)).suggestMaterials(sent.capture());
+    assertThat(FormObservationValidator.canonical(sent.getValue())).contains("자격번호").doesNotContain("어학","병역");
+    // 저장 구분이 없는 묶음의 선택 칸은 모델에 묻지 않고 자료 없음으로 넘긴다.
+    for(var row:List.of(List.of("참여역할","프로젝트"),List.of("주관기관*","봉사활동"),List.of("만점기준","공인외국어시험 취득점수")))
+      assertThatThrownBy(()->resolver.select(text.apply(row.get(0),row.get(1)),materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    verify(gateway,times(2)).suggestMaterials(any());
+  }
   @Test void radioCaptionRequiresBoundUniqueWholeFieldAndDoesNotUseSubstringOrUnknownAlias() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");

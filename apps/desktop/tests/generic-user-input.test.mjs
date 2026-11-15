@@ -81,3 +81,24 @@ test('라디오 묶음은 선택형 질문 하나로 묻고 답과 같은 선택
     assert.deepEqual(fields.map(row=>row.status),['user_filled','user_filled','ambiguous','unprocessed']);
   }finally{await browser.close();}
 });
+// 체크 칸이 글 상자로 나와 무엇을 적어도 넣지 못했다(2026-11-15). '예/아니오' 선택으로 묻고 답대로 체크하거나 푼다.
+test('체크 칸은 예/아니오 선택으로 묻고 답대로 체크한다',async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  try{
+    const page=await browser.newPage();
+    await page.setContent(`<label><input type="checkbox" id="c1">해외 근무 가능</label><label><input type="checkbox" id="c2" checked>야간 근무 가능</label>`);
+    const fields=[
+      {fieldKey:'k1',elementRef:'e1',label:'해외 근무 가능',required:true,kind:'field',status:'unavailable'},
+      {fieldKey:'k2',elementRef:'e2',label:'야간 근무 가능',required:false,kind:'field',status:'ambiguous'},
+    ];
+    const box=async id=>({handle:await page.$(id),frame:{},meta:{tag:'input',type:'checkbox',role:'checkbox'}});
+    const snapshot={targets:new Map([['e1',await box('#c1')],['e2',await box('#c2')]])};
+    const coverage={currentFields:()=>fields.map(row=>({...row})),identityAmbiguous:()=>false,
+      markUserFilled:(_snapshot,ref)=>{fields.find(row=>row.elementRef===ref).status='user_filled';}};
+    assert.deepEqual(genericNeedsInputItems(snapshot,coverage).map(item=>[item.fieldKey,item.kind,item.options]),[['k1','select',['예','아니오']],['k2','select',['예','아니오']]]);
+    assert.equal(await applyGenericUserInputs({page,snapshot,coverage,inputs:[{fieldKey:'k1',text:'가능'}]}),0);
+    assert.equal(await applyGenericUserInputs({page,snapshot,coverage,inputs:[{fieldKey:'k1',text:'예'},{fieldKey:'k2',text:'아니오'}]}),2);
+    assert.deepEqual(await page.$$eval('input',list=>list.map(element=>element.checked)),[true,false]);
+    assert.deepEqual(fields.map(row=>row.status),['user_filled','user_filled']);
+  }finally{await browser.close();}
+});

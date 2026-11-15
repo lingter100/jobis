@@ -37,7 +37,9 @@ function sourceInstructions(owner,values){
     if(existing){
       // 입력값과 겹치는 글자는 내보내지 않는다. 다만 단추·선택지의 글자나 한두 글자짜리 우연한 일치(석차 '3'과 단추 '3')는
       // 안내문이 아니므로 '안내를 다 읽지 못함'으로 보지 않는다(2026-11-14 윈스 2단계 경력 배정 중단).
-      if(existing.length>=3&&!parent.closest('button,a,[role="button"],[role="radio"],[role="tab"],[role="combobox"],[role="checkbox"]'))reasons.push('EXISTING_VALUE_IN_TEXT');
+      // 글자 전체가 입력값과 같은 것은 안내문이 아니라 사이트가 입력값을 되비춰 보여 주는 것이다(이력 카드 제목의 학교명·회사명, 올린 파일 이름).
+      // 내보내지는 않되 '안내를 다 읽지 못함'으로 보지 않는다(2026-11-15 그리팅: 카드 제목 때문에 이후 이력 묶음의 배정이 거절됨).
+      if(existing.length>=3&&!values.includes(text)&&!parent.closest('button,a,[role="button"],[role="radio"],[role="tab"],[role="combobox"],[role="checkbox"]'))reasons.push('EXISTING_VALUE_IN_TEXT');
       continue;
     }
     if(texts.includes(text))continue;
@@ -99,8 +101,10 @@ async function captureSourceGroup(snapshot,coverage,target){
       item.meta.state&&typeof item.meta.state==='object'?[item.meta.state.value,...(item.meta.state.labels??[])]:[]).filter(value=>typeof value==='string'&&value);
     const instructions=await owner.evaluate(sourceInstructions,values);
     const containsValue=text=>values.some(value=>text===value||value.length>=3&&text.includes(value));
+    // 묶음 이름·설명도 같다. 입력값과 글자 전체가 같으면 지우기만 하고, 입력값이 섞인 글일 때만 안내를 다 읽지 못한 것으로 본다.
+    const mixed=text=>containsValue(text)&&!values.includes(text);
+    if(mixed(description.label)||description.descriptions.some(mixed)){instructions.complete=false;instructions.reasons.push('EXISTING_VALUE_IN_TEXT');}
     if(containsValue(description.label)||description.descriptions.some(containsValue)){
-      instructions.complete=false;instructions.reasons.push('EXISTING_VALUE_IN_TEXT');
       if(containsValue(description.label))description.label='';description.descriptions=description.descriptions.filter(value=>!containsValue(value));
     }
     if(snapshot.observation.unreadReasons?.length){instructions.complete=false;instructions.reasons.push(...snapshot.observation.unreadReasons);}
