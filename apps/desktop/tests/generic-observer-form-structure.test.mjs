@@ -17,7 +17,13 @@ test('묶음 이름표가 필수인 라디오는 고르기 전에만 필수로 �
       <label><input type="radio" name="news">받기</label><label><input type="radio" name="news">받지 않기</label></div></div>
     <div role="group"><label data-required="">이력서</label><div role="radiogroup" id="mode">
       <button type="button" role="radio" aria-checked="false">파일</button><button type="button" role="radio" aria-checked="false">URL</button></div>
-      <input type="file"></div></form>`;
+      <input type="file"></div>
+    <div role="group"><div>대학원</div><input aria-label="학교명"><input aria-label="전공"><input aria-label="평점">
+      <div role="group"><label data-required="">입학구분</label><div>
+        <label><input type="radio" name="grad">입학</label><label><input type="radio" name="grad">편입</label></div></div></div>
+    <div role="group"><div>대학교</div><input aria-label="학교명" value="예시대학교"><input aria-label="전공"><input aria-label="평점">
+      <div role="group"><label data-required="">입학구분</label><div>
+        <label><input type="radio" name="univ">입학</label><label><input type="radio" name="univ">편입</label></div></div></div></form>`;
   try{
     await page.route(origin+'/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:html}));await page.goto(origin+'/form');
     snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'7',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{}});
@@ -29,7 +35,9 @@ test('묶음 이름표가 필수인 라디오는 고르기 전에만 필수로 �
       ['군필',false,'name:mil'],['미필',false,'name:mil'],
       ['받기',false,'name:news'],['받지 않기',false,'name:news'],
       // 파일 칸이 함께 든 묶음의 이름표는 파일 칸의 것이다.
-      ['파일',false,'rg:mode'],['URL',false,'rg:mode']]);
+      ['파일',false,'rg:mode'],['URL',false,'rg:mode'],
+      // 글 칸이 모두 빈 이력 묶음(쓰지 않는 대학원)의 라디오는 필수가 아니고, 값이 든 묶음(대학교)의 라디오는 필수다.
+      ['입학',false,'name:grad'],['편입',false,'name:grad'],['입학',true,'name:univ'],['편입',true,'name:univ']]);
   }finally{await snapshot?.close();await browser.close();}
 });
 

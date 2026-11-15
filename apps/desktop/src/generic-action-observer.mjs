@@ -194,6 +194,14 @@ export function describeGenericElement(element) {
       // 파일·긴 글·선택 목록이 함께 든 묶음의 이름표는 그 칸의 것이다('이력서 *' 묶음 안의 파일/URL 전환 단추).
       groupRequired=!box.querySelector('input[type="file"],textarea,select,[role="combobox"]')&&captions.some(node=>/\*\s*$/.test(text(node))||
         [...node.attributes].some(attribute=>/required/i.test(attribute.name)&&attribute.value.trim().toLowerCase()!=='false'));
+      // 여러 칸이 든 이력 묶음(예: '대학원') 안의 라디오는 그 묶음을 쓸 때만 필수다. 묶음의 글 칸이 모두 비어 있으면 쓰지 않는 묶음이므로
+      // 필수로 보지 않는다(2026-11-15 그리팅 다우데이타: 저장한 이력에 없는 대학원의 입학구분·주/야간 구분을 필수로 물음).
+      for(let block=box.parentElement?.closest('[role="group"],fieldset'),level=0;groupRequired&&block&&level<6;block=block.parentElement?.closest('[role="group"],fieldset'),level++){
+        const inputs=[...block.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea')];
+        if(inputs.length<3)continue;
+        if(inputs.every(input=>!input.value))groupRequired=false;
+        break;
+      }
       break;
     }
   }
