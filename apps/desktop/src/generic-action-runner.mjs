@@ -754,6 +754,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 모델이 끝내려 하는데 손대지 않은 빈 필수 칸이 남아 있으면 '자료 없음'으로 표시해 말풍선으로 묻는다. 칸마다 한 번만 한다
       // (2026-11-14 토스 '채용 공고를 접한 경로': 필수인데 미처리로 남은 채 작업이 끝남). 파일 칸은 아래의 파일 재검토가 맡는다.
       if(!recoveryOnly&&!!userInput?.take&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+        // 묻기 전에 한 번은 그 필수 칸부터 채우게 한다. 이력 묶음의 별표 칸처럼 저장한 값이 있는데 모델이 아직 손대지 않은 칸이 있다
+        // (2026-11-16 그리팅 다우데이타: 95번째 판단에서 끝내려 해 저장 값이 있는 '상훈명'·'교육기관'을 물음). 진행이 없는데 다시 끝내려 하면 그때 묻는다.
+        {const untouched=coverage.currentFields(snapshot).filter(field=>{const element=observation.elements.find(row=>row.ref===field.elementRef);
+            return field.required&&field.status==='unprocessed'&&field.kind!=='file'&&element&&element.type!=='file'&&element.valuePresent===false&&
+              !coverage.identityAmbiguous(snapshot,field.elementRef)&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey);});
+          const version=genericProgressVersion(coverage);journal.requiredFinishNudges??=[];
+          if(untouched.length&&journal.requiredFinishNudges.length<12&&!journal.requiredFinishNudges.some(row=>row.progressVersion===version)){
+            journal.requiredFinishNudges.push({sequence,progressVersion:version,remaining:untouched.length,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'required_fields_not_reviewed',refs:untouched.slice(0,12).map(field=>field.elementRef),write_dispatched:false,
+              instruction:'Do not finish yet. These empty required fields have not been reviewed. Fill each one that has approved material, one at a time. The person will be asked for the others afterwards.'}));
+            await persist('required_finish_reconsideration');await snapshot.close();snapshot=null;continue;
+          }}
         const askRefs=[];
         for(const field of coverage.currentFields(snapshot)){
           const element=observation.elements.find(row=>row.ref===field.elementRef);
@@ -1051,26 +1063,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           bindings:journal.sourceBindings,acknowledged:journal.acknowledgedOperations,
           effects:journal.effectRechecks,accepted:journal.acceptedEffectRechecks});
         }catch(error){
-          // 같은 묶음의 다른 선택 항목을 이력 미확정으로 보류하면 남은 칸만으로는 묶음을 관찰할 수 없다.
-          // 그 묶음의 비어 있는 선택 항목도 같은 이유로 보류하고, 그 밖의 불완전 관찰은 그대로 멈춘다.
-          const optional=coverage.field(snapshot,materialTarget.element.ref);
-          const deferredSameScope=(journal.optionalNoMaterial??[]).some(row=>row.cause==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&row.sourceScopeKey===sourceScopeKey);
-          // 같은 묶음의 다른 칸이 이미 보류돼 관찰에서 빠지면 남은 칸만으로는 묶음을 관찰할 수 없다. 이력 미확정으로 보류한 경우뿐 아니라
-          // 자료 불확실로 보류한 경우에도 같다(2026-11-14 그리팅 학력: 학교명·졸업구분을 보류한 뒤 같은 묶음의 선택에서 중단).
-          // 비어 있는 칸이면 필수여도 작업을 끝내지 않고 확인 필요로 남겨 사용자에게 묻는다.
-          if((error?.code??error?.message)==='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'&&!snapshot.used&&optional&&
-            (deferredSameScope||(journal.optionalNoMaterial??[]).length>0)&&
-            materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
-            journal.optionalNoMaterial??=[];
-            coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_SOURCE_RECORD_UNCERTAIN'),{code:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN'}));
-            journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
-              reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
-            history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:optional.elementRef,write_dispatched:false,
-              instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
-            await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
-          }
           // 묶음의 다른 칸이 보존 대상(이미 값이 있는 칸)이라 관찰에서 빠지면 남은 칸 하나로는 묶음을 관찰할 수 없다. 아무것도 쓰지 않았으므로
           // 작업을 끝내지 않고 이력 배정 없이 칸 이름과 묶음 이름으로 자료를 찾는다(2026-11-15 그리팅 긴트: 6번째 판단에서 9칸을 남기고 종료).
+          // 같은 묶음의 다른 칸을 이미 보류한 경우도 같다. 전에는 그 칸을 확인 필요로 남겨 사용자에게 물었다(다우데이타 어학 '만점기준').
           if((error?.code??error?.message)!=='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'||snapshot.used)throw error;
           journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE',writeDispatched:false});
           group=null;
