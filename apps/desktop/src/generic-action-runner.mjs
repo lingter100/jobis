@@ -1045,6 +1045,21 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
                   :'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
               await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
             }
+            // 양식 안내를 다 읽지 못해 이력 배정을 하지 못한 경우도 아무것도 쓰지 않았으므로 작업 전체를 끝내지 않는다. 그 칸을 확인 필요로 남기고
+            // 다른 칸을 이어간다. 같은 칸에서 세 번째면 그때 멈춘다(2026-11-15 그리팅 다우데이타: 76번째 판단에서 53칸을 남기고 종료).
+            if((error?.code??error?.message)==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'&&!snapshot.used&&optional&&userInput?.take){
+              journal.materialLeftAsIs??=[];
+              if(journal.materialLeftAsIs.filter(row=>row.key===optional.fieldKey).length<2){
+                coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+                journal.materialLeftAsIs.push({key:optional.fieldKey,sequence,writeDispatched:false,reason:'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'});
+                if(materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
+                  journal.optionalNoMaterial??=[];journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
+                    reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED',sourceScopeKey});}
+                history.push(JSON.stringify({event:'material_resolution',result:'left_unchanged',ref:optional.elementRef,write_dispatched:false,
+                  instruction:'The record for this field could not be assigned now. Leave it exactly as it is and do not choose it again. Continue with the other fields.'}));
+                await persist('source_instructions_unconfirmed');await snapshot.close();snapshot=null;continue;
+              }
+            }
             throw error;}
         }
       }
