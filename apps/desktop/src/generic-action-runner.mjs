@@ -62,6 +62,12 @@ export function genericContextSection(context){
   return null;
 }
 
+/** '추가' 단추를 관찰이 바뀌어도 같은 것으로 알아보는 열쇠(묶음 이름과 단추 이름). 칸 번호·화면 판은 넣지 않는다. */
+export function genericAddControlKey(element){
+  const clean=value=>String(value??'').replace(/\s+/g,' ').trim().slice(0,80);
+  return clean(element?.context)+'|'+clean(element?.name);
+}
+
 /** 모델 호출 전 분량 검증 실패를 행동 실패나 모델 오답으로 바꾸지 않는다. */
 export function genericActionFailureCode(error) {
   const code=error?.code??error?.message;
@@ -570,9 +576,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           return !!field&&journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3;})())&&
         // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
         !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
-        // 더 넣을 이력이 없어 두 번 거절한 '추가' 단추도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 단추를 되풀이해 골라 여덟 번째에 작업이 끝났다
+        // 더 넣을 이력이 없어 두 번 거절한 '추가' 단추도 다시 보여 주지 않는다(묶음 이름과 단추 이름으로 알아본다. 화면이 바뀌면 칸 번호가 달라진다).
+        // 알려 줘도 모델이 같은 단추를 되풀이해 골라 작업이 끝났다
         // (2026-11-15 그리팅 AXA: 필수 답을 받은 뒤 '항목 추가'를 되풀이해 97번째 판단에서 종료).
-        !((journal.recordAddRejections??[]).length&&journal.recordAddRejections.filter(row=>row.targetSha256&&row.targetSha256===genericDigest(e)).length>=2)&&
+        !((journal.recordAddRejections??[]).length&&(e.tag==='button'||e.role==='button'||e.tag==='a')&&
+          journal.recordAddRejections.filter(row=>row.controlKey&&row.controlKey===genericAddControlKey(e)).length>=2)&&
         // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
         // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
         !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
@@ -909,7 +917,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(proposal.suggestion.action==='click'&&protocol?.cappedRecordAdds?.(snapshot,approvedMaterials).includes(proposal.suggestion.element_ref)){
         const pageUrl=session.page.url();journal.recordAddRejections??=[];
         genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
-        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,targetSha256:genericDigest(chosen),writeDispatched:false});
+        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,controlKey:genericAddControlKey(chosen),writeDispatched:false});
         history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
           issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
           instruction:'Every approved record of this section already has a row. Do not add another row. Fill the existing rows or continue with other sections.'}));
@@ -955,7 +963,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(singleSubItem||noRoom||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
           const pageUrl=session.page.url();journal.recordAddRejections??=[];
           genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
-          journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,targetSha256:genericDigest(chosen),writeDispatched:false,generic:true});
+          journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,controlKey:genericAddControlKey(chosen),writeDispatched:false,generic:true});
           // 같은 '추가'를 되풀이하지 않도록, 다음 한 번은 아직 처리하지 않은 칸만 보여 준다(어느 칸에 무엇을 넣을지는 정하지 않는다).
           {const refs=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed').map(field=>field.elementRef);
             if(refs.length&&journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl&&row.generic).length>1)journal.pendingReviewFocus={pageUrl,refs};}
