@@ -46,7 +46,9 @@ public final class ApplicationProfileSchema {
           // 시험명과 별도로 어느 외국어인지 고르게 하는 지원서가 많다(2026-11-15 그리팅 다우데이타·AXA '외국어 *').
           text("language","언어"))),
       new Section(Kind.ACTIVITY,"활동",30,List.of(text("name","활동명"),text("organization","기관"),text("role","역할"),
-          month("startMonth","시작 연월"),month("endMonth","종료 연월"),longText("description","활동 내용"))),
+          month("startMonth","시작 연월"),month("endMonth","종료 연월"),longText("description","활동 내용"),
+          // 활동 종류(교내활동·동아리활동·인턴 등)를 고르게 하는 지원서가 많다(2026-11-16 그리팅 다우데이타·지평 '활동구분 *').
+          text("activityType","활동 구분"))),
       new Section(Kind.AWARD,"수상",30,List.of(text("name","수상명"),text("issuer","수여기관"),
           date("awardedDate","수상일"),longText("description","수상 내용"))),
       new Section(Kind.TRAINING,"교육",30,List.of(text("name","교육명"),text("organization","교육기관"),
