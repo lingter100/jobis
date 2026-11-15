@@ -88,7 +88,8 @@ export async function discoverGenericChoiceOptions({page,snapshot,coverage,signa
     if(item.kind!=='select'||item.options.length||known.has(item.fieldKey))continue;
     const field=coverage.currentFields(snapshot).find(row=>row.fieldKey===item.fieldKey);
     const target=field&&snapshot.targets.get(field.elementRef);
-    if(!target||target.protocolBinding||target.meta.role!=='combobox'||!['button','div','span'].includes(target.meta.tag))continue;
+    // 검색형 선택 칸(input role=combobox)도 눌러서 목록을 읽는다. 글 상자로 물으면 목록에 없는 글자를 받아 넣지 못한다(2026-11-16 그리팅 동국제강 '1순위 희망 직무').
+    if(!target||target.protocolBinding||target.meta.role!=='combobox'||!['button','div','span','input'].includes(target.meta.tag)||target.meta.disabled)continue;
     signal?.throwIfAborted();
     known.set(item.fieldKey,[]);opened++;
     const read=()=>target.handle.evaluate(control=>{
