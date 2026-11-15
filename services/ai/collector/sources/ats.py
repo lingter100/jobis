@@ -9,7 +9,7 @@ import json
 import re
 from collections import Counter
 
-from .. import db, net
+from .. import browser_network, db, net
 
 PLATFORMS = {"recruiter": re.compile(r"^[a-z0-9-]+\.recruiter\.co\.kr$"),
              "greeting": re.compile(r"^[a-z0-9-]+\.career\.greetinghr\.com$")}
@@ -288,7 +288,7 @@ def _worker(chunk, deadline=None):
     con = db.connect()
     tot = [0, 0, 0]
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = browser_network.launch(p.chromium)
         for plat, host in chunk:
             if deadline and time.time() > deadline:
                 break  # 남은 회사는 다음 실행이 처리 (확인 시각이 오래된 순)
@@ -302,7 +302,7 @@ def _worker(chunk, deadline=None):
                         b.close()
                     except Exception:
                         pass
-                    b = p.chromium.launch()
+                    b = browser_network.launch(p.chromium)
                     if attempt == 1:
                         tot[2] += 1
             con.commit()

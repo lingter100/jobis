@@ -26,7 +26,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import db, net, original
+from . import browser_network, db, net, original
 from .config import DB_PATH, MIN_INTERVAL_SEC, USER_AGENT
 
 
@@ -525,7 +525,7 @@ async def _browser_fill(items, workers, on_result, on_image=None, deadline=None)
     on_image = on_image or (lambda pid, err, width=None, height=None: None)
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
+        browser = await browser_network.launch_async(p.chromium)
         context = await browser.new_context(user_agent=f"Mozilla/5.0 (compatible; {USER_AGENT})",
                                             viewport={"width": CAPTURE_WIDTH, "height": 900})
 

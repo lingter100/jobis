@@ -18,7 +18,10 @@ from .config import USER_AGENT, MIN_INTERVAL_SEC
 PRODUCT = USER_AGENT.split("/")[0].lower()
 _robots: dict[str, object] = {}
 _last: dict[str, float] = {}
-_client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
+from .public_network import PublicTransport, UnsafeAddress, validate_url
+
+_client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=False,
+                       transport=PublicTransport(), trust_env=False)
 
 ALLOW_ALL, DISALLOW_ALL = "ALLOW_ALL", "DISALLOW_ALL"
 
@@ -85,37 +88,17 @@ robots_fetch_errors: dict[str, str] = {}  # 받지 못한 robots.txt (보고서�
 def _fetch_robots(base: str):
     """robots.txt를 받아 해석. 연결이 간헐적으로 끊기는 서버가 있어 간격을 두고 최대 4번 시도한다.
     끝내 못 받으면 보수적으로 전부 금지하고 이유를 남긴다."""
-    import urllib.request, urllib.error
     last_err = None
     for attempt in range(4):
         if attempt:
             time.sleep(2 * attempt)
         try:
-            r = _client.get(base + "/robots.txt")
+            r = _request("GET", base + "/robots.txt", check_robots=False)
             status, ctype, text = r.status_code, r.headers.get("content-type", ""), r.text
         except httpx.HTTPError as e:
-            last_err = f"httpx: {e}"
-            try:
-                req = urllib.request.Request(base + "/robots.txt", headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    status, ctype, text = resp.status, resp.headers.get("content-type", ""), resp.read().decode("utf-8", "replace")
-            except urllib.error.HTTPError as he:
-                status, ctype, text = he.code, "", ""
-            except Exception as e2:
-                last_err = f"urllib: {e2}"
-                # 마지막 예비: 윈도우 내장 curl (일부 서버는 파이썬 연결만 끊는다)
-                try:
-                    import subprocess
-                    out = subprocess.run(["curl", "-s", "-m", "30", "-A", USER_AGENT, "-w", "\n%{http_code}", base + "/robots.txt"],
-                                         capture_output=True, timeout=40)
-                    body = out.stdout.decode("utf-8", "replace")
-                    text, _, code = body.rpartition("\n")
-                    status, ctype = int(code or 0), ("text/html" if "<html" in text[:500].lower() else "text/plain")
-                    if status == 0:
-                        continue
-                except Exception as e3:
-                    last_err = f"curl: {e3}"
-                    continue
+            # DNS 검증을 우회하는 urllib/curl 예비 연결은 사용하지 않는다.
+            last_err = type(e).__name__
+            continue
         if 400 <= status < 500:
             return ALLOW_ALL
         if status >= 500:
@@ -129,10 +112,17 @@ def _fetch_robots(base: str):
 
 
 def allowed(url: str) -> bool:
+    try:
+        validate_url(url)
+    except UnsafeAddress:
+        return False
     u = urlparse(url)
     base = f"{u.scheme}://{u.netloc}"
     if base not in _robots:
-        _robots[base] = _fetch_robots(base)
+        try:
+            _robots[base] = _fetch_robots(base)
+        except UnsafeAddress:
+            return False
     rp = _robots[base]
     if rp == ALLOW_ALL:
         return True
@@ -157,18 +147,35 @@ def throttle(url: str):
         time.sleep(wait)
 
 
+def _request(method, url, *, params=None, data=None, check_robots=True):
+    validate_url(url)
+    request = _client.build_request(method, url, params=params, data=data)
+    history = []
+    for hop in range(_client.max_redirects + 1):
+        target = str(request.url)
+        validate_url(target)
+        if check_robots and not allowed(target):
+            raise Disallowed("robots.txt 수집 차단")
+        throttle(target)
+        # robots 응답에서 받은 쿠키도 같은 출처 요청에 반영한다.
+        request.headers.pop("cookie", None)
+        _client.cookies.set_cookie_header(request)
+        response = _client.send(request, follow_redirects=False, auth=None)
+        response.history = list(history)
+        if response.next_request is None:
+            return response
+        history.append(response)
+        following = response.next_request
+        response.close()
+        if hop == _client.max_redirects:
+            raise httpx.TooManyRedirects("수집 리다이렉트 한도 초과", request=request)
+        # HTTPX가 계산한 메서드·본문·Host·쿠키·교차 출처 인증 제거를 보존한다.
+        request = following
+
+
 def get(url: str, params=None, check_robots=True) -> httpx.Response:
-    if check_robots and not allowed(url):
-        raise Disallowed(url)
-    throttle(url)
-    r = _client.get(url, params=params)
-    if check_robots and str(r.url) != url and not allowed(str(r.url)):
-        raise Disallowed(f"redirected to {r.url}")
-    return r
+    return _request("GET", url, params=params, check_robots=check_robots)
 
 
 def post(url: str, data=None, check_robots=True) -> httpx.Response:
-    if check_robots and not allowed(url):
-        raise Disallowed(url)
-    throttle(url)
-    return _client.post(url, data=data)
+    return _request("POST", url, data=data, check_robots=check_robots)

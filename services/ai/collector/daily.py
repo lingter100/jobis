@@ -17,11 +17,11 @@ import os
 import sys
 import threading
 import time
-import traceback
 from datetime import datetime
 
 from . import alert, attachments, cleanup, db, dedup, details, procutil, quality, shared_db
 from .config import load_env
+from .diagnostics import error_summary
 from .run import collect
 
 DATA = db.DB_PATH.parent
@@ -118,8 +118,7 @@ def _publish(con):
         finally:
             remote.close()
     except Exception as e:
-        traceback.print_exc()
-        return {"error": str(e)[:200]}
+        return {"error": error_summary(e)}
 
 
 def _render(report):
@@ -171,8 +170,7 @@ def _warm_images(con):
     try:
         return images.warm(con, rows)
     except Exception as e:  # 이미지 준비는 실패해도 수집 결과에는 영향이 없다
-        traceback.print_exc()
-        return {"error": str(e)[:200]}
+        return {"error": error_summary(e)}
 
 
 def _update_semantic(con):
@@ -184,8 +182,7 @@ def _update_semantic(con):
     try:
         return semantic.update(con, list_job_postings(con, since=date.today()))
     except Exception as e:  # 검색 색인은 실패해도 수집 결과에는 영향이 없다
-        traceback.print_exc()
-        return {"error": str(e)[:200]}
+        return {"error": error_summary(e)}
 
 
 def _summary(q):
@@ -262,8 +259,7 @@ def main(args=()):
             if "error" in report["publish"]:
                 report["warnings"].append(f"공유 DB 올리기 실패: {report['publish']['error']}")
     except Exception as e:
-        traceback.print_exc()
-        report["warnings"].append(f"매일 실행 중단: {e}")
+        report["warnings"].append(f"매일 실행 중단: {error_summary(e)}")
     finally:
         report["total_sec"] = round(time.time() - t0, 1)
         path = _write(stamp, report)

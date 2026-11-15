@@ -1,6 +1,7 @@
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { publicUrl } from "../../../services/runner/src/security.ts";
 import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
+import { installRedirectGuard } from "../../../services/runner/src/redirect-guard.ts";
 import { genericEntryNavigationPending } from './generic-entry-navigation.mjs';
 import { handleInputDialog } from './input-navigation-guard.mjs';
 import {
@@ -86,12 +87,14 @@ async function openSurface(
   });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let draftGate: ReturnType<typeof createDraftWriteGate> | undefined;
+  let redirectGuard: Awaited<ReturnType<typeof installRedirectGuard>> | undefined;
   let closing: Promise<void> | undefined;
   let interactiveWindow: NonNullable<Awaited<ReturnType<typeof createInteractiveBrowserPage>>>['interactiveWindow'] | undefined;
   const readAudit={readOnly,allowedReadRequests:0,blockedWriteRequests:0,allowedWriteRequests:0};
   const close = () => (closing ??= closeResources());
   const closeResources = async () => {
     draftGate?.close();
+    redirectGuard?.close();
     await interactiveWindow?.close();
     signal.removeEventListener("abort", abort);
     await closeInputBrowserResources(browser, proxy, tunnels);
@@ -136,11 +139,19 @@ async function openSurface(
         if(allowed)readAudit[write?'allowedWriteRequests':'allowedReadRequests']++;
         else if(write)readAudit.blockedWriteRequests++;
       }
-      return allowed ? route.continue() : route.abort();
+      if (!allowed) return route.abort();
+      try {
+        if (!redirectGuard) throw new Error("PC_REDIRECT_GUARD_UNAVAILABLE");
+        return await redirectGuard.continueRequest(route);
+      } catch { return route.abort().catch(() => {}); }
     });
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const surface=interactive?await createInteractiveBrowserPage(browser,context):null;
     const page:Page = surface?surface.page:await context.newPage();interactiveWindow=surface?.interactiveWindow??null;
+    redirectGuard = await installRedirectGuard(context, page, async (value, navigation) => {
+      const destination = await publicUrl(value);
+      if (navigation && destination.origin !== target.origin) throw new Error("PC_INPUT_ORIGIN_CHANGED");
+    });
     let autoeverProtocol:
       Awaited<ReturnType<typeof inspectAutoeverActions>> | undefined;
     let saveCandidate: Buffer | undefined;

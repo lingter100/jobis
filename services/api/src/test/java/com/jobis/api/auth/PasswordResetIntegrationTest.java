@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberCredential;
 import com.jobis.api.auth.domain.MemberOAuthIdentity;
 import com.jobis.api.auth.domain.OAuthProvider;
 import com.jobis.api.auth.email.PasswordResetSender;
@@ -38,6 +39,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -62,6 +64,7 @@ class PasswordResetIntegrationTest {
   @Autowired SessionTokenService tokenService;
   @Autowired JdbcTemplate jdbc;
   @Autowired TestPasswordResetSender sender;
+  @Autowired PasswordEncoder passwordEncoder;
 
   @BeforeEach
   void cleanDatabase() {
@@ -118,6 +121,100 @@ class PasswordResetIntegrationTest {
     loginExpecting("reset-sessions@example.com", "new-password2@", 200);
     assertThat(resetRepository.findAll())
         .allMatch(reset -> reset.getConsumedAt() != null);
+  }
+
+  @Test
+  void passwordChangeInvalidatesOldResetLinkAndAllowsNewlyRequestedLink() throws Exception {
+    String email = "reset-after-change@example.com";
+    Cookie session = signupLocal(email, "변경뒤재설정");
+    requestReset(email, "192.0.2.71", 202);
+    String oldToken = sender.latest().token();
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/password")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"safe-password1!","newPassword":"changed-password2@"}
+                    """))
+        .andExpect(status().isNoContent());
+
+    completeReset(oldToken, "stolen-link-password3#")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PASSWORD_RESET_TOKEN_ALREADY_USED"));
+    loginExpecting(email, "changed-password2@", 200);
+    requestReset(email, "192.0.2.72", 202);
+    completeReset(sender.latest().token(), "fresh-link-password4$")
+        .andExpect(status().isNoContent());
+    loginExpecting(email, "fresh-link-password4$", 200);
+  }
+
+  @Test
+  void adminPasswordChangeInvalidatesOldResetLinkAndKeepsCurrentSession() throws Exception {
+    String email = "reset-admin-change@example.com";
+    Instant now = Instant.now();
+    Member admin = memberRepository.save(Member.issueAdmin(email, "관리자변경", now));
+    credentialRepository.save(
+        new MemberCredential(admin, passwordEncoder.encode("safe-password1!"), now));
+    MvcResult login =
+        mockMvc
+            .perform(
+                postWithCsrf("/api/v1/admin/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {"email":"%s","password":"safe-password1!"}
+                        """.formatted(email)))
+            .andExpect(status().isOk())
+            .andReturn();
+    Cookie session = login.getResponse().getCookie("JOBIS_SESSION");
+    requestReset(email, "192.0.2.73", 202);
+    String oldToken = sender.latest().token();
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/admin/auth/password")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"safe-password1!","newPassword":"changed-password2@"}
+                    """))
+        .andExpect(status().isNoContent());
+
+    completeReset(oldToken, "stolen-link-password3#")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PASSWORD_RESET_TOKEN_ALREADY_USED"));
+    mockMvc.perform(get("/api/v1/auth/me").cookie(session)).andExpect(status().isOk());
+    assertThat(
+            passwordEncoder.matches(
+                "changed-password2@",
+                credentialRepository.findById(admin.getId()).orElseThrow().getPasswordHash()))
+        .isTrue();
+  }
+
+  @Test
+  void rejectedPasswordChangeDoesNotInvalidateResetLink() throws Exception {
+    String email = "reset-failed-change@example.com";
+    Cookie session = signupLocal(email, "변경실패재설정");
+    requestReset(email, "192.0.2.74", 202);
+    String token = sender.latest().token();
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/password")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"wrong-password1!","newPassword":"changed-password2@"}
+                    """))
+        .andExpect(status().isUnauthorized());
+
+    completeReset(token, "fresh-link-password4$").andExpect(status().isNoContent());
+    loginExpecting(email, "fresh-link-password4$", 200);
   }
 
   @Test

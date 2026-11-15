@@ -6,6 +6,7 @@
 import httpx
 
 from .config import load_env
+from .diagnostics import error_summary
 
 
 def send(title: str, lines: list[str]) -> bool:
@@ -19,5 +20,5 @@ def send(title: str, lines: list[str]) -> bool:
         httpx.post(url, json={"text": text}, timeout=10).raise_for_status()
         return True
     except httpx.HTTPError as e:
-        print(f"알림 보내기 실패: {e}", flush=True)
+        print(f"알림 보내기 실패: {error_summary(e)}", flush=True)
         return False

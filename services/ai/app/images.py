@@ -17,13 +17,13 @@ import queue
 import re
 import socket
 import sqlite3
+import ssl
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from urllib.parse import urljoin, urlsplit
 
-import httpx
-
 from collector import db
+from collector.company_logos import PinnedHTTPS, request_target
 from collector.config import USER_AGENT
 
 MAX_WIDTH = 1080
@@ -181,21 +181,33 @@ def require_public(url):
 
 @contextmanager
 def _open(url):
-    """공개 주소의 응답만 연다. 리다이렉트는 자동으로 따라가지 않고, 옮겨 간 주소도 매번 다시 확인한다
-    (공개 주소가 내부 주소로 넘겨 보내는 것을 막는다).
-    남는 위험: 주소 확인과 실제 연결 사이에 DNS 응답이 바뀌는 경우는 막지 못한다. 막으려면 확인한 IP로 고정해 연결해야 한다
-    (collector.company_logos.PinnedHTTPS 방식)."""
+    """리다이렉트마다 공개 주소를 검사하고 검증 IP에 연결한다. TLS는 원래 호스트로 검증한다."""
     for _ in range(MAX_REDIRECTS + 1):
         require_public(url)
-        with httpx.stream("GET", url, timeout=30, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as r:
-            location = r.headers.get("location") if 300 <= r.status_code < 400 else None
+        with closing(PinnedHTTPS(urlsplit(url).hostname, timeout=30, context=ssl.create_default_context())) as con:
+            con.request("GET", request_target(url), headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+            r = con.getresponse()
+            location = r.getheader("Location") if 300 <= r.status < 400 else None
             if location:
                 url = urljoin(url, location)
                 continue
-            r.raise_for_status()
+            if not 200 <= r.status < 300:
+                raise ValueError(f"이미지 HTTP 오류 ({r.status})")
+            if r.getheader("Content-Encoding", "identity").lower() not in ("", "identity"):
+                raise ValueError("압축된 이미지 HTTP 응답 제외")
             yield r
             return
     raise ValueError("리다이렉트가 너무 많음")
+
+
+def _read_source(response):
+    chunks, size = [], 0
+    while chunk := response.read(64 * 1024):
+        size += len(chunk)
+        if size > MAX_SOURCE_BYTES:
+            raise ValueError("이미지가 너무 큼")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def cached_file(con: sqlite3.Connection, key):
@@ -210,13 +222,8 @@ def cached_file(con: sqlite3.Connection, key):
     if not url:
         return None
     with _open(url) as r:
-        chunks, size = [], 0
-        for chunk in r.iter_bytes():
-            size += len(chunk)
-            if size > MAX_SOURCE_BYTES:
-                raise ValueError("이미지가 너무 큼")
-            chunks.append(chunk)
-    _save(path, b"".join(chunks))
+        content = _read_source(r)
+    _save(path, content)
     return path
 
 
@@ -230,18 +237,14 @@ def _save(path, content):
 def _check(url, path):
     """원본을 받아 크기를 보고, 크면 축소본을 만든다. (상태, 바이트 수)"""
     with _open(url) as r:
-        declared = int(r.headers.get("content-length") or 0)
+        declared = int(r.getheader("Content-Length") or 0)
         if declared and declared < MIN_BYTES:
             return "small", declared
-        chunks, size = [], 0
-        for chunk in r.iter_bytes():
-            size += len(chunk)
-            if size > MAX_SOURCE_BYTES:
-                raise ValueError("이미지가 너무 큼")
-            chunks.append(chunk)
+        content = _read_source(r)
+    size = len(content)
     if size < MIN_BYTES:
         return "small", size
-    _save(path, b"".join(chunks))
+    _save(path, content)
     return "ready", size
 
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { contextRedirectGuard } from '../../../services/runner/src/redirect-guard.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AgentError } from './agent-client.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
@@ -248,7 +249,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(outage){await policy?.close();
         // 이전 중단에서 열어 둔 통과 route가 남아 있을 수 있으므로, 연결 장애 보관에서는 차단 route를 맨 위에 둔다.
         await session.page.context().route('**/*',route=>route.abort()).catch(()=>{});}
-      else if(policy){await (policy.release?.()??policy.close()).catch(()=>{});
+      else{if(policy)await (policy.release?.()??policy.close()).catch(()=>{});
+        await contextRedirectGuard(session.page.context())?.release();
         await session.page.context().route('**/*',route=>route.continue()).catch(()=>{});}
       await snapshot?.close();snapshot=null;
       if(outage){
@@ -409,7 +411,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 사람의 로그인 요청은 보낸다(2026-11-13 사용자 결정). 동작 중 막혔던 로그인 화면 준비 요청을 위해 한 번 새로 고친다.
         await policy?.release();policy=null;
         const humanAuth=async route=>{let url=null;try{url=new URL(route.request().url());}catch{}
-          if(!url||genericIrreversibleUrl(url))return route.abort();return route.continue();};
+          if(!url||genericIrreversibleUrl(url))return route.abort();
+          return contextRedirectGuard(session.page.context())?.continueRequest(route).catch(()=>route.abort().catch(()=>{}))??route.continue();};
         const authContext=session.page.context();
         // 사람이 이 창에서 직접 연 새 탭은 닫지 않고, 대기가 끝나면 그 탭에서 이어간다.
         const authPage=session.page,humanOpened=[];const onHumanPage=opened=>{if(opened!==authPage)humanOpened.push(opened);};
