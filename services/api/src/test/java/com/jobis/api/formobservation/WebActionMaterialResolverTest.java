@@ -218,6 +218,17 @@ class WebActionMaterialResolverTest {
       assertThatThrownBy(()->resolver.select(text.apply(row.get(0),row.get(1)),materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
     verify(gateway,times(2)).suggestMaterials(any());
   }
+  @Test void captionHintNamesTheOfficialFieldOnlyWhenGroupAndCaptionAgree() {
+    java.util.function.BiFunction<String,String,WebActionInput.Element> text=(name,context)->new JsonMapper().convertValue(
+        Map.of("ref","e0","tag","input","type","text","role","","name",name,"context",context),WebActionInput.Element.class);
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("자격증명*","자격증 / 면허증"))).extracting("section","fieldKey").containsExactly("자격","name");
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("등록번호","자격증 / 면허증"))).extracting("section","fieldKey").containsExactly("자격","certificateNumber");
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("","공인외국어시험 취득점수"))).extracting("section","fieldKey").containsExactly("어학","score");
+    // 묶음 구분을 모르거나 그 구분에 없는 이름이면 정하지 않는다.
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("자격증명","기타사항"))).isNull();
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("등급","자격증 / 면허증"))).isNull();
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("참여역할","프로젝트"))).isNull();
+  }
   @Test void radioCaptionRequiresBoundUniqueWholeFieldAndDoesNotUseSubstringOrUnknownAlias() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");

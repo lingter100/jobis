@@ -248,6 +248,17 @@ public class WebActionMaterialResolver {
     if(context.contains("활동"))return "활동";
     return null;
   }
+  /**
+   * 이력 배정이 없는 칸의 묶음 이름과 칸 이름이 가리키는 공식 구분·필드. 하나로 정해질 때만 돌려준다(학력은 학교 구분으로 따로 가린다).
+   * 값이나 이력을 정하지 않는다. 어느 이력을 쓸지는 부르는 쪽이 아직 쓰지 않은 이력으로 정한다.
+   */
+  static WebActionSourceInput.FieldHint captionHint(WebActionInput.Element element) {
+    if("file".equals(element.type())||"radio".equals(element.type())||"radio".equals(element.role()))return null;
+    String section=contextSection(Objects.toString(element.context(),""));if(section==null)return null;
+    var keys=ApplicationProfileSchema.SECTIONS.stream().filter(candidate->candidate.label().equals(section)).flatMap(candidate->candidate.fields().stream())
+        .filter(field->canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section,field.key())).map(ApplicationProfileSchema.Field::key).toList();
+    return keys.size()==1?new WebActionSourceInput.FieldHint(null,section,keys.getFirst()):null;
+  }
   /** 저장 구분이 없는 묶음(봉사·프로젝트·해외경험). */
   private static boolean unsavedSection(String context) {
     return context.contains("봉사")||context.contains("프로젝트")||context.contains("해외");
