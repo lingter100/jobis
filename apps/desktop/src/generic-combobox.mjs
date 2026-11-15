@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { describeGenericElement } from './generic-action-observer.mjs';
 import { genericDigest,genericRequire,GENERIC_RISK } from './generic-action-policy.mjs';
 import { createComboboxSearchGuard } from './generic-combobox-search-guard.mjs';
+import { genericCorporateNameEquals } from './generic-option-alias.mjs';
 
 function popupState(control){
   const root=control.getRootNode(),ids=[...new Set(['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean)))];
@@ -172,6 +173,21 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
         const control=await target.handle.evaluate(describeGenericElement);
         genericRequire(control.state===text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
         return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false};
+      }
+      // 같은 글자의 선택지가 없고 검색 결과가 가라앉았을 때(0.9초 동안 같은 목록), 법인 표기만 다른 회사 이름이 하나뿐이면 그것을 고른다.
+      // 칸에는 사이트의 표기가 들어가므로 고른 글자(projected)를 돌려주어 기록에 남긴다.
+      const corporateMatches=matches.length?[]:related.filter(item=>!item.meta.disabled&&
+        (genericCorporateNameEquals(text,item.primary)||genericCorporateNameEquals(text,item.meta.name)));
+      if(corporateMatches.length===1&&fingerprint===prior&&Date.now()-since>=900){
+        await check();signal?.throwIfAborted();
+        await searchGuard?.assertReadOnly();await searchGuard?.close();searchGuard=null;
+        const selected=corporateMatches[0],latest=await selected.handle.evaluate(describeGenericElement);
+        genericRequire(!latest.disabled&&latest.visible&&latest.name===selected.meta.name,'PC_GENERIC_OPTION_CHANGED');
+        await selected.handle.click({timeout:5000});
+        await reconnect();
+        const control=await target.handle.evaluate(describeGenericElement);
+        genericRequire([selected.primary,selected.meta.name].includes(control.state),'PC_GENERIC_OPTION_SELECTION_MISMATCH');
+        return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false,projected:control.state};
       }
       // 검색 결과가 가라앉았는데(0.9초 동안 같은 목록) 선택지가 "검색어 그대로 넣기" 하나뿐이면 그것을 누른다.
       // 다른 선택지가 함께 있으면 누르지 않는다(비슷한 이름의 등록된 항목을 건너뛰고 임의로 새로 넣지 않는다).

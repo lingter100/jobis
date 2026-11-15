@@ -275,7 +275,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,optionText:optionMaterial!==material?optionMaterial.text:undefined,knownMaterials,uploadMaterials});
     await context.protocol?.prepare({snapshot,target,material:optionMaterial,uploadMaterials,payloads,plan,evidence:requestEvidence});
     lease.bindEvidence(requestEvidence);
-    let shownText;
+    let shownText,selectedProjection;
     const expectedState=operation==='fill'?inputText:operation==='check'?desired:
       operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:optionMaterial.text):
       operation==='upload'?uploadMaterials.map(item=>({name:item.file.name,sizeBytes:item.file.sizeBytes,mimeType:item.file.mimeType})):undefined;
@@ -334,6 +334,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
           genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
         },reconnect:()=>reconnectGenericTarget(page,snapshot,target,signal)});
+        // 법인 표기만 다른 회사 이름을 골랐으면 사이트에 들어간 글자를 대응 결과로 남긴다.
+        if(typeof receipt.selection?.projected==='string'){
+          selectedProjection=receipt.selection.projected;genericOptionProjections.set(receipt,selectedProjection);delete receipt.selection.projected;
+          optionMaterial={...optionMaterial,text:selectedProjection};}
       }
       else if(operation==='check'){
         if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
@@ -387,7 +391,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     receipt.alreadyMatched=already;
     if(receipt.verified&&expectedState!==undefined){
       const finalMeta=await readGenericTarget(context,target);
-      genericRequire(genericDigest(finalMeta.state)===genericDigest(shownText??expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+      genericRequire(genericDigest(finalMeta.state)===genericDigest(shownText??selectedProjection??expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.afterStateSha256=genericDigest(finalMeta.state);
       if(shownText!==undefined)receipt.displayProjection={kind:'separator_format',sourceSha256:material.sha256,displaySha256:genericHash(shownText)};
       if(operation==='fill'&&inputText!==material.text)receipt.displayProjection={kind:'date_precision',
