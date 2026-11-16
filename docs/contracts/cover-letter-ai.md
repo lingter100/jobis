@@ -2,7 +2,7 @@
 
 - 상태: 구현
 - 결정: [ADR-0176](../adr/0176-cover-letter-gpt-6-1-sol-responses.md)
-- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md), [EXP-0173](../records/experiments/0173-cover-letter-posting-context.md), [EXP-0186](../records/experiments/0186-cover-letter-gpt-6-1-sol.md)
+- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md), [EXP-0173](../records/experiments/0173-cover-letter-posting-context.md), [EXP-0187](../records/experiments/0187-cover-letter-gpt-6-1-sol.md)
 
 ## 흐름과 권한
 
@@ -48,7 +48,7 @@
   "characterCount": 680,
   "minimumLength": 630,
   "lengthRequirementMet": true,
-  "targetLength": 679,
+  "targetLength": 665,
   "maxLength": 700,
   "reasons": ["문항과 경험을 연결한 이유"],
   "evidence": [
@@ -73,8 +73,10 @@
 추측하지 않는다. 공고 없이 시작한 기존 작성 흐름은 `jobContext` 식별 문구를 호환 입력으로 허용하지만
 회사 사실의 근거로 사용하지 않는다.
 
-`maxLength`가 1 이상이면 서버는 올림 기준 90%를 `minimumLength`, 97%를 `targetLength`로 계산한다.
-예를 들어 1,000자 문항의 권장 범위는 900~1,000자이고 생성 목표는 970자다. 글자 수는 브라우저
+`maxLength`가 1 이상이면 서버는 올림 기준 90%를 `minimumLength`, 95%를 `targetLength`로 계산한다.
+예를 들어 1,000자 문항의 권장 범위는 900~1,000자이고 생성 목표는 950자다. 목표는 허용 범위의 가운데에
+두어 모델이 조금 길게 써도 상한을 넘지 않게 한다(EXP-0188). AI 서비스와 중앙 API는 같은 계산식을 쓰며,
+한쪽만 바꾸면 중앙 API가 모든 응답을 거부한다. 글자 수는 브라우저
 `textarea maxlength`와 같은 UTF-16 코드 단위다. 지정 한도를 넘은 모델 결과를 코드에서 잘라 성공으로
 반환하지 않는다. `safetyTrimmed`는 이전 응답 계약 호환을 위해 유지하지만 현행 구현은 항상 `false`다.
 최초 분량 미달을 한 번 보정한 뒤에도 최소 길이보다 짧으면 결과를 버리지 않고
@@ -85,9 +87,14 @@
 최초 답변이 최소 길이 미달, 실제 공고 근거 미반영, 저장 경험과 공고의 연결 누락 중 하나이고
 `missingInformation`이 비어 있으면 최초 답변을 `currentAnswer`에 넣어 한 번 다시 호출한다. 최대 길이
 초과는 `missingInformation` 유무와 관계없이 답변 전체를 한 번 축약 재작성한다. 공개 작업 유형은 계속
-`draft|revise`이며 내부 `correction.reasons`로 부족 조건만 전달한다. 초안은 문항 → 공고 업무·자격 →
-관련 경험 → 직무 강점 → 기여 방향 순서로 구성하고, 첨삭은 기존 사실과 의도를 보존하면서 공고와 무관한
-일반 문장을 줄인다.
+`draft|revise`이며 내부 `correction.reasons`로 부족 조건만 전달한다.
+
+초안은 먼저 문항에 답하고, 공고의 업무·자격을 모두 나열하지 않는다. 저장 경험으로 가장 잘 뒷받침할 수 있는
+항목 한두 개(업무·자격 우선, 우대 사항은 그다음)와 그에 가장 잘 맞는 경험 하나를 중심으로 역할·행동·결과,
+직무 강점, 기여 방향을 연결한다. 다른 경험은 문항이 요구하거나 분량이 남을 때만 짧게 덧붙이고, 분량이 짧은
+문항은 항목 하나와 경험 하나에 집중한다. 첨삭은 기존 사실과 의도를 보존하면서 공고와 무관한 일반 문장을
+줄이고, 기존 답변과 가장 잘 맞는 항목 한두 개에만 연결한다. `matchedJobRequirementIds`에는 답변에서 실제로
+다룬 항목만 적는다(EXP-0188).
 
 축약은 문항의 직접 답변, 경험의 역할·행동·결과, 나열한 각 항목, 직무 연결과 결론을 보존하고 중복,
 근거 없는 일반론, 불필요한 수식어·전환 문구, 문항과 먼 배경, 우선순위가 낮은 예시 순서로 덜어낸다.
