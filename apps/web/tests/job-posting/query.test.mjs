@@ -38,14 +38,40 @@ test("검색어·필터·정렬·페이지를 주소로 보존하고 복원한�
     companyType: "대기업",
     employmentType: "신입",
     closed: "1",
-    sort: "deadline",
+    sort: "latest",
     page: "2",
   });
   const state = parse(params);
   assert.deepEqual(parse(new URL(href(state), "https://jobis.invalid").searchParams), state);
   assert.equal(state.keyword, "C++ & SQL");
   assert.equal(state.page, 2);
+  assert.equal(state.sort, "latest");
   assert.equal(state.filters.excludeClosed, false);
+  assert.deepEqual(Array.from(state.filters.categories), ["IT·인터넷"]);
+  assert.deepEqual(Array.from(state.filters.companyTypes), ["대기업"]);
+  assert.deepEqual(Array.from(state.filters.employmentTypes), ["신입"]);
+});
+test("필터마다 여러 값을 주소에 싣고 정해진 순서로 복원한다", () => {
+  const params = new URLSearchParams();
+  for (const value of ["금융", "IT·인터넷", "금융", "unknown"]) params.append("category", value);
+  for (const value of ["공기업", "대기업"]) params.append("companyType", value);
+  for (const value of ["인턴", "신입"]) params.append("employmentType", value);
+  const state = parse(params);
+  // 고른 순서·중복·모르는 값과 관계없이 목록 순서로 정리한다.
+  assert.deepEqual(Array.from(state.filters.categories), ["IT·인터넷", "금융"]);
+  assert.deepEqual(Array.from(state.filters.companyTypes), ["대기업", "공기업"]);
+  assert.deepEqual(Array.from(state.filters.employmentTypes), ["신입", "인턴"]);
+  const address = new URL(href(state), "https://jobis.invalid");
+  assert.deepEqual(address.searchParams.getAll("category"), ["IT·인터넷", "금융"]);
+  assert.deepEqual(address.searchParams.getAll("companyType"), ["대기업", "공기업"]);
+  assert.deepEqual(address.searchParams.getAll("employmentType"), ["신입", "인턴"]);
+  assert.deepEqual(parse(address.searchParams), state);
+});
+test("정렬을 적지 않으면 마감 가까운 순이고 주소에 싣지 않는다", () => {
+  assert.equal(defaults().sort, "deadline");
+  assert.equal(href({ ...defaults(), sort: "deadline" }), "/jobs/");
+  assert.equal(href({ ...defaults(), sort: "latest" }), "/jobs/?sort=latest");
+  assert.equal(parse(new URLSearchParams({ sort: "latest" })).sort, "latest");
 });
 test("새 검색어를 제출해도 선택한 필터와 정렬을 잃지 않는다", () => {
   const before = parse(
@@ -94,8 +120,12 @@ test("상세 복귀는 공고 목록 내부 주소만 허용한다", () => {
     assert.equal(back(value), "/jobs/");
   }
   assert.equal(
-    back("/jobs/?q=LG&page=2&sort=deadline&ignored=1#unknown"),
-    "/jobs/?q=LG&sort=deadline&page=2",
+    back("/jobs/?q=LG&page=2&sort=latest&ignored=1#unknown"),
+    "/jobs/?q=LG&sort=latest&page=2",
+  );
+  assert.equal(
+    back("/jobs/?category=금융&category=IT·인터넷&page=3"),
+    `/jobs/?category=${encodeURIComponent("IT·인터넷")}&category=${encodeURIComponent("금융")}&page=3`,
   );
 });
 test("빈 검색어를 정리하고 검색어 길이를 제한한다", () => {
