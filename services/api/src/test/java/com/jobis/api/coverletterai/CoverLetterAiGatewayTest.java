@@ -28,7 +28,7 @@ class CoverLetterAiGatewayTest {
     response =
         """
         {"model":"gpt-6.1-sol","answer":"합성 답변","characterCount":5,
-         "minimumLength":630,"targetLength":679,"maxLength":700,
+         "minimumLength":630,"targetLength":665,"maxLength":700,
          "reasons":["경험 연결"],"evidence":[],"usedExperienceIds":[],
          "matchedJobRequirementIds":[],"missingInformation":[],"safetyTrimmed":false,
          "corrected":false}

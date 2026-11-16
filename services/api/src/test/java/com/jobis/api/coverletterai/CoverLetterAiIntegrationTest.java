@@ -71,7 +71,7 @@ class CoverLetterAiIntegrationTest {
                 "가".repeat(679),
                 679,
                 630,
-                679,
+                665,
                 700,
                 List.of("경험과 질문을 연결했습니다."),
                 List.of(
@@ -98,7 +98,7 @@ class CoverLetterAiIntegrationTest {
         .andExpect(header().exists("X-Request-ID"))
         .andExpect(jsonPath("$.model").value("gpt-6.1-sol"))
         .andExpect(jsonPath("$.minimumLength").value(630))
-        .andExpect(jsonPath("$.targetLength").value(679))
+        .andExpect(jsonPath("$.targetLength").value(665))
         .andExpect(jsonPath("$.evidence.length()").value(1))
         .andExpect(jsonPath("$.evidence[0].title").value("내 경험"));
 
@@ -134,7 +134,7 @@ class CoverLetterAiIntegrationTest {
                 "가".repeat(679),
                 679,
                 630,
-                679,
+                665,
                 700,
                 List.of("공고와 경험 연결"),
                 List.of(
@@ -223,7 +223,7 @@ class CoverLetterAiIntegrationTest {
                 "짧은 답변",
                 99,
                 630,
-                679,
+                665,
                 700,
                 List.of("이유"),
                 List.of(),
@@ -253,7 +253,7 @@ class CoverLetterAiIntegrationTest {
                 "가".repeat(629),
                 629,
                 630,
-                679,
+                665,
                 700,
                 List.of("이유"),
                 List.of(),
@@ -300,7 +300,7 @@ class CoverLetterAiIntegrationTest {
                 "가".repeat(628) + "😀",
                 630,
                 630,
-                679,
+                665,
                 700,
                 List.of("이유"),
                 List.of(),
@@ -328,7 +328,7 @@ class CoverLetterAiIntegrationTest {
                 "가".repeat(630),
                 630,
                 630,
-                679,
+                665,
                 700,
                 java.util.Collections.singletonList(null),
                 List.of(),
