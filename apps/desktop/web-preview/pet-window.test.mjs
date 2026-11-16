@@ -212,3 +212,11 @@ test("drag bounds stay within the display work area, including above the taskbar
   assert.deepEqual(clampPetBounds({ x: 1800, y: 1000, width: 280, height: 270 }, PRIMARY),
     { x: 1640, y: 770, width: 280, height: 270 });
 });
+
+test("transparent leading space does not stop the visible pet at the top or left", () => {
+  const bounds = { x: -140, y: -126, width: 280, height: 270 };
+  const inset = { left: 92, top: 110 };
+  assert.deepEqual(clampPetBounds(bounds, PRIMARY, inset), { ...bounds, x: -92, y: -110 });
+  assert.deepEqual(clampPetBounds({ ...bounds, x: 1800, y: 1000 }, PRIMARY, inset),
+    { ...bounds, x: 1640, y: 770 });
+});

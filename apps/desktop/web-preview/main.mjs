@@ -275,20 +275,27 @@ if (!app.requestSingleInstanceLock()) {
           },
         });
         petControl.place();
+        let petInset = { left: 0, top: 0 };
         const movePetInside = (bounds, display) => {
-          const next = clampPetBounds(bounds, display.workArea);
+          const next = clampPetBounds(bounds, display.workArea, petInset);
           const current = pet.getBounds();
           if (next.x !== current.x || next.y !== current.y) pet.setPosition(next.x, next.y);
         };
         const settlePet = () => {
           if (pet.isDestroyed() || petControl.state().mode === "hidden") return;
           const bounds = pet.getBounds();
-          movePetInside(bounds, screen.getDisplayMatching(bounds));
+          const visible = {
+            x: bounds.x + petInset.left,
+            y: bounds.y + petInset.top,
+            width: Math.max(1, bounds.width - petInset.left),
+            height: Math.max(1, bounds.height - petInset.top),
+          };
+          movePetInside(bounds, screen.getDisplayMatching(visible));
           petControl.rememberPosition();
         };
         pet.on("will-move", (event, bounds) => {
           const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-          const next = clampPetBounds(bounds, display.workArea);
+          const next = clampPetBounds(bounds, display.workArea, petInset);
           if (next.x === bounds.x && next.y === bounds.y) return;
           event.preventDefault();
           movePetInside(bounds, display);
@@ -297,6 +304,11 @@ if (!app.requestSingleInstanceLock()) {
           ipcMain,
           getWindows: () => [window, pet],
           controller: petControl,
+          setInset: (inset) => {
+            if (petInset.left === inset.left && petInset.top === inset.top) return;
+            petInset = inset;
+            settlePet();
+          },
           finishMiniMove: settlePet,
           moveMini: (offset) => {
             const cursor = screen.getCursorScreenPoint();
