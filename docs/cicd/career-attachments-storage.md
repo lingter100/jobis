@@ -76,7 +76,7 @@ sudo python3 infra/deploy/promote_database_with_files.py \
 5. 운영 API를 먼저 시작하고 SQL 전체 해시·테이블/행 수·첨부 원문·개발 원본 불변을 확인한 뒤 양 환경 웹과 원래 타이머를 재개한다. 완료 journal은 기존 배포 계정의 읽기 권한을 유지한다.
 6. 실패하면 기존 운영 SQL·파일·환경·이전 앱을 함께 복구한다. 복구 실패나 SIGKILL로 중단된 journal은 다음 승격을 차단하며 운영자 복구가 필요하다. 이미지 롤백만으로 DB/파일이 복구되는 것은 아니다.
 
-완료한 같은 운영 커밋을 다시 복제하지 않는다. 기존 배포 명령의 같은 SHA 재실행은 완료 journal을 확인해 DB 교체를 생략한다. 동일성은 쓰기 정지 스냅샷 시점의 보장이며, 재개 후 서로 다른 사용으로 달라질 수 있다. 서버 내부 백업은 독립 사본이 아니다. 실제 결과는 [EXP-0187](../records/experiments/0187-database-career-promotion.md)과 [TS-0117](../records/troubleshooting/0117-production-career-promotion-blocked.md)을 따른다.
+완료한 같은 운영 커밋을 다시 복제하지 않는다. 기존 배포 명령의 같은 SHA 재실행은 완료 journal을 확인해 DB 교체를 생략한다. 동일성은 쓰기 정지 스냅샷 시점의 보장이며, 재개 후 서로 다른 사용으로 달라질 수 있다. 서버 내부 백업은 독립 사본이 아니다. 실제 결과는 [EXP-0189](../records/experiments/0189-database-career-promotion.md)과 [TS-0117](../records/troubleshooting/0117-production-career-promotion-blocked.md)을 따른다.
 
 ## 자동 검사
 

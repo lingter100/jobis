@@ -219,7 +219,7 @@ class MembershipIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 ANSWER,
                 ANSWER.length() + 1,
                 630,
@@ -316,7 +316,7 @@ class MembershipIntegrationTest {
 
   private static CoverLetterAiResult validResult() {
     return new CoverLetterAiResult(
-        "gpt-5.4-nano",
+        "gpt-6.1-sol",
         ANSWER,
         ANSWER.length(),
         630,

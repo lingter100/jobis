@@ -164,7 +164,7 @@
 | [ADR-0088 · privacy-access-log](0088-privacy-access-log.md) | 관리자 개인정보 조회 기록 분리·보관·점검 | 승인 |
 | [ADR-0089 · member-identity-and-find-email](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |
 | [ADR-0090 · admin-levels-and-revocation](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
-| [ADR-0091 · cover-letter-ai-ssafy-gms](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |
+| [ADR-0091 · cover-letter-ai-ssafy-gms](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 대체됨 (ADR-0176) |
 | [0142](0142-service-integration-migration-history.md) | 서비스 통합에서 기존 마이그레이션 이력 보존 | 제안 |
 | [0143](0143-authenticated-gpu-outbound-relay.md) | 개발 서비스와 GPU의 외향 인증 추론 연결 | 제안 |
 | [0144](0144-question-cache-and-local-login.md) | 지원 문항의 DB 우선 재사용과 PC 로그인 경계 | 승인 |
@@ -202,3 +202,4 @@
 | [0173](0173-readback-mismatch-continue.md) | 저장 후 대조 불일치 시 승인 칸이 맞으면 확인 필요로 남기고 계속 진행 | 승인 |
 | [0174](0174-collector-public-network-boundary.md) | 수집 HTTP와 브라우저의 공인 IP 연결 경계 | 제안 |
 | [0175](0175-ci-artifact-retention.md) | 실행·롤백 버전 보존과 빌드 파일 보관 상한 | 승인 |
+| [0176](0176-cover-letter-gpt-6-1-sol-responses.md) | 자소서 AI를 GPT-6.1 Sol Responses API로 전환 | 승인 |
