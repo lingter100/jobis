@@ -1,0 +1,40 @@
+2026-11-16 KST / S15P31B103-405 / TS-0117 / EXP-0187
+사용자 추가 승인: 개발 DB 전체로 운영 DB 교체, 기존 운영 내용 삭제
+실행 코드: e8b86e9147ffe4a90d3c672ba60aff7c7ec61730
+변경 전 시험: career 32 + database 20 = 52 passed
+변경 후 CI 사용자 시험: career 58 + database 20 = 78 passed
+사전 집계: dev tables 80 / rows 79709, prod tables 25 / rows 107007
+
+실제 실행:
+writers-paused
+sql-backups-complete
+DB 복원 시험: source
+DB 복원 시험: backup
+backups-rehearsed-and-files-prepared: tables 80 / rows 79763 / files 23 / references 23
+database-and-plaintext-equal: tables 80 / rows 79763 / files 23 / references 23
+finished: complete
+complete: revision 6b675fdbad62637f08de82f0002216534849542a
+completed_at 2026-11-16T07:34:59Z (16:34:59 KST)
+
+실제 DB journal mode database-and-career-files / status complete
+target tables 80 / rows 79763
+previous target tables 25 / rows 107007
+SQL content_sha256 c55958bc8e9eb30f79055410fb26073d96b99adf75709fbb0d25abae02a4e4d6
+source snapshot / source preflight / source final / target applied / target started 검증 파일 5개 정규화 SHA-256 일치
+dev/prod attachments files 23 / references 23
+plaintext_manifest_sha256 e9b06d4a18ac619e395bc388f9a8da90d7251f97d63e36d759fe15dcc60e75c4
+양 환경 첨부 원문 집계 일치, 첨부 키 distinct true, 파일 UID/권한 10001/0600 검증 true
+기존·신규 키 복구 사본은 SQL/첨부 백업과 분리한 제한된 비밀 경로에만 보관
+
+dev current 2f26fc3facd1afe2795cc3d81d99c919d007380b
+prod current 6b675fdbad62637f08de82f0002216534849542a
+외부 HTTPS dev web/api/ai 200/200/200, prod web/api/ai 200/200/200
+컨테이너 8개 healthy, 원래 수집/상태 확인 타이머 2개 active
+Jenkins master 같은 SHA 재실행 요청 HTTP 201
+master #14 SUCCESS / duration 130633ms / GitLab pipeline 301075 success
+실제 배포 단계: 동일 커밋 DB 반영 완료: 데이터 교체를 생략합니다.
+Finished: SUCCESS
+재개 후 독립 dump: dev tables 80 / rows 79774 / content_sha256 0ddd3c68e2d96206d03f10b82b211ad9787e09393ec5cd3653d9895df783f08a
+재개 후 독립 dump: prod tables 80 / rows 79763 / content_sha256 c55958bc8e9eb30f79055410fb26073d96b99adf75709fbb0d25abae02a4e4d6
+운영은 복사한 전체 스냅샷과 일치, 개발은 재개 후 새 11행 발생
+서비스 재개 후 새 쓰기로 DB는 다시 달라질 수 있음: 일치는 쓰기 정지 스냅샷 시점의 검증
