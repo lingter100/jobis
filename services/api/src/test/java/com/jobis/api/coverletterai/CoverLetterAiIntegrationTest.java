@@ -67,7 +67,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 "가".repeat(679),
                 679,
                 630,
@@ -96,7 +96,7 @@ class CoverLetterAiIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(header().exists("X-Request-ID"))
-        .andExpect(jsonPath("$.model").value("gpt-5.4-nano"))
+        .andExpect(jsonPath("$.model").value("gpt-6.1-sol"))
         .andExpect(jsonPath("$.minimumLength").value(630))
         .andExpect(jsonPath("$.targetLength").value(679))
         .andExpect(jsonPath("$.evidence.length()").value(1))
@@ -130,7 +130,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 "가".repeat(679),
                 679,
                 630,
@@ -219,7 +219,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 "짧은 답변",
                 99,
                 630,
@@ -249,7 +249,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 "가".repeat(629),
                 629,
                 630,
@@ -296,7 +296,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 "가".repeat(628) + "😀",
                 630,
                 630,
@@ -324,7 +324,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 "가".repeat(630),
                 630,
                 630,

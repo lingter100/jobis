@@ -27,7 +27,7 @@ class CoverLetterAiGatewayTest {
     status = 200;
     response =
         """
-        {"model":"gpt-5.4-nano","answer":"합성 답변","characterCount":5,
+        {"model":"gpt-6.1-sol","answer":"합성 답변","characterCount":5,
          "minimumLength":630,"targetLength":679,"maxLength":700,
          "reasons":["경험 연결"],"evidence":[],"usedExperienceIds":[],
          "matchedJobRequirementIds":[],"missingInformation":[],"safetyTrimmed":false,
@@ -80,7 +80,7 @@ class CoverLetterAiGatewayTest {
     assertThat(upgrade).isNull();
     assertThat(requestBody).contains("\"question\":\"지원 동기\"");
     assertThat(requestBody).doesNotContain("memberId", "email");
-    assertThat(result.model()).isEqualTo("gpt-5.4-nano");
+    assertThat(result.model()).isEqualTo("gpt-6.1-sol");
     assertThat(result.answer()).isEqualTo("합성 답변");
   }
 
