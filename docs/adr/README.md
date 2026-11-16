@@ -201,3 +201,4 @@
 | [0172](0172-input-job-approval-60-minutes.md) | 자동 입력 작업 승인 시간 60분으로 연장 | 승인 |
 | [0173](0173-readback-mismatch-continue.md) | 저장 후 대조 불일치 시 승인 칸이 맞으면 확인 필요로 남기고 계속 진행 | 승인 |
 | [0174](0174-collector-public-network-boundary.md) | 수집 HTTP와 브라우저의 공인 IP 연결 경계 | 제안 |
+| [0175](0175-ci-artifact-retention.md) | 실행·롤백 버전 보존과 빌드 파일 보관 상한 | 승인 |

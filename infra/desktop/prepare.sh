@@ -16,6 +16,8 @@ release_root=/var/www/jobis-downloads/web-preview
 [[ -d "$state" && -w "$state" ]] || { echo '먼저 infra/desktop/setup-host.sh를 실행하세요.' >&2; exit 2; }
 exec 8>"$state/.build.lock"
 flock -x 8
+# 앱 묶음 복사·압축 전에도 여유를 확인한다. 잠금 안에서 정리는 중첩 실행하지 않는다.
+python3 infra/deploy/retention.py --check-space-only --min-free-gib 8
 version=$(python3 infra/desktop/release_state.py reserve "$state" "$release_root" "$revision")
 result="$state/builds/$revision/result"
 output=apps/desktop/release/web-preview
