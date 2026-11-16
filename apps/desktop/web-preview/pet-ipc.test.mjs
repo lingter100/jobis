@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   broadcastPetState,
   PET_GET_CHANNEL,
+  PET_MOVE_CHANNEL,
   PET_RESET_POSITION_CHANNEL,
   PET_SET_MODE_CHANNEL,
   PET_STATE_CHANNEL,
@@ -28,6 +29,7 @@ function fixture() {
   const calls = [];
   const controller = {
     state: () => ({ mode: "full", shown: "full" }),
+    rememberPosition: () => calls.push(["remember"]),
     setMode: (mode) => {
       calls.push(["setMode", mode]);
       return { mode, shown: "mini" };
@@ -37,8 +39,8 @@ function fixture() {
       return { mode: "full", shown: "full" };
     },
   };
-  const cleanup = registerPetIpc({ ipcMain, getWindows: () => [main, pet], controller, origin: ORIGIN });
-  return { handlers, main, pet, calls, sent, cleanup };
+  const cleanup = registerPetIpc({ ipcMain, getWindows: () => [main, pet], controller, origin: ORIGIN, moveMini: (offset) => calls.push(["move", offset]) });
+  return { handlers, main, pet, calls, sent, cleanup, controller };
 }
 
 test("pet IPC serves the main window and the pet window", () => {
@@ -71,4 +73,18 @@ test("pet state reaches every living window", () => {
   const state = { mode: "mini", shown: "mini" };
   broadcastPetState([main, { ...pet, isDestroyed: () => true }, undefined], state);
   assert.deepEqual(sent, [["main", PET_STATE_CHANNEL, state]]);
+});
+
+test("only the compact pet window can move and save its position", () => {
+  const { handlers, main, pet, calls, controller } = fixture();
+  const fromPet = { sender: pet.webContents, senderFrame: { url: ORIGIN + "/pet/" } };
+  const move = handlers.get(PET_MOVE_CHANNEL);
+  const offset = { x: 22, y: 42 };
+  move(fromPet, offset);
+  controller.state = () => ({ mode: "mini", shown: "mini" });
+  move({ ...fromPet, sender: main.webContents }, offset);
+  move(fromPet, { x: -1, y: 42 });
+  move(fromPet, offset);
+  move(fromPet, null);
+  assert.deepEqual(calls, [["move", offset], ["remember"]]);
 });

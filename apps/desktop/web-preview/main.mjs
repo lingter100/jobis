@@ -279,6 +279,14 @@ if (!app.requestSingleInstanceLock()) {
           ipcMain,
           getWindows: () => [window, pet],
           controller: petControl,
+          moveMini: (offset) => {
+            const cursor = screen.getCursorScreenPoint();
+            const { workArea } = screen.getDisplayNearestPoint(cursor);
+            const { width, height } = pet.getBounds();
+            const x = Math.min(Math.max(cursor.x - offset.x, workArea.x), workArea.x + workArea.width - width);
+            const y = Math.min(Math.max(cursor.y - offset.y, workArea.y), workArea.y + workArea.height - height);
+            pet.setPosition(Math.round(x), Math.round(y));
+          },
           origin: WEB_ORIGIN,
         });
         // 말풍선·열기 단추는 새 창 대신 본 창을 앞으로 가져와 그 화면으로 보낸다.
