@@ -1,0 +1,53 @@
+{
+  "freeBytesBefore": 6108692480,
+  "freeBytesAfter": 264532373504,
+  "protectedImages": {
+    "jobis/api-retained:6fa0c54328ca454cccf370e9ed55a0340f701099": "sha256:59b12c94b811534c90a326806d31ee286921d427f77a8b0129102ad1e2b1c523",
+    "jobis/ai-retained:6fa0c54328ca454cccf370e9ed55a0340f701099": "sha256:a654eb3e36e583c6453b3195b1f67cd352720b336612a5eecbf95b2dd312a433",
+    "jobis/web-retained:dev-6fa0c54328ca454cccf370e9ed55a0340f701099": "sha256:7c7e1d34fe384ce05bdcef5ad56620c434f64f14dea95bb7c741df82ec86dd7d",
+    "jobis/runner-retained:6fa0c54328ca454cccf370e9ed55a0340f701099": "sha256:6b99763764e62b9f71dbea9eb5a6b8e87d1af3b638f306a70e775264a4ddbdb7",
+    "jobis/api-retained:c78d23729bed0e59e8b231719f6f22cf231adece": "sha256:3deffb97090e472e982fe4ea78a8b0a1eb25157ef76efd13278929588fbe2047",
+    "jobis/ai-retained:c78d23729bed0e59e8b231719f6f22cf231adece": "sha256:a654eb3e36e583c6453b3195b1f67cd352720b336612a5eecbf95b2dd312a433",
+    "jobis/web-retained:dev-c78d23729bed0e59e8b231719f6f22cf231adece": "sha256:6db398f2f93f9c0707f0aba170f7542bcd92426ab1a1686cfd7999ff167580d2",
+    "jobis/runner-retained:c78d23729bed0e59e8b231719f6f22cf231adece": "sha256:6b99763764e62b9f71dbea9eb5a6b8e87d1af3b638f306a70e775264a4ddbdb7",
+    "jobis/api-retained:f710b8c775fd753dc00eec7b698b0a9017b3e276": "sha256:e75d634617370a055843207ac11581c86741996cd8ce9aab6a4d2d862d98e1e1",
+    "jobis/ai-retained:f710b8c775fd753dc00eec7b698b0a9017b3e276": "sha256:60d503475ed01131485b88e3e451029f19979684ccb675414a19f666eb7f1d59",
+    "jobis/web-retained:prod-f710b8c775fd753dc00eec7b698b0a9017b3e276": "sha256:c1e942f4880142795ecb2611b9364469cacddff8b2642e85d5fdfadc4cc119a0",
+    "jobis/api-retained:83051305ff3f615ef2e52d60b50f56768ce4686d": "sha256:c6f0fbb8eeceabbd6a9269fcd9da1aae99f1e0eb3504005106a7056901d8b708",
+    "jobis/ai-retained:83051305ff3f615ef2e52d60b50f56768ce4686d": "sha256:98bb032977373bd05e6b90889b208e50b21e92a48391a1c6d86a87e43690134c",
+    "jobis/web-retained:prod-83051305ff3f615ef2e52d60b50f56768ce4686d": "sha256:96a669fde973060867aabd7315c50f1a81fb2aa764c6e5f47e18d26a37b080c9"
+  },
+  "containers": {
+    "2cb0e35d1409f349ae7394b63f2943a8470b29eac1907c39da7dd80dfd69e5da": "sha256:7c7e1d34fe384ce05bdcef5ad56620c434f64f14dea95bb7c741df82ec86dd7d",
+    "404e5ff52572bc846cc289c07acb719b1b65388f3461fca98556c11dd2a3dae1": "sha256:59b12c94b811534c90a326806d31ee286921d427f77a8b0129102ad1e2b1c523",
+    "a48fdb240bff1882c4a062c290c7a50b556f5ddf47b38a102efe4bede9b8d009": "sha256:a654eb3e36e583c6453b3195b1f67cd352720b336612a5eecbf95b2dd312a433",
+    "6063e799e4f004630aaadfdb0525162f5f5383c00604e3e9cb13daa763058b65": "sha256:6b99763764e62b9f71dbea9eb5a6b8e87d1af3b638f306a70e775264a4ddbdb7",
+    "614624f6bde1201f337faa091250fb5b5b5081c74179b8e753406751bbc2f70f": "sha256:c1e942f4880142795ecb2611b9364469cacddff8b2642e85d5fdfadc4cc119a0",
+    "64b28f959d6069bdad9647d30b971101fd67487c3825c0fb2555e874e45cf9d4": "sha256:60d503475ed01131485b88e3e451029f19979684ccb675414a19f666eb7f1d59",
+    "1f0cc9367de1374b5d32509f3d4d70619a9d2ec813b20dd0af56cec63e025d0a": "sha256:e75d634617370a055843207ac11581c86741996cd8ce9aab6a4d2d862d98e1e1",
+    "4b0098dd91d37187a0fcbccb8cde3a06baa7f063c2f57c2f36878ee38fb43be4": "sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69"
+  },
+  "releases": {
+    "dev/current": "6fa0c54328ca454cccf370e9ed55a0340f701099",
+    "dev/previous": "c78d23729bed0e59e8b231719f6f22cf231adece",
+    "prod/current": "f710b8c775fd753dc00eec7b698b0a9017b3e276",
+    "prod/previous": "83051305ff3f615ef2e52d60b50f56768ce4686d"
+  },
+  "protectedApps": {
+    "/var/www/jobis-downloads/web-preview/releases/Jobis-Web-Preview-0.1.0-preview.388-c3b1193d-x64.exe/app.exe": "17b845d9373df78ba4bcc4919b5a0304c6d0e5d925b8181f06fcd2b362b1d027",
+    "/var/www/jobis-downloads/web-preview/releases/Jobis-Web-Preview-0.1.0-preview.389-c322f2bb-x64.exe/app.exe": "f64ad413c73381d368f2c6c8888964a33c580e9aeaabebb1bb63d23d69d4f218",
+    "/var/www/jobis-downloads/web-preview/releases/Jobis-Web-Preview-0.1.0-preview.390-27280dd8-x64.exe/app.exe": "3c43bad932d77848f46bdd176f4d455bad123f2ad83497b33eff1c43e1887f64",
+    "/var/lib/jobis-desktop-preview/builds/c322f2bb38235142384163c7e310933737e5d126/result/Jobis-Web-Preview-0.1.0-preview.389-c322f2bb-x64.exe": "f64ad413c73381d368f2c6c8888964a33c580e9aeaabebb1bb63d23d69d4f218",
+    "/var/lib/jobis-desktop-preview/builds/27280dd88a5bee3c22a96b1d478eb80f016130ab/result/Jobis-Web-Preview-0.1.0-preview.390-27280dd8-x64.exe": "3c43bad932d77848f46bdd176f4d455bad123f2ad83497b33eff1c43e1887f64",
+    "/var/lib/jobis-desktop-preview/builds/c3b1193dc3221386ccb1c649a3bc00687c0fb9ed/result/Jobis-Web-Preview-0.1.0-preview.388-c3b1193d-x64.exe": "17b845d9373df78ba4bcc4919b5a0304c6d0e5d925b8181f06fcd2b362b1d027"
+  },
+  "appVersions": [
+    "0.1.0-preview.388",
+    "0.1.0-preview.389",
+    "0.1.0-preview.390"
+  ],
+  "applied": true,
+  "imageReferencesRemoved": 1917,
+  "directoriesRemoved": 305,
+  "normalizedProtectedDirectories": []
+}
