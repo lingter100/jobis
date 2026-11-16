@@ -268,14 +268,14 @@ export function PetWidget() {
   const [motion, setMotion] = useState<Motion>(scene.motion);
   const [blink, setBlink] = useState(false);
   const mini = pet.state?.mode === "mini";
-  const acornDrag = useRef<{
+  const petDrag = useRef<{
     id: number;
     x: number;
     y: number;
     startX: number;
     startY: number;
   } | null>(null);
-  const movedAcorn = useRef(false);
+  const movedPet = useRef(false);
 
   useEffect(() => {
     const container = root.current;
@@ -365,6 +365,41 @@ export function PetWidget() {
   const miniNote = scene.needs
     ? "확인이 필요한 항목이 있어요"
     : scene.say && `${scene.say.title} · ${scene.say.text}`;
+  const bridge = window.jobisDesktop?.pet;
+  const moveWindow = bridge?.movePet ?? (mini ? bridge?.moveMini : undefined);
+  const dragHandlers = {
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      movedPet.current = false;
+      if (!moveWindow) return;
+      petDrag.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.screenX,
+        startY: event.screenY,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+      const drag = petDrag.current;
+      if (!drag || drag.id !== event.pointerId) return;
+      if (
+        !movedPet.current &&
+        Math.hypot(event.screenX - drag.startX, event.screenY - drag.startY) < 5
+      )
+        return;
+      movedPet.current = true;
+      void moveWindow?.({ x: drag.x, y: drag.y }).catch(() => undefined);
+    },
+    onLostPointerCapture: (event: React.PointerEvent<HTMLElement>) => {
+      if (petDrag.current?.id !== event.pointerId) return;
+      petDrag.current = null;
+      if (movedPet.current) {
+        void moveWindow?.(null).catch(() => undefined);
+      }
+    },
+  };
   if (mini)
     return (
       <div ref={root} className="pet-root pet-root-mini">
@@ -373,41 +408,9 @@ export function PetWidget() {
           type="button"
           className="pet-mini"
           draggable={false}
-          onPointerDown={(event) => {
-            if (event.button !== 0 || !event.isPrimary) return;
-            movedAcorn.current = false;
-            if (!window.jobisDesktop?.pet?.moveMini) return;
-            acornDrag.current = {
-              id: event.pointerId,
-              x: event.clientX,
-              y: event.clientY,
-              startX: event.screenX,
-              startY: event.screenY,
-            };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            const drag = acornDrag.current;
-            if (!drag || drag.id !== event.pointerId) return;
-            if (
-              !movedAcorn.current &&
-              Math.hypot(event.screenX - drag.startX, event.screenY - drag.startY) < 5
-            )
-              return;
-            movedAcorn.current = true;
-            void window.jobisDesktop?.pet
-              ?.moveMini?.({ x: drag.x, y: drag.y })
-              .catch(() => undefined);
-          }}
-          onLostPointerCapture={(event) => {
-            if (acornDrag.current?.id !== event.pointerId) return;
-            acornDrag.current = null;
-            if (movedAcorn.current) {
-              void window.jobisDesktop?.pet?.moveMini?.(null).catch(() => undefined);
-            }
-          }}
+          {...dragHandlers}
           onClick={(event) => {
-            if (event.detail === 0 || !movedAcorn.current) setMode("full");
+            if (event.detail === 0 || !movedPet.current) setMode("full");
           }}
           title={
             miniNote ? `${miniNote} · 눌러서 펴기, 끌어서 옮기기` : "눌러서 펴기, 끌어서 옮기기"
@@ -446,7 +449,7 @@ export function PetWidget() {
           </button>
         )
       )}
-      <div className="pet-row">
+      <div className={moveWindow ? "pet-row pet-row-hover" : "pet-row"}>
         <div className="pet-tools">
           <button type="button" onClick={() => open(`${ROUTES.today}/`)}>
             열기
@@ -461,7 +464,7 @@ export function PetWidget() {
             </button>
           )}
         </div>
-        <div className="pet-stage" title="끌어서 옮기기">
+        <div className="pet-stage" title="끌어서 옮기기" {...dragHandlers}>
           <div
             ref={host}
             className={`st-${motion}`}

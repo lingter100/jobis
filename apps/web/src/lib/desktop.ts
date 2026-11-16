@@ -33,6 +33,7 @@ declare global {
       readonly pet?: {
         get(): Promise<PetWindowState | null>;
         setInset?(inset: { left: number; top: number }): Promise<void>;
+        movePet?(offset: { x: number; y: number } | null): Promise<void>;
         moveMini?(offset: { x: number; y: number } | null): Promise<void>;
         setMode(mode: PetWindowMode): Promise<PetWindowState | null>;
         resetPosition(): Promise<PetWindowState | null>;

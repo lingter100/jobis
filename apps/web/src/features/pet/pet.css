@@ -100,12 +100,12 @@ body:has(.pet-root) {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .pet-tools {
+  .pet-row-hover .pet-tools {
     opacity: 0;
     pointer-events: none;
   }
-  .pet-row:hover .pet-tools,
-  .pet-row:focus-within .pet-tools {
+  .pet-row-hover:hover .pet-tools,
+  .pet-row-hover:focus-within .pet-tools {
     opacity: 1;
     pointer-events: auto;
   }
@@ -194,6 +194,13 @@ body:has(.pet-root) {
   height: 139px;
   -webkit-app-region: drag;
   cursor: grab;
+}
+.pet-row-hover .pet-stage {
+  -webkit-app-region: no-drag;
+  touch-action: none;
+}
+.pet-row-hover .pet-stage:active {
+  cursor: grabbing;
 }
 .pet-stage svg {
   position: absolute;
