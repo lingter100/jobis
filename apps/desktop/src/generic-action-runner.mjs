@@ -1188,6 +1188,40 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
               const code=coverage.field(snapshot,proposal.suggestion.element_ref)?.required?'WEB_ACTION_MATERIAL_UNCERTAIN':'WEB_ACTION_MATERIAL_MISSING';
               throw Object.assign(new Error(code),{code});
             }
+            // 이력이 여럿인 구분은 한 줄(이력 카드)에 한 이력의 값만 넣는다. 이 값의 이력이 이미 다른 줄에 쓰였거나, 이 줄에 같은 구분의 다른 이력 값이
+            // 확인돼 있으면 넣지 않는다(2026-11-16 그리팅 다우데이타: 자격증 둘째 줄의 등록번호를 먼저 채우면서 첫째 자격의 번호가 들어가 두 줄의 번호가 바뀜).
+            // 줄은 같은 모양의 형제가 있는 가장 가까운 묶음, 없으면 칸이 셋 이상 든 가장 가까운 묶음으로 본다. 안팎으로 겹친 묶음은 같은 줄이다.
+            const info=approvedMaterials.find(item=>item.materialRef===material.materialRef),section=typeof info?.label==='string'?info.label.split(' · ')[0]:null;
+            const target=snapshot.targets.get(proposal.suggestion.element_ref);
+            const sectionRecords=section?new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string'&&
+              item.label.startsWith(section+' · ')).map(item=>item.sourceRecordRef)):new Set();
+            if(target&&sectionRecords.size>1)for(const row of coverage.currentFields(snapshot)){
+              if(row.status!=='confirmed'||row.fieldKey===mine||typeof row.materialRef!=='string')continue;
+              const other=approvedMaterials.find(item=>item.materialRef===row.materialRef);
+              if(!other?.sourceRecordRef||typeof other.label!=='string'||other.label.split(' · ')[0]!==section)continue;
+              const peer=snapshot.targets.get(row.elementRef);if(!peer||peer.frame!==target.frame)continue;
+              const sameRow=await target.handle.evaluate((element,otherElement)=>{
+                const controls='input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"]';
+                const signature=box=>[...box.querySelectorAll(controls)].map(control=>(control.getAttribute('aria-label')||
+                  [...(control.labels??[])].map(label=>label.textContent).join(' ')||control.getAttribute('placeholder')||'').replace(/\s+/g,'')).sort().join('|');
+                const rowOf=node=>{for(let box=node.parentElement;box&&box!==node.ownerDocument.body&&box.tagName!=='FORM';box=box.parentElement){
+                  const count=box.querySelectorAll(controls).length;
+                  // 화면 배치용 줄(이름이 서로 다른 칸이 나란히 놓인 묶음)은 이력 줄이 아니다. 칸 이름이 똑같이 되풀이되는 형제가 있을 때만 이력 줄로 본다.
+                  if(count>=2&&count<=32&&[...(box.parentElement?.children??[])].some(sibling=>sibling!==box&&sibling.querySelectorAll(controls).length===count&&
+                    signature(sibling)===signature(box)))return box;
+                  if(count>=3&&box.matches('fieldset,[role="group"]'))return box;}
+                  return null;};
+                const mineRow=rowOf(element),otherRow=rowOf(otherElement);
+                if(!mineRow||!otherRow)return null;
+                return mineRow===otherRow||mineRow.contains(otherRow)||otherRow.contains(mineRow);
+              },peer.handle).catch(()=>null);
+              if(sameRow===null)continue;
+              const sameRecord=other.sourceRecordRef===info.sourceRecordRef;
+              if(sameRecord!==sameRow){
+                const code=coverage.field(snapshot,proposal.suggestion.element_ref)?.required?'WEB_ACTION_MATERIAL_UNCERTAIN':'WEB_ACTION_MATERIAL_MISSING';
+                throw Object.assign(new Error(code),{code});
+              }
+            }
           }
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
