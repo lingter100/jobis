@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describeDateSegments,dateSegmentsMeta } from './generic-date-segments.mjs';
 import { describeCalendarTrigger,calendarTriggerMeta } from './generic-calendar-trigger.mjs';
+import { describeAddressSearch,addressSearchMeta,ADDRESS_SEARCH_PATTERN } from './generic-address-search.mjs';
 import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
 
 const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
@@ -318,6 +319,11 @@ export async function captureGenericActionPage(page, context) {
           // (2026-11-14 그리팅 생년월일 'Open calendar'). 화면 변화에는 포함하되 행동 후보로는 내놓지 않는다.
           // 이름표를 읽을 수 있는 달력 단추는 날짜 칸으로 내놓는다(2026-11-16: 생년월일·재학기간이 채워지지도 물어지지도 않음). 날짜는 달력에서 골라 넣는다.
           let calendarRaw=null;
+          // '주소 찾기'로만 채우는 읽기 전용 주소 칸은 넣을 수 있는 칸으로 내놓는다. 넣을 때 검색 창에서 승인한 주소와 같은 결과를 고른다.
+          if(rawMeta.tag==='input'&&rawMeta.readonly&&rawMeta.visible){
+            const address=await handle.evaluate(describeAddressSearch,ADDRESS_SEARCH_PATTERN).catch(()=>null);
+            if(address){calendarRaw=rawMeta;rawMeta=addressSearchMeta(rawMeta,address);}
+          }
           if(rawMeta.calendarTrigger&&rawMeta.visible){
             const calendar=await handle.evaluate(describeCalendarTrigger).catch(()=>null);
             // 실행 직전 검사는 원래 읽은 메타와 대조하므로 바꾸기 전 메타를 따로 둔다.
@@ -390,6 +396,11 @@ export async function readGenericTarget(context,target) {
   if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
   const raw=await target.handle.evaluate(describeGenericElement);
   // 날짜 조각 묶음은 관찰 때와 같은 형태(하나의 날짜 칸)로 읽는다.
+  if(target.meta?.addressSearch){
+    const address=await target.handle.evaluate(describeAddressSearch,ADDRESS_SEARCH_PATTERN);
+    genericRequire(address,'PC_GENERIC_ELEMENT_CHANGED');
+    return addressSearchMeta(raw,address);
+  }
   if(target.meta?.calendarDate){
     const calendar=await target.handle.evaluate(describeCalendarTrigger);
     genericRequire(calendar,'PC_GENERIC_ELEMENT_CHANGED');

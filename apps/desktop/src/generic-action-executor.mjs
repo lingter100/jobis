@@ -1,6 +1,7 @@
 import { assertGenericSnapshot, describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { fillDateSegments } from './generic-date-segments.mjs';
 import { pickCalendarTriggerDate } from './generic-calendar-trigger.mjs';
+import { pickAddressFromSearch,genericAddressKey } from './generic-address-search.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox,inspectGenericComboboxSelection,probeGenericComboboxOptions } from './generic-combobox.mjs';
 import { genericOptionAlias } from './generic-option-alias.mjs';
@@ -232,7 +233,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,optionMaterial.text):await inspectGenericComboboxSelection(target,optionMaterial.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
-        already=meta.state===inputText||genericSameDigits(meta.state,inputText)||!!meta.calendarDate&&meta.state.length===7&&String(inputText).startsWith(meta.state+'-');
+        already=meta.state===inputText||genericSameDigits(meta.state,inputText)||!!meta.calendarDate&&meta.state.length===7&&String(inputText).startsWith(meta.state+'-')||
+          !!meta.addressSearch&&meta.state!==''&&genericAddressKey(meta.state)===genericAddressKey(inputText);
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
           (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
@@ -326,6 +328,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         else if(target.meta.dateSegments)await fillDateSegments(page,target.handle,material.text);
         // 달력 단추로만 받는 날짜는 달력을 열어 고른다. 연-월 선택판이면 연·월까지만 들어간다.
         else if(target.meta.calendarDate)await pickCalendarTriggerDate(page,target.handle,material.text);
+        // '주소 찾기'로만 받는 주소는 검색 창에서 승인한 주소와 같은 결과를 고른다.
+        else if(target.meta.addressSearch)await pickAddressFromSearch(page,target.handle,material.text);
         else await target.handle.fill(material.text,{timeout:5000});
       }
       else if(operation==='select'){
@@ -387,7 +391,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:optionMaterial.text)||
           operation==='fill'&&genericSameDigits(actual.state,inputText)||
           // 연-월 선택판에는 승인 날짜의 연·월까지만 들어간다.
-          operation==='fill'&&!!meta.calendarDate&&actual.state.length===7&&String(inputText).startsWith(actual.state+'-'),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+          operation==='fill'&&!!meta.calendarDate&&actual.state.length===7&&String(inputText).startsWith(actual.state+'-')||
+          // 주소 검색 결과는 시·도 이름이 정식 표기로 들어온다('경기' → '경기도').
+          operation==='fill'&&!!meta.addressSearch&&genericAddressKey(actual.state)===genericAddressKey(inputText),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       // 구분 기호만 달라진 값은 화면에 보이는 형태를 최종 상태로 삼는다.
       if(operation==='fill'&&actual.state!==inputText)shownText=actual.state;
       receipt.status='input_verified';receipt.verified=true;
