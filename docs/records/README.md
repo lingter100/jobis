@@ -136,7 +136,7 @@
 | [TS-0111](troubleshooting/0111-security-boundary-remediation.md) | 보안 경계 우회와 운영자 자격 증명 노출 해결 | project | 해결 |
 | [TS-0112](troubleshooting/0112-generic-run-ends-early.md) | 자동 입력이 칸을 남기고 중간에 끝나는 문제 | desktop | 진행 중 |
 | [TS-0113](troubleshooting/0113-asked-despite-saved-value.md) | 저장 값이 있는 칸을 묻고 다른 묶음에 값이 들어가는 문제 | desktop | 해결 |
-| [TS-0114](troubleshooting/0114-ci-desktop-enospc-recurrence.md) | 개발 배포 후 Windows 앱 패키징의 저장 공간 부족 재발 | infra | 진행 중 |
+| [TS-0114](troubleshooting/0114-ci-desktop-enospc-recurrence.md) | 개발 배포 후 Windows 앱 패키징의 저장 공간 부족 재발 | infra | 해결 |
 | [TS-0116](troubleshooting/0116-greeting-manual-login-blocked.md) | 그리팅 공식 로그인 API 출처 누락 | desktop | 완료 |
 
 ## 실험
@@ -316,7 +316,7 @@
 | [EXP-0181](experiments/0181-vllm-max-num-seqs.md) | 자동 입력 모델 서버 동시 처리 수 1→8 전환 | ai | 완료 |
 | [EXP-0182](experiments/0182-dev-fast-deploy.md) | 개발 배포 선배포·후검사 전환과 빌드 캐시 개선 | infra | 계획 |
 | [EXP-0183](experiments/0183-security-boundary-regressions.md) | 전체 서비스 보안 경계 회귀 검증 | project | 완료 |
-| [EXP-0184](experiments/0184-ci-retention-space-recovery.md) | 실행·롤백 이미지와 앱 보존 정리의 용량 회수 검증 | infra | 진행 중 |
+| [EXP-0184](experiments/0184-ci-retention-space-recovery.md) | 실행·롤백 이미지와 앱 보존 정리의 용량 회수 검증 | infra | 완료 |
 | [EXP-0185](experiments/0185-greeting-manual-login-request-boundary.md) | 그리팅 수동 로그인 요청 허용 경계 검증 | desktop | 완료 |
 | [EXP-0186](experiments/0186-in-progress-monitor-regression.md) | 지원중 기본 진입과 기업별 진행 조회 회귀 | web | 완료 |
 | [EXP-0187](experiments/0187-cover-letter-gpt-6-1-sol.md) | 자소서 GPT-6.1 Sol Responses 전환 검증 | ai | 완료 |
