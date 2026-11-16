@@ -9,6 +9,8 @@ export const ROUTES = {
   home: "/home",
   /** 로그인 후 첫 화면. 지원을 상태별로 묶어 보여 준다. */
   today: "/today",
+  /** 오늘 할 일의 기본 화면. 기업별로 진행 중인 지원을 확인한다. */
+  inProgress: "/today/in-progress",
   /** 단추 한 번으로 문항 확인부터 입력까지 잇는 화면 */
   applyRun: "/apply-run",
   /** 담은 공고부터 입력 확인까지 모든 지원의 표 */

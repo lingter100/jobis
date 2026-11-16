@@ -69,19 +69,27 @@ def response_payload(
         "matchedJobRequirementIds": matched_requirement_ids or [],
         "missingInformation": missing_information or [],
     }
+    status = "completed" if finish_reason == "stop" else "incomplete"
+    reason = {
+        "length": "max_output_tokens",
+        "content_filter": "content_filter",
+    }.get(finish_reason)
     return {
-        "id": "chatcmpl_synthetic",
-        "choices": [
+        "id": "resp_synthetic",
+        "status": status,
+        "incomplete_details": {"reason": reason} if reason else None,
+        "output": [
             {
-                "index": 0,
-                "finish_reason": finish_reason,
-                "message": {"role": "assistant", "content": json.dumps(output)},
+                "type": "message",
+                "status": "completed",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": json.dumps(output)}],
             }
         ],
     }
 
 
-def test_gms_chat_completions_uses_server_config_structured_output_and_no_store():
+def test_gms_responses_uses_server_config_structured_output_and_no_store():
     captured = {}
 
     async def handler(request: httpx.Request):
@@ -89,7 +97,7 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
         captured["url"] = str(request.url)
         captured["authorization"] = request.headers["authorization"]
         captured["payload"] = json.loads(request.content)
-        return httpx.Response(200, json=response_payload("가" * 78))
+        return httpx.Response(200, json=response_payload("가" * 76))
 
     client = GmsCoverLetterClient(
         "synthetic-gms-key",
@@ -97,24 +105,23 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
     )
     result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
 
-    assert captured["url"] == "https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions"
+    assert captured["url"] == "https://gms.ssafy.io/gmsapi/api.openai.com/v1/responses"
     assert captured["authorization"] == "Bearer synthetic-gms-key"
-    assert captured["payload"]["model"] == "gpt-5.4-nano"
+    assert captured["payload"]["model"] == "gpt-6.1-sol"
     assert captured["payload"]["store"] is False
-    assert captured["payload"]["max_completion_tokens"] == 2_000
-    assert captured["payload"]["reasoning_effort"] == "low"
-    assert captured["payload"]["response_format"]["type"] == "json_schema"
-    assert captured["payload"]["response_format"]["json_schema"]["strict"] is True
+    assert captured["payload"]["max_output_tokens"] == 2_000
+    assert captured["payload"]["reasoning"] == {"effort": "low"}
+    assert captured["payload"]["text"]["format"]["type"] == "json_schema"
+    assert captured["payload"]["text"]["format"]["strict"] is True
     assert captured["calls"] == 1
-    assert [message["role"] for message in captured["payload"]["messages"]] == ["developer", "user"]
-    user_payload = json.loads(captured["payload"]["messages"][1]["content"])
+    user_payload = json.loads(captured["payload"]["input"])
     assert user_payload["question"] == request_payload()["question"]
     assert user_payload["minimumLength"] == 72
-    assert user_payload["targetLength"] == 78
+    assert user_payload["targetLength"] == 76
     assert "example.com" not in json.dumps(captured["payload"])
     assert result.character_count == len(result.answer)
     assert result.minimum_length == 72
-    assert result.target_length == 78
+    assert result.target_length == 76
     assert result.evidence[0].title == "배포 자동화"
 
 
@@ -123,7 +130,7 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
 
     async def handler(request: httpx.Request):
         requests.append(request)
-        answer = "가" * 600 if len(requests) == 1 else "나" * 970
+        answer = "가" * 600 if len(requests) == 1 else "나" * 950
         return httpx.Response(200, json=response_payload(answer))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
@@ -133,22 +140,22 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
     assert len(requests) == 2
     first_payload = json.loads(requests[0].content)
     correction_payload = json.loads(requests[1].content)
-    first_input = json.loads(first_payload["messages"][1]["content"])
-    correction_input = json.loads(correction_payload["messages"][1]["content"])
+    first_input = json.loads(first_payload["input"])
+    correction_input = json.loads(correction_payload["input"])
     assert first_input["mode"] == "draft"
     assert correction_input["mode"] == "draft"
     assert correction_input["currentAnswer"] == "가" * 600
     assert correction_input["correction"]["reasons"] == ["length_below"]
     assert correction_input["correction"]["requiredMinimumLength"] == 900
-    assert correction_input["correction"]["desiredTargetLength"] == 970
+    assert correction_input["correction"]["desiredTargetLength"] == 950
     assert correction_input["correction"]["maximumLength"] == 1_000
     assert correction_input["minimumLength"] == 900
-    assert correction_input["targetLength"] == 970
+    assert correction_input["targetLength"] == 950
     assert correction_input["experiences"] == first_input["experiences"]
-    assert "전체 답변을 처음부터" in correction_payload["messages"][0]["content"]
+    assert "전체 답변을 처음부터" in correction_payload["instructions"]
     assert requests[1].extensions["timeout"]["read"] <= requests[0].extensions["timeout"]["read"]
-    assert result.answer == "나" * 970
-    assert result.character_count == 970
+    assert result.answer == "나" * 950
+    assert result.character_count == 950
     assert result.corrected is True
 
 
@@ -160,7 +167,7 @@ def test_verified_job_posting_and_experience_are_reported_without_extra_call():
         return httpx.Response(
             200,
             json=response_payload(
-                "가" * 970,
+                "가" * 950,
                 matched_requirement_ids=["posting-description", "unknown-requirement"],
             ),
         )
@@ -171,10 +178,10 @@ def test_verified_job_posting_and_experience_are_reported_without_extra_call():
 
     assert len(requests) == 1
     provider_request = json.loads(requests[0].content)
-    provider_input = json.loads(provider_request["messages"][1]["content"])
+    provider_input = json.loads(provider_request["input"])
     assert provider_input["jobPosting"]["postingId"] == "posting-1"
     assert provider_input["jobPosting"]["description"] == job_posting()["description"]
-    assert "인터넷이나 사전 지식으로 회사를 조사" in provider_request["messages"][0]["content"]
+    assert "인터넷이나 사전 지식으로 회사를 조사" in provider_request["instructions"]
     assert result.used_experience_ids == ["experience-1"]
     assert result.matched_job_requirement_ids == ["posting-description"]
     assert result.corrected is False
@@ -186,10 +193,10 @@ def test_missing_job_and_experience_connection_are_corrected_once():
     async def handler(request: httpx.Request):
         requests.append(request)
         if len(requests) == 1:
-            return httpx.Response(200, json=response_payload("가" * 970, evidence_id="unknown"))
+            return httpx.Response(200, json=response_payload("가" * 950, evidence_id="unknown"))
         return httpx.Response(
             200,
-            json=response_payload("나" * 970, matched_requirement_ids=["posting-description"]),
+            json=response_payload("나" * 950, matched_requirement_ids=["posting-description"]),
         )
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
@@ -197,13 +204,13 @@ def test_missing_job_and_experience_connection_are_corrected_once():
     result = asyncio.run(client.generate(request))
 
     assert len(requests) == 2
-    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    correction = json.loads(json.loads(requests[1].content)["input"])
     assert correction["correction"]["reasons"] == [
         "job_requirement_missing",
         "experience_connection_missing",
     ]
-    assert correction["currentAnswer"] == "가" * 970
-    assert result.answer == "나" * 970
+    assert correction["currentAnswer"] == "가" * 950
+    assert result.answer == "나" * 950
     assert result.corrected is True
 
 
@@ -213,7 +220,7 @@ def test_job_connection_failure_after_one_correction_is_not_success(caplog):
     async def handler(_request: httpx.Request):
         nonlocal calls
         calls += 1
-        return httpx.Response(200, json=response_payload("가" * 970, evidence_id="unknown"))
+        return httpx.Response(200, json=response_payload("가" * 950, evidence_id="unknown"))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=job_posting()))
@@ -232,15 +239,36 @@ def test_revise_prompt_preserves_answer_and_uses_job_specific_instructions():
 
     async def handler(request: httpx.Request):
         captured["payload"] = json.loads(request.content)
-        return httpx.Response(200, json=response_payload("가" * 78))
+        return httpx.Response(200, json=response_payload("가" * 76))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(mode="revise", currentAnswer="기존 답변"))
     asyncio.run(client.generate(request))
 
-    developer = captured["payload"]["messages"][0]["content"]
+    developer = captured["payload"]["instructions"]
     assert "currentAnswer의 사실과 의도를 유지" in developer
+    assert "가장 잘 맞는 실제 업무·자격 한두 개" in developer
+    assert "공고의 모든 항목을 나열하지 않으며" in developer
     assert "입사 후 기여 방향으로 마무리" not in developer
+
+
+def test_draft_prompt_selects_best_matching_requirements_and_experience():
+    captured = {}
+
+    async def handler(request: httpx.Request):
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json=response_payload("가" * 76))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(jobPosting=job_posting()))
+    asyncio.run(client.generate(request))
+
+    developer = captured["payload"]["instructions"]
+    # 공고 항목을 전부 나열하면 근거가 얕아지고 분량이 넘치므로 가장 잘 맞는 항목과 경험만 고르게 한다.
+    assert "뒷받침할 수 있는 항목을 한두 개만 골라 깊게 연결한다" in developer
+    assert "가장 잘 맞는 하나를 중심으로 역할·행동·결과" in developer
+    assert "다루지 않은 항목의 ID는 적지 않는다" in developer
+    assert "currentAnswer의 사실과 의도를 유지" not in developer
 
 
 def test_length_correction_is_attempted_at_most_once():
@@ -276,12 +304,12 @@ def test_over_limit_answer_is_rewritten_as_a_complete_answer_for_both_modes(mode
     result = asyncio.run(client.generate(request))
 
     provider_payload = json.loads(requests[1].content)
-    correction = json.loads(provider_payload["messages"][1]["content"])
+    correction = json.loads(provider_payload["input"])
     assert correction["correction"]["reasons"] == ["length_above"]
     assert correction["correction"]["currentCharacterCount"] == 1_034
     assert correction["mode"] == mode
-    assert "뒤 문단을 버리지 말고" in provider_payload["messages"][0]["content"]
-    assert "모든 문장과 구성 항목을 완결" in provider_payload["messages"][0]["content"]
+    assert "뒤 문단을 버리지 말고" in provider_payload["instructions"]
+    assert "모든 문장과 구성 항목을 완결" in provider_payload["instructions"]
     assert result.answer == "나" * 980
     assert result.safety_trimmed is False
     assert result.corrected is True
@@ -312,7 +340,7 @@ def test_over_limit_answer_is_rewritten_even_when_information_is_missing():
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
     result = asyncio.run(client.generate(request))
 
-    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    correction = json.loads(json.loads(requests[1].content)["input"])
     assert correction["correction"]["reasons"] == ["length_above"]
     assert result.answer == "나" * 980
     assert result.missing_information == ["구체적인 성과를 확인해 주세요."]
@@ -321,7 +349,7 @@ def test_over_limit_answer_is_rewritten_even_when_information_is_missing():
 
 def test_overcompressed_answer_is_balanced_with_retained_core_once():
     requests = []
-    answers = ["가" * 1_034, "나" * 600, "다" * 970]
+    answers = ["가" * 1_034, "나" * 600, "다" * 950]
 
     async def handler(request: httpx.Request):
         requests.append(request)
@@ -332,12 +360,12 @@ def test_overcompressed_answer_is_balanced_with_retained_core_once():
     result = asyncio.run(client.generate(request))
 
     balance_payload = json.loads(requests[2].content)
-    balance = json.loads(balance_payload["messages"][1]["content"])
+    balance = json.loads(balance_payload["input"])
     assert balance["currentAnswer"] == "나" * 600
     assert balance["correction"]["reasons"] == ["length_below_after_compression"]
-    assert "삭제한 비핵심 내용이나 일반론은 되살리지 않는다" in balance_payload["messages"][0]["content"]
-    assert result.answer == "다" * 970
-    assert result.character_count == 970
+    assert "삭제한 비핵심 내용이나 일반론은 되살리지 않는다" in balance_payload["instructions"]
+    assert result.answer == "다" * 950
+    assert result.character_count == 950
     assert result.corrected is True
     assert len(requests) == 3
 
@@ -375,7 +403,7 @@ def test_answer_still_over_limit_after_rewrite_is_rejected_instead_of_trimmed(ca
     with caplog.at_level(logging.WARNING), pytest.raises(CoverLetterGenerationError) as error:
         asyncio.run(client.generate(request, request_id="synthetic-request"))
 
-    balance = json.loads(json.loads(requests[2].content)["messages"][1]["content"])
+    balance = json.loads(json.loads(requests[2].content)["input"])
     assert balance["correction"]["reasons"] == ["length_above_after_compression"]
     assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
     assert len(requests) == 3
@@ -409,7 +437,7 @@ def test_missing_information_short_answer_is_not_expanded():
     [
         (899, 899),
         (900, 900),
-        (970, 970),
+        (950, 950),
         (1_000, 1_000),
     ],
 )
@@ -423,7 +451,7 @@ def test_displayed_limit_returns_short_answer_but_never_exceeds_maximum(answer_l
     result = asyncio.run(client.generate(request))
     assert result.character_count == expected_length
     assert result.minimum_length == 900
-    assert result.target_length == 970
+    assert result.target_length == 950
     assert result.max_length == 1_000
 
 
@@ -497,14 +525,14 @@ def test_provider_rate_limit_is_not_retried_or_hidden():
     assert calls == 1
 
 
-def test_truncated_chat_completion_retries_once_with_larger_budget(caplog):
+def test_incomplete_response_retries_once_with_larger_budget(caplog):
     requests = []
     truncated = response_payload("미완성", finish_reason="length")
     truncated["usage"] = {
-        "completion_tokens": 2_000,
-        "completion_tokens_details": {"reasoning_tokens": 2_000},
+        "output_tokens": 2_000,
+        "output_tokens_details": {"reasoning_tokens": 2_000},
     }
-    responses = [truncated, response_payload("가" * 78)]
+    responses = [truncated, response_payload("가" * 76)]
 
     async def handler(request: httpx.Request):
         requests.append(request)
@@ -519,16 +547,16 @@ def test_truncated_chat_completion_retries_once_with_larger_budget(caplog):
             )
         )
 
-    budgets = [json.loads(request.content)["max_completion_tokens"] for request in requests]
+    budgets = [json.loads(request.content)["max_output_tokens"] for request in requests]
     assert budgets == [2_000, 4_000]
-    assert result.answer == "가" * 78
+    assert result.answer == "가" * 76
     assert "primary_completion_tokens=2000" in caplog.text
     assert "recovery_completion_tokens=4000" in caplog.text
     assert "reasoning_tokens=2000" in caplog.text
     assert "미완성" not in caplog.text
 
 
-def test_incomplete_chat_completion_reports_truncation_after_one_recovery_without_logging_content(caplog):
+def test_incomplete_response_reports_truncation_after_one_recovery_without_logging_content(caplog):
     requests = []
 
     async def handler(request: httpx.Request):
@@ -545,9 +573,9 @@ def test_incomplete_chat_completion_reports_truncation_after_one_recovery_withou
         )
     assert error.value.status == 502
     assert error.value.code == "COVER_LETTER_AI_OUTPUT_TRUNCATED"
-    assert [json.loads(request.content)["max_completion_tokens"] for request in requests] == [2_000, 4_000]
+    assert [json.loads(request.content)["max_output_tokens"] for request in requests] == [2_000, 4_000]
     assert "request_id=00000000-0000-4000-8000-000000000001" in caplog.text
-    assert "finish_reason=length" in caplog.text
+    assert "finish_reason=max_output_tokens" in caplog.text
     assert "미완성" not in caplog.text
 
 
@@ -556,7 +584,7 @@ def test_recovery_budget_is_reused_by_followup_content_correction():
     responses = [
         response_payload("미완성", finish_reason="length"),
         response_payload("가" * 60),
-        response_payload("나" * 78),
+        response_payload("나" * 76),
     ]
 
     async def handler(request: httpx.Request):
@@ -566,12 +594,12 @@ def test_recovery_budget_is_reused_by_followup_content_correction():
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
 
-    assert [json.loads(request.content)["max_completion_tokens"] for request in requests] == [
+    assert [json.loads(request.content)["max_output_tokens"] for request in requests] == [
         2_000,
         4_000,
         4_000,
     ]
-    assert result.answer == "나" * 78
+    assert result.answer == "나" * 76
     assert result.corrected is True
 
 
@@ -597,7 +625,7 @@ def test_content_filter_and_refusal_are_reported_separately():
         response_payload("중단", finish_reason="content_filter"),
         response_payload("거부"),
     ]
-    responses[1]["choices"][0]["message"]["refusal"] = "synthetic refusal"
+    responses[1]["output"][0]["content"] = [{"type": "refusal", "refusal": "synthetic refusal"}]
 
     async def handler(_request: httpx.Request):
         return httpx.Response(200, json=responses.pop(0))
@@ -611,7 +639,7 @@ def test_content_filter_and_refusal_are_reported_separately():
 
 def test_schema_mismatch_and_provider_rejection_have_distinct_codes():
     invalid = response_payload("합성 답변")
-    invalid["choices"][0]["message"]["content"] = json.dumps(
+    invalid["output"][0]["content"][0]["text"] = json.dumps(
         {"answer": "합성 답변", "reasons": [], "evidence": [], "missingInformation": []}
     )
     responses = [
@@ -674,6 +702,7 @@ def test_gms_key_cannot_be_sent_to_a_non_gms_endpoint():
     invalid_endpoints = [
         "https://api.openai.com/v1",
         "http://gms.ssafy.io/v1",
+        "https://gms.ssafy.io/v1",
         "https://gms.ssafy.io:invalid/v1",
         "https://gms.ssafy.io@invalid.example/v1",
     ]
@@ -796,7 +825,7 @@ def test_description_only_posting_does_not_fail_on_missing_requirement_marker():
     async def handler(_request: httpx.Request):
         nonlocal calls
         calls += 1
-        return httpx.Response(200, json=response_payload("가" * 970))
+        return httpx.Response(200, json=response_payload("가" * 950))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=job_posting()))
@@ -828,7 +857,7 @@ def test_reported_missing_information_returns_draft_instead_of_context_failure()
     result = asyncio.run(client.generate(request))
     # 공고 요건 연결만 한 번 보정한다. 경험 연결·분량은 지어낼 위험이 있어 보정하지 않는다.
     assert len(requests) == 2
-    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    correction = json.loads(json.loads(requests[1].content)["input"])
     assert correction["correction"]["reasons"] == ["job_requirement_missing"]
     assert result.used_experience_ids == []
     assert result.missing_information == ["지원 직무와 이어지는 경험이 저장돼 있지 않습니다."]
@@ -838,7 +867,7 @@ def test_listed_requirements_still_fail_when_none_is_matched():
     """요건 목록이 있는 공고에서는 어떤 요건과도 잇지 못한 답변을 계속 실패로 둔다."""
 
     async def handler(_request: httpx.Request):
-        return httpx.Response(200, json=response_payload("가" * 970))
+        return httpx.Response(200, json=response_payload("가" * 950))
 
     posting = job_posting() | {"qualifications": ["Python 개발 경험"]}
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))

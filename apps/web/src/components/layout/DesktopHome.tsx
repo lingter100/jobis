@@ -12,7 +12,7 @@ export function DesktopHome() {
   const desktop = useIsDesktop();
   const router = useRouter();
   useEffect(() => {
-    if (desktop || DEMO) router.replace(ROUTES.today);
+    if (desktop || DEMO) router.replace(ROUTES.inProgress);
   }, [desktop, router]);
   return null;
 }
