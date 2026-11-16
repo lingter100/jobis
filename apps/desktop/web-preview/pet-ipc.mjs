@@ -4,6 +4,7 @@ export const PET_SET_MODE_CHANNEL = "jobis:pet:set-mode";
 export const PET_RESET_POSITION_CHANNEL = "jobis:pet:reset-position";
 export const PET_MOVE_CHANNEL = "jobis:pet:move";
 export const PET_INSET_CHANNEL = "jobis:pet:inset";
+export const PET_HIT_CHANNEL = "jobis:pet:hit";
 export const PET_STATE_CHANNEL = "jobis:pet:state";
 
 // 본 창(설정 화면)과 다람쥐 창(접기 단추)만 부를 수 있다.
@@ -23,6 +24,11 @@ export function registerPetIpc({ ipcMain, getWindows, controller, origin, moveMi
   ipcMain.handle(PET_GET_CHANNEL, guarded(() => controller.state()));
   ipcMain.handle(PET_SET_MODE_CHANNEL, guarded((mode) => controller.setMode(mode)));
   ipcMain.handle(PET_RESET_POSITION_CHANNEL, guarded(() => controller.resetPosition()));
+  ipcMain.handle(PET_HIT_CHANNEL, (event, interactive) => {
+    const [, pet] = getWindows();
+    if (!authorized(event, [pet], origin) || typeof interactive !== "boolean") return;
+    pet.setIgnoreMouseEvents(!interactive, { forward: true });
+  });
   ipcMain.handle(PET_INSET_CHANNEL, (event, inset) => {
     const [, pet] = getWindows();
     if (!authorized(event, [pet], origin)) return;
@@ -41,6 +47,7 @@ export function registerPetIpc({ ipcMain, getWindows, controller, origin, moveMi
     moveMini?.(offset);
   });
   return () => {
+    ipcMain.removeHandler(PET_HIT_CHANNEL);
     ipcMain.removeHandler(PET_INSET_CHANNEL);
     ipcMain.removeHandler(PET_MOVE_CHANNEL);
     ipcMain.removeHandler(PET_GET_CHANNEL);

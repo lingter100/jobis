@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   broadcastPetState,
   PET_GET_CHANNEL,
+  PET_HIT_CHANNEL,
   PET_MOVE_CHANNEL,
   PET_RESET_POSITION_CHANNEL,
   PET_SET_MODE_CHANNEL,
@@ -22,7 +23,7 @@ function fixture() {
   const sent = [];
   const make = (name) => {
     const webContents = { send: (channel, state) => sent.push([name, channel, state]) };
-    return { isDestroyed: () => false, getBounds: () => ({ width: 280, height: 270 }), webContents };
+    return { isDestroyed: () => false, getBounds: () => ({ width: 280, height: 270 }), webContents, setIgnoreMouseEvents: (...args) => sent.push([name, ...args]) };
   };
   const main = make("main");
   const pet = make("pet");
@@ -90,4 +91,15 @@ test("only the visible pet window can move and save its position", () => {
   controller.state = () => ({ mode: "full", shown: "full" });
   move(fromPet, { x: 220, y: 242 });
   assert.deepEqual(calls, [["move", offset], ["remember"], ["move", { x: 220, y: 242 }]]);
+});
+
+test("only the pet renderer can switch transparent areas to click-through", () => {
+  const { handlers, main, pet, sent } = fixture();
+  const event = { sender: pet.webContents, senderFrame: { url: ORIGIN + "/pet/" } };
+  const hit = handlers.get(PET_HIT_CHANNEL);
+  hit({ ...event, sender: main.webContents }, false);
+  hit(event, "false");
+  hit(event, false);
+  hit(event, true);
+  assert.deepEqual(sent, [["pet", true, { forward: true }], ["pet", false, { forward: true }]]);
 });
