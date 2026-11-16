@@ -24,9 +24,10 @@ type Item = {
 const MENU: Item[] = [
   {
     label: "오늘 할 일",
-    href: ROUTES.today,
+    href: ROUTES.inProgress,
     paths: ["/today", "/auto-apply", "/application-forms", "/pc-connect", "/demo", "/apply-run"],
     sub: [
+      { label: "지원중", href: ROUTES.inProgress, path: ROUTES.inProgress },
       { label: "할 일", href: ROUTES.today, path: "/today" },
       { label: "자동 입력", href: ROUTES.autoApply, path: "/auto-apply" },
       { label: "문항 확인", href: "/application-forms", path: "/application-forms" },
@@ -140,6 +141,7 @@ function Sidebar() {
                       <Link
                         key={sub.label}
                         href={sub.href}
+                        aria-current={sub === best ? "page" : undefined}
                         className={cn(
                           "rounded-[5px] px-2 py-1 text-[#5c5e68] hover:bg-[#eeeeeb]",
                           sub === best && "font-semibold text-[#1c1d22]",
