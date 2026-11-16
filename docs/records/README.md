@@ -137,6 +137,7 @@
 | [TS-0112](troubleshooting/0112-generic-run-ends-early.md) | 자동 입력이 칸을 남기고 중간에 끝나는 문제 | desktop | 진행 중 |
 | [TS-0113](troubleshooting/0113-asked-despite-saved-value.md) | 저장 값이 있는 칸을 묻고 다른 묶음에 값이 들어가는 문제 | desktop | 해결 |
 | [TS-0114](troubleshooting/0114-ci-desktop-enospc-recurrence.md) | 개발 배포 후 Windows 앱 패키징의 저장 공간 부족 재발 | infra | 해결 |
+| [TS-0115](troubleshooting/0115-public-app-local-web-input-stop.md) | 공개 앱 갱신과 로컬 웹 지원 실행 중단 | desktop | 미해결 |
 | [TS-0116](troubleshooting/0116-greeting-manual-login-blocked.md) | 그리팅 공식 로그인 API 출처 누락 | desktop | 완료 |
 | [TS-0117](troubleshooting/0117-production-career-promotion-blocked.md) | 이력 첨부가 있는 개발 DB의 운영 승격 차단 | infra | 해결 |
 
