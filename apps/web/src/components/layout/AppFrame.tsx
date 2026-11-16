@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { useApplicationStatus } from "@/features/application-status/status";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { rememberReturnPath } from "@/features/auth/return-path";
 import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { useIsDesktop } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
@@ -199,10 +200,33 @@ function Sidebar() {
 export function AppFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-1 flex-col bg-white text-[14px] leading-[1.55] text-[#1c1d22] md:flex-row">
+      <ReturnPathTracker />
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col">{children}</main>
     </div>
   );
+}
+
+/** 로그인 화면으로 가기 직전의 화면을 기억해 둔다. 로그인 링크가 여러 화면에 흩어져 있어 틀에서 한 번에 처리한다. */
+function ReturnPathTracker() {
+  const pathname = usePathname();
+  useEffect(() => {
+    // 화면이 바뀔 때마다 기억한다. 코드로 로그인 화면에 보내는 경우(router.push)를 받는다.
+    rememberReturnPath(window.location.pathname + window.location.search);
+  }, [pathname]);
+  useEffect(() => {
+    // 로그인 링크를 누르는 순간의 주소를 다시 기억한다. 검색어·쪽 번호처럼 화면 이동 없이 바뀐 주소까지 담는다.
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      const href = link?.getAttribute("href") ?? "";
+      if (/^\/auth(\/|\?|$)/.test(href)) {
+        rememberReturnPath(window.location.pathname + window.location.search);
+      }
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+  return null;
 }
 
 /** 브라우저의 이동 기록(Navigation API). 없는 환경에서는 단추를 늘 켜 둔다. */

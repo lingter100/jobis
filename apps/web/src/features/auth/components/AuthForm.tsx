@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ROUTES } from "@/constants/routes";
 import { AuthApiError, authApi } from "@/features/auth/api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { takeReturnPath } from "@/features/auth/return-path";
 import { GoogleSignInButton } from "@/features/auth/components/GoogleSignInButton";
 
 type AuthMode = "login" | "signup";
@@ -145,7 +146,7 @@ export function AuthForm() {
           termsAgreed: false,
           privacyAgreed: false,
         });
-        router.push(ROUTES.home);
+        router.push(takeReturnPath(window.location.search) ?? ROUTES.home);
       } catch (error) {
         if (error instanceof AuthApiError && error.code === "GOOGLE_SIGNUP_REQUIRED") {
           setGoogleSignupCredential(credential);
@@ -194,7 +195,7 @@ export function AuthForm() {
         realName,
         phoneNumber,
       });
-      router.push(ROUTES.home);
+      router.push(takeReturnPath(window.location.search) ?? ROUTES.home);
     } catch (error) {
       if (error instanceof AuthApiError && error.code === "INVALID_GOOGLE_ID_TOKEN") {
         setGoogleSignupCredential(null);
@@ -430,7 +431,7 @@ export function AuthForm() {
           password: String(form.get("password") || ""),
         });
       }
-      router.push(ROUTES.home);
+      router.push(takeReturnPath(window.location.search) ?? ROUTES.home);
     } catch (error) {
       setAdminLoginRequired(error instanceof AuthApiError && error.code === "ADMIN_LOGIN_REQUIRED");
       setErrorMessage(
