@@ -354,9 +354,9 @@ export function PetWidget() {
           className="pet-mini"
           draggable={false}
           onPointerDown={(event) => {
+            if (event.button !== 0 || !event.isPrimary) return;
             movedAcorn.current = false;
-            if (event.button !== 0 || !event.isPrimary || !window.jobisDesktop?.pet?.moveMini)
-              return;
+            if (!window.jobisDesktop?.pet?.moveMini) return;
             acornDrag.current = {
               id: event.pointerId,
               x: event.clientX,
