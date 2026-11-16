@@ -13,7 +13,7 @@ import { startAutomationHost } from "./automation-host.mjs";
 import { createSessionBootstrap } from "./session-bootstrap.mjs";
 import { createGoogleOAuthController } from "./google-oauth.mjs";
 import { registerGoogleOAuthIpc } from "./google-oauth-ipc.mjs";
-import { createPetController, PET_SIZES, recoverPetBounds } from "./pet-window.mjs";
+import { createPetController, PET_SIZES, clampPetBounds } from "./pet-window.mjs";
 import { broadcastPetState, registerPetIpc } from "./pet-ipc.mjs";
 
 app.setName(PRODUCT_NAME);
@@ -275,48 +275,35 @@ if (!app.requestSingleInstanceLock()) {
           },
         });
         petControl.place();
-        const settlePet = (includeEdge = false) => {
+        const movePetInside = (bounds, display) => {
+          const next = clampPetBounds(bounds, display.workArea);
+          const current = pet.getBounds();
+          if (next.x !== current.x || next.y !== current.y) pet.setPosition(next.x, next.y);
+        };
+        const settlePet = () => {
           if (pet.isDestroyed() || petControl.state().mode === "hidden") return;
           const bounds = pet.getBounds();
-          const { workArea } = screen.getDisplayMatching(bounds);
-          const recovered = recoverPetBounds(bounds, workArea, includeEdge);
-          if (bounds.x === recovered.x && bounds.y === recovered.y) {
-            petControl.rememberPosition();
-            return;
-          }
-
-          const mode = petControl.state().mode;
-          const inward = (position, previous, start, end) =>
-            Math.max(start, Math.min(end, position + Math.sign(position - previous) * 8));
-          const overshoot = {
-            ...recovered,
-            x: inward(recovered.x, bounds.x, workArea.x, workArea.x + workArea.width - bounds.width),
-            y: inward(recovered.y, bounds.y, workArea.y, workArea.y + workArea.height - bounds.height),
-          };
-
-          pet.setBounds(overshoot);
-          setTimeout(() => {
-            if (pet.isDestroyed() || petControl.state().mode !== mode) return;
-            const current = pet.getBounds();
-            // 사용자가 다시 옮겼거나 창 크기가 바뀌면 이전 반동을 끝낸다.
-            if (current.x !== overshoot.x || current.y !== overshoot.y ||
-                current.width !== overshoot.width || current.height !== overshoot.height) return;
-            pet.setBounds(recovered);
-            petControl.rememberPosition();
-          }, 90);
+          movePetInside(bounds, screen.getDisplayMatching(bounds));
+          petControl.rememberPosition();
         };
+        pet.on("will-move", (event, bounds) => {
+          const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+          const next = clampPetBounds(bounds, display.workArea);
+          if (next.x === bounds.x && next.y === bounds.y) return;
+          event.preventDefault();
+          movePetInside(bounds, display);
+        });
         unregisterPetIpc = registerPetIpc({
           ipcMain,
           getWindows: () => [window, pet],
           controller: petControl,
-          finishMiniMove: () => settlePet(true),
+          finishMiniMove: settlePet,
           moveMini: (offset) => {
             const cursor = screen.getCursorScreenPoint();
-            const { workArea } = screen.getDisplayNearestPoint(cursor);
-            const { width, height } = pet.getBounds();
-            const x = Math.min(Math.max(cursor.x - offset.x, workArea.x), workArea.x + workArea.width - width);
-            const y = Math.min(Math.max(cursor.y - offset.y, workArea.y), workArea.y + workArea.height - height);
-            pet.setPosition(Math.round(x), Math.round(y));
+            movePetInside(
+              { ...pet.getBounds(), x: Math.round(cursor.x - offset.x), y: Math.round(cursor.y - offset.y) },
+              screen.getDisplayNearestPoint(cursor),
+            );
           },
           origin: WEB_ORIGIN,
         });

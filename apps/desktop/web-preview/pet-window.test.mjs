@@ -9,7 +9,7 @@ import {
   normalizePetPrefs,
   PET_SIZES,
   petBounds,
-  recoverPetBounds,
+  clampPetBounds,
 } from "./pet-window.mjs";
 
 const PRIMARY = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -203,11 +203,12 @@ test("pet grows while a question is shown and keeps its corner", () => {
   }
 });
 
-test("pet returns just inside the display without moving an already visible window", () => {
+test("drag bounds stay within the display work area, including above the taskbar", () => {
   const area = { x: -1280, y: 0, width: 1280, height: 720 };
   const bounds = { x: -1350, y: 700, width: 76, height: 92 };
-  const recovered = { ...bounds, x: -1268, y: 616 };
-  assert.deepEqual(recoverPetBounds(bounds, area), recovered);
-  assert.deepEqual(recoverPetBounds(recovered, area), recovered);
-  assert.equal(recoverPetBounds({ ...recovered, x: -1280 }, area, true).x, -1268);
+  const clamped = { ...bounds, x: -1280, y: 628 };
+  assert.deepEqual(clampPetBounds(bounds, area), clamped);
+  assert.deepEqual(clampPetBounds(clamped, area), clamped);
+  assert.deepEqual(clampPetBounds({ x: 1800, y: 1000, width: 280, height: 270 }, PRIMARY),
+    { x: 1640, y: 770, width: 280, height: 270 });
 });

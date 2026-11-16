@@ -71,22 +71,12 @@ export function petBounds(size, anchor, workAreas) {
   };
 }
 
-/** 화면 밖으로 밀린 창을 가장자리에서 조금 안쪽으로 되돌린다. */
-export function recoverPetBounds(bounds, area, includeEdge = false) {
-  const inset = 12;
-  const recover = (position, start, end) => {
-    if (position < start || (includeEdge && position === start))
-      return Math.min(start + inset, end);
-    if (position > end || (includeEdge && position === end))
-      return Math.max(end - inset, start);
-    return position;
-  };
-  const right = Math.max(area.x, area.x + area.width - bounds.width);
-  const bottom = Math.max(area.y, area.y + area.height - bounds.height);
+/** 작업 표시줄을 제외한 화면 안으로 창의 위치를 제한한다. */
+export function clampPetBounds(bounds, area) {
   return {
     ...bounds,
-    x: recover(bounds.x, area.x, right),
-    y: recover(bounds.y, area.y, bottom),
+    x: clamp(bounds.x, area.x, area.x + area.width - bounds.width),
+    y: clamp(bounds.y, area.y, area.y + area.height - bounds.height),
   };
 }
 
