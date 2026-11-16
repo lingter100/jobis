@@ -319,3 +319,5 @@
 | [EXP-0184](experiments/0184-ci-retention-space-recovery.md) | 실행·롤백 이미지와 앱 보존 정리의 용량 회수 검증 | infra | 진행 중 |
 | [EXP-0185](experiments/0185-greeting-manual-login-request-boundary.md) | 그리팅 수동 로그인 요청 허용 경계 검증 | desktop | 완료 |
 | [EXP-0186](experiments/0186-in-progress-monitor-regression.md) | 지원중 기본 진입과 기업별 진행 조회 회귀 | web | 완료 |
+| [EXP-0187](experiments/0187-cover-letter-gpt-6-1-sol.md) | 자소서 GPT-6.1 Sol Responses 전환 검증 | ai | 완료 |
+| [EXP-0188](experiments/0188-cover-letter-requirement-selection.md) | 자소서 AI 공고 항목·경험 선택 지시·목표 분량 95%와 1차 계약 충족 | ai | 계획 |

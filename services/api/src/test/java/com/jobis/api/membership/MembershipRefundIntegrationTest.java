@@ -439,7 +439,7 @@ class MembershipRefundIntegrationTest {
 
   private static CoverLetterAiResult validResult() {
     return new CoverLetterAiResult(
-        "gpt-5.4-nano",
+        "gpt-6.1-sol",
         ANSWER,
         ANSWER.length(), 630, 679,
         700,
