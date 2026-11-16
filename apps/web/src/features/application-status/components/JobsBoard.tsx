@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 
-import { ROUTES } from "@/constants/routes";
+import { ROUTES, applyRunHref } from "@/constants/routes";
 import { PageHead, Ring } from "@/features/application-status/components/ApplicationBoard";
 import {
   DEMO,
@@ -44,6 +44,7 @@ type Row = {
   due: string;
   career: string;
   kind: string;
+  positions: { id: string }[];
 };
 
 const NO_POSTINGS: JobPosting[] = [];
@@ -57,6 +58,7 @@ const toRow = (posting: JobPosting, now: Date): Row => ({
   due: posting.isRolling ? "상시" : formatShortDeadline(posting.endAt),
   career: posting.employmentTypes.join(", ") || "공고에서 확인",
   kind: posting.companyType,
+  positions: posting.positions,
 });
 
 const tab = "rounded-[5px] px-2.5 py-1 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f4f4f2]";
@@ -122,6 +124,7 @@ function useJobs() {
         due: p.due,
         career: p.career,
         kind: p.place,
+        positions: [],
       })),
       saved: (id: string) => local.includes(id),
       toggle: (id: string) =>
@@ -461,7 +464,7 @@ export function JobsBoard() {
             )}
             {!jobs.sample && (
               <Link
-                href={`${ROUTES.applyRun}/?jobId=${encodeURIComponent(selected.id)}`}
+                href={applyRunHref(selected.id, selected.positions)}
                 className="mt-2 inline-flex h-9 w-full items-center justify-center rounded-md border border-[#d8d8d4] font-semibold hover:bg-[#f6f6f4]"
               >
                 자동 지원 시작
