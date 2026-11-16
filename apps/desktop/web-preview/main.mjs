@@ -13,7 +13,7 @@ import { startAutomationHost } from "./automation-host.mjs";
 import { createSessionBootstrap } from "./session-bootstrap.mjs";
 import { createGoogleOAuthController } from "./google-oauth.mjs";
 import { registerGoogleOAuthIpc } from "./google-oauth-ipc.mjs";
-import { createPetController, PET_SIZES } from "./pet-window.mjs";
+import { createPetController, PET_SIZES, recoverPetBounds } from "./pet-window.mjs";
 import { broadcastPetState, registerPetIpc } from "./pet-ipc.mjs";
 
 app.setName(PRODUCT_NAME);
@@ -275,10 +275,19 @@ if (!app.requestSingleInstanceLock()) {
           },
         });
         petControl.place();
+        const settlePet = (includeEdge = false) => {
+          if (pet.isDestroyed() || petControl.state().mode === "hidden") return;
+          const bounds = pet.getBounds();
+          const { workArea } = screen.getDisplayMatching(bounds);
+          const recovered = recoverPetBounds(bounds, workArea, includeEdge);
+          if (bounds.x !== recovered.x || bounds.y !== recovered.y) pet.setBounds(recovered);
+          petControl.rememberPosition();
+        };
         unregisterPetIpc = registerPetIpc({
           ipcMain,
           getWindows: () => [window, pet],
           controller: petControl,
+          finishMiniMove: () => settlePet(true),
           moveMini: (offset) => {
             const cursor = screen.getCursorScreenPoint();
             const { workArea } = screen.getDisplayNearestPoint(cursor);
@@ -305,7 +314,7 @@ if (!app.requestSingleInstanceLock()) {
         });
         pet.webContents.on("will-navigate", (event) => event.preventDefault());
         pet.once("ready-to-show", () => petControl.apply());
-        pet.on("moved", () => petControl.rememberPosition());
+        pet.on("moved", () => settlePet());
         // 화면 구성이 바뀌어 기억한 자리가 사라지면 보이는 곳으로 다시 놓는다.
         for (const change of ["display-removed", "display-metrics-changed"])
           screen.on(change, () => petControl.place());

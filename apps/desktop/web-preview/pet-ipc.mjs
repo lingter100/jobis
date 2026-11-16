@@ -16,7 +16,7 @@ function authorized(event, windows, origin) {
   }
 }
 
-export function registerPetIpc({ ipcMain, getWindows, controller, origin, moveMini }) {
+export function registerPetIpc({ ipcMain, getWindows, controller, origin, moveMini, finishMiniMove = () => controller.rememberPosition() }) {
   const guarded = (run) => (event, ...args) =>
     authorized(event, getWindows(), origin) ? run(...args) : null;
   ipcMain.handle(PET_GET_CHANNEL, guarded(() => controller.state()));
@@ -25,7 +25,7 @@ export function registerPetIpc({ ipcMain, getWindows, controller, origin, moveMi
   ipcMain.handle(PET_MOVE_CHANNEL, (event, offset) => {
     const [, pet] = getWindows();
     if (!authorized(event, [pet], origin) || controller.state().mode !== "mini") return;
-    if (offset === null) return controller.rememberPosition();
+    if (offset === null) return finishMiniMove();
     if (![offset?.x, offset?.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 100)) return;
     moveMini?.(offset);
   });
