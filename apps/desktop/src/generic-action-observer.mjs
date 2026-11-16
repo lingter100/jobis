@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describeDateSegments,dateSegmentsMeta } from './generic-date-segments.mjs';
+import { describeCalendarTrigger,calendarTriggerMeta } from './generic-calendar-trigger.mjs';
 import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
 
 const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
@@ -315,6 +316,11 @@ export async function captureGenericActionPage(page, context) {
           if(rawMeta.filePickerAlias)continue;
           // 달력 격자 단추는 눌러도 넣을 날짜를 고를 수 없고, 누르면서 생긴 부수 요청이 막히면 작업이 끝난다
           // (2026-11-14 그리팅 생년월일 'Open calendar'). 화면 변화에는 포함하되 행동 후보로는 내놓지 않는다.
+          // 이름표를 읽을 수 있는 달력 단추는 날짜 칸으로 내놓는다(2026-11-16: 생년월일·재학기간이 채워지지도 물어지지도 않음). 날짜는 달력에서 골라 넣는다.
+          if(rawMeta.calendarTrigger&&rawMeta.visible){
+            const calendar=await handle.evaluate(describeCalendarTrigger).catch(()=>null);
+            if(calendar)rawMeta=calendarTriggerMeta(rawMeta,calendar);
+          }
           if(rawMeta.calendarTrigger){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           // 년·월·일 조각 칸은 묶음의 첫 조각만 하나의 날짜 칸으로 보여 주고, 나머지 조각은 행동 후보에서 뺀다.
           let segmentRaw=null;
@@ -382,6 +388,11 @@ export async function readGenericTarget(context,target) {
   if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
   const raw=await target.handle.evaluate(describeGenericElement);
   // 날짜 조각 묶음은 관찰 때와 같은 형태(하나의 날짜 칸)로 읽는다.
+  if(target.meta?.calendarDate){
+    const calendar=await target.handle.evaluate(describeCalendarTrigger);
+    genericRequire(calendar,'PC_GENERIC_ELEMENT_CHANGED');
+    return calendarTriggerMeta(raw,calendar);
+  }
   if(target.meta?.dateSegments){
     const segments=await target.handle.evaluate(describeDateSegments);
     genericRequire(segments?.first,'PC_GENERIC_ELEMENT_CHANGED');
