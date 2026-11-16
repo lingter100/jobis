@@ -39,7 +39,7 @@ const suggestion = {
   characterCount: 20,
   minimumLength: 630,
   lengthRequirementMet: false,
-  targetLength: 679,
+  targetLength: 665,
   maxLength: 700,
   reasons: ["경험 연결"],
   evidence: [],
@@ -317,7 +317,7 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
     assert.equal(aiRequests.length, 1);
     assert.equal(aiRequests[0].question, "합성 문항 후보");
     assert.equal(aiRequests[0].questionConfirmed, true);
-    await page.getByText("권장 630~700자 · 목표 679자", { exact: false }).waitFor();
+    await page.getByText("권장 630~700자 · 목표 665자", { exact: false }).waitFor();
     assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
     await page.getByRole("button", { name: "합성 후보 가져오기", exact: true }).click();
     assert.equal(await confirmed.isChecked(), false);
