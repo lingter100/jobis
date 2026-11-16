@@ -191,3 +191,6 @@ export function inquiryErrorMessage(error: unknown) {
   const details = Object.values(error.details);
   return details.length > 0 ? details.join(" ") : error.message;
 }
+
+/** 문의가 접수되면 알린다. 열려 있는 내 문의 내역이 이 신호로 목록을 다시 불러온다. */
+export const INQUIRY_SUBMITTED_EVENT = "jobis:inquiry-submitted";

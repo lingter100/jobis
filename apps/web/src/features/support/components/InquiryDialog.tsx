@@ -6,6 +6,7 @@ import { CircleCheck, CircleX } from "lucide-react";
 
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -16,6 +17,7 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { AttachmentPicker } from "@/features/support/components/AttachmentPicker";
 import {
   INQUIRY_ATTACHMENT,
+  INQUIRY_SUBMITTED_EVENT,
   INQUIRY_TYPES,
   INQUIRY_TYPE_LABEL,
   inquiryApi,
@@ -117,6 +119,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
         files,
       );
       setReceipt(result);
+      window.dispatchEvent(new Event(INQUIRY_SUBMITTED_EVENT));
     } catch (caught) {
       // 입력 내용과 요청 ID를 그대로 두어 다시 보내도 한 건만 접수된다.
       setError(inquiryErrorMessage(caught));
@@ -155,12 +158,15 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
           >
             새 문의 작성
           </button>
-          <Link
-            href={ROUTES.support("inquiry")}
-            className="flex h-9 flex-1 items-center justify-center rounded-md bg-[#1c1d22] text-[13px] font-semibold text-white hover:bg-[#33353d]"
-          >
-            내 문의 내역
-          </Link>
+          {/* 이미 내 문의 내역에 있으면 주소가 같아 이동이 없으므로, 창을 닫아 목록이 보이게 한다. */}
+          <DialogClose asChild>
+            <Link
+              href={ROUTES.support("inquiry")}
+              className="flex h-9 flex-1 items-center justify-center rounded-md bg-[#1c1d22] text-[13px] font-semibold text-white hover:bg-[#33353d]"
+            >
+              내 문의 내역
+            </Link>
+          </DialogClose>
         </div>
       </div>
     );
