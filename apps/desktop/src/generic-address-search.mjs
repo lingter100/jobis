@@ -81,6 +81,12 @@ export async function pickAddressFromSearch(page,handle,text){
   let panel=null;
   for(let count=0;count<15&&!(panel=await handle.evaluate(searchPanel,null))?.open;count++)await page.waitForTimeout(200);
   if(!panel?.open)fail('PC_GENERIC_ELEMENT_CHANGED');
+  // 시험 전용 진단: 검색 중 다른 출처로 나간 요청의 결과(상태·실패 문구)만 모은다.
+  const net=[];const debug=process.env.JOBIS_DEBUG_PAGE==='1';
+  const note=(kind,request,extra)=>{try{const url=new URL(request.url());if(url.origin!==new URL(page.url()).origin)net.push(kind+' '+request.method()+' '+url.host+url.pathname.slice(0,40)+' '+extra);}catch{}};
+  const onFailed=request=>note('failed',request,request.failure()?.errorText??''),onResponse=response=>note('response',response.request(),String(response.status()));
+  const onRequest=request=>note('request',request,request.resourceType());
+  if(debug){page.on('requestfailed',onFailed);page.on('response',onResponse);page.on('request',onRequest);}
   try{
     // 검색 창의 입력 칸에 사람이 치듯 넣고 Enter로 검색한다. 창이 열리면 입력 칸에 커서가 가 있지 않을 수 있어 직접 누른다.
     const query=page.locator('[role="dialog"]').last().locator('input[type="search"],input[type="text"],input:not([type])').first();
@@ -94,10 +100,16 @@ export async function pickAddressFromSearch(page,handle,text){
       if(!panel?.open)fail('PC_GENERIC_ELEMENT_CHANGED');
       matches=panel.results.map((item,index)=>({...item,index})).filter(item=>genericAddressKey(item.address)===wanted);
       if(panel.results.length&&count>=3)break;
+      // 검색 창이 처음 열릴 때는 검색에 쓰는 스크립트가 아직 준비되지 않아 Enter가 먹지 않을 수 있다. 결과가 없으면 한 번 더 누른다.
+      if(!panel.results.length&&(count===9||count===19))await query.press('Enter');
     }
+    // 시험 전용 진단(JOBIS_DEBUG_PAGE=1): 결과 수와 길이만 남긴다(주소 글자는 남기지 않는다).
+    if(process.env.JOBIS_DEBUG_PAGE==='1')(globalThis.__jobisAddressDebug??=[]).push({net:[...new Set(net)].slice(0,16),results:panel.results.length,matches:matches.length,wantedLength:wanted.length,
+      resultLengths:panel.results.slice(0,5).map(item=>item.address.length),queryLength:String(text).length,at:Date.now()});
     if(matches.length!==1)fail('WEB_ACTION_MATERIAL_UNCERTAIN');
     if(!await handle.evaluate(searchPanel,{pick:matches[0].index}))fail('PC_GENERIC_EXACT_INPUT_MISMATCH');
   }catch(error){await close();throw error;}
+  finally{if(debug){page.off('requestfailed',onFailed);page.off('response',onResponse);page.off('request',onRequest);}}
   await page.waitForTimeout(500);
   if((await handle.evaluate(searchPanel,null).catch(()=>null))?.open)await close();
   const shown=await handle.evaluate(element=>element.value).catch(()=>'');
