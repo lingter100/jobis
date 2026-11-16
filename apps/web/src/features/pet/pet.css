@@ -97,10 +97,18 @@ body:has(.pet-root) {
   flex-direction: column;
   gap: 4px;
   padding-bottom: 10px;
-  opacity: 0.55;
 }
-.pet-tools:hover {
-  opacity: 1;
+
+@media (hover: hover) and (pointer: fine) {
+  .pet-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pet-row:hover .pet-tools,
+  .pet-row:focus-within .pet-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .pet-tools button {
   height: 22px;
