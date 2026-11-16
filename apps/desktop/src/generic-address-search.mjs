@@ -94,14 +94,17 @@ export async function pickAddressFromSearch(page,handle,text){
     await query.pressSequentially(String(text).replace(/\s+/g,' ').trim(),{delay:30});
     await page.waitForTimeout(600);await query.press('Enter');
     let matches=[];
-    for(let count=0;count<30;count++){
+    // 검색 스크립트가 늦게 내려오는 환경이 있어 결과가 나올 때까지 길게(약 30초) 기다린다. 결과가 나오면 목록이 자리 잡을 시간만 더 둔다.
+    let firstSeen=-1;
+    for(let count=0;count<100;count++){
       await page.waitForTimeout(300);
       panel=await handle.evaluate(searchPanel,null);
       if(!panel?.open)fail('PC_GENERIC_ELEMENT_CHANGED');
       matches=panel.results.map((item,index)=>({...item,index})).filter(item=>genericAddressKey(item.address)===wanted);
-      if(panel.results.length&&count>=3)break;
-      // 검색 창이 처음 열릴 때는 검색에 쓰는 스크립트가 아직 준비되지 않아 Enter가 먹지 않을 수 있다. 결과가 없으면 한 번 더 누른다.
-      if(!panel.results.length&&(count===9||count===19))await query.press('Enter');
+      if(panel.results.length&&firstSeen<0)firstSeen=count;
+      if(firstSeen>=0&&count-firstSeen>=3)break;
+      // 검색 창이 처음 열릴 때는 검색에 쓰는 스크립트가 아직 준비되지 않아 Enter가 먹지 않을 수 있다. 결과가 없으면 3초마다 다시 누른다.
+      if(!panel.results.length&&count>0&&count%10===0)await query.press('Enter');
     }
     // 시험 전용 진단(JOBIS_DEBUG_PAGE=1): 결과 수와 길이만 남긴다(주소 글자는 남기지 않는다).
     if(process.env.JOBIS_DEBUG_PAGE==='1')(globalThis.__jobisAddressDebug??=[]).push({net:[...new Set(net)].slice(0,16),results:panel.results.length,matches:matches.length,wantedLength:wanted.length,
