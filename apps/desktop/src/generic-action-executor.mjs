@@ -242,7 +242,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         // 아래 브라우저 검사(NATIVE_CONSTRAINT)가 맡는다(2026-11-13 윈스 '희망연봉 (만원)'에 '회사 내규에 따름'을 넣은 뒤 PC_INPUT_MRS_FIELD_CHANGED로 멈춤).
         if(operation==='fill'&&meta.tag==='input'&&/\(\s*(?:만\s*)?원\s*\)|만원/.test(meta.name??''))
           genericRequire(/^[0-9][0-9,]*(?:\.[0-9]+)?$/.test(material.text.trim()),'WEB_ACTION_MATERIAL_UNCERTAIN');
-        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
+        // 달력 단추 칸은 글 칸으로 내놓았을 뿐 실제 요소는 단추나 그 단추를 감싼 요소다. 브라우저 입력 검사 대상이 아니다.
+        if(['input','textarea'].includes(meta.tag)&&!meta.calendarDate)genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
           const probe=element.cloneNode(false);probe.removeAttribute('id');probe.removeAttribute('name');probe.value=text;
           // 사이트의 공개 숫자 계약과 decimal 표시가 함께 확인된 경우만 기본 step=1을 보정한다.
           // 실제 입력칸은 바꾸지 않으며 명시 step·범위·기타 validity는 그대로 검사한다.
@@ -327,7 +328,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         // 년·월·일 조각 칸은 한 칸에 날짜 전체를 넣을 수 없어 조각별로 넣는다.
         else if(target.meta.dateSegments)await fillDateSegments(page,target.handle,material.text);
         // 달력 단추로만 받는 날짜는 달력을 열어 고른다. 연-월 선택판이면 연·월까지만 들어간다.
-        else if(target.meta.calendarDate)await pickCalendarTriggerDate(page,target.handle,material.text);
+        else if(target.meta.calendarDate)await pickCalendarTriggerDate(page,target.handle,material.text,target.meta.calendarPart);
         // '주소 찾기'로만 받는 주소는 검색 창에서 승인한 주소와 같은 결과를 고른다.
         else if(target.meta.addressSearch)await pickAddressFromSearch(page,target.handle,material.text);
         else await target.handle.fill(material.text,{timeout:5000});

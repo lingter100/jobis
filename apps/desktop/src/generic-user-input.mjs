@@ -221,7 +221,7 @@ export async function applyGenericUserInputs({page,snapshot,coverage,inputs,sign
         coverage.markUserFilled(snapshot,field.elementRef);applied++;await protocol?.recordUserInput?.(target);continue;
       }else if(target.meta.calendarDate){
         // 달력 단추 날짜 칸: 사용자가 준 날짜를 달력에서 고른다. 단추에 그 날짜가 보일 때만 끝난다.
-        await pickCalendarTriggerDate(page,target.handle,normalizeDateText(text)??text);
+        await pickCalendarTriggerDate(page,target.handle,normalizeDateText(text)??text,target.meta.calendarPart);
         coverage.markUserFilled(snapshot,field.elementRef);applied++;await protocol?.recordUserInput?.(target);continue;
       }else await target.handle.fill(text,{timeout:5000});
     }catch{continue;}

@@ -366,6 +366,7 @@ export async function captureGenericActionPage(page, context) {
           if(!meta.name.trim()&&!meta.context.trim()&&!meta.required&&meta.tag==='select'){
             descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
           }
+          const addRow=(meta,rawForCheck,handle)=>{
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),
@@ -378,8 +379,23 @@ export async function captureGenericActionPage(page, context) {
             selected:meta.tag==='select'?meta.state.labels:[],
             checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
-          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:segmentRaw??calendarRaw??rawMeta,element:row,
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:rawForCheck,element:row,
             ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
+          };
+          addRow(meta,segmentRaw??calendarRaw??rawMeta,handle);
+          // 기간을 단추 하나로 받는 칸은 종료일 칸을 하나 더 내놓는다(시작일 칸은 위에서 내놓았다). 칸의 신원이 섞이지 않게
+          // 단추만 감싼 바로 위 요소를 종료일 칸으로 쓴다. 그런 요소가 없으면 종료일 칸은 내놓지 않는다.
+          if(meta.calendarRange&&calendarRaw){
+            const wrapper=(await handle.evaluateHandle(element=>{const parent=element.parentElement;
+              return parent&&!parent.matches('[role="group"],fieldset,form,body')&&
+                parent.querySelectorAll('button,input,select,textarea,[role="button"],[role="combobox"]').length===1?parent:null;})).asElement();
+            if(wrapper){
+              acquired.add(wrapper);
+              const wrapperRaw=await wrapper.evaluate(describeGenericElement),end=await wrapper.evaluate(describeCalendarTrigger,'end').catch(()=>null);
+              if(end)addRow(calendarTriggerMeta(wrapperRaw,end),wrapperRaw,wrapper);
+              else{await wrapper.dispose();acquired.delete(wrapper);}
+            }
+          }
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
       }
     }
@@ -402,7 +418,7 @@ export async function readGenericTarget(context,target) {
     return addressSearchMeta(raw,address);
   }
   if(target.meta?.calendarDate){
-    const calendar=await target.handle.evaluate(describeCalendarTrigger);
+    const calendar=await target.handle.evaluate(describeCalendarTrigger,target.meta.calendarPart);
     genericRequire(calendar,'PC_GENERIC_ELEMENT_CHANGED');
     return calendarTriggerMeta(raw,calendar);
   }
