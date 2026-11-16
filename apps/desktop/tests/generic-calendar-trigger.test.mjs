@@ -100,3 +100,37 @@ test('달력 단추를 날짜 칸으로 읽고 달력에서 승인 날짜를 고
     assert.equal((await birth.evaluate(describeCalendarTrigger)).value,'1998-03-02');
   }finally{await snapshot?.close();await browser.close();}
 });
+
+test('단추 하나로 받는 기간 칸은 실행기 전체 경로로 시작일과 종료일을 넣는다',{timeout:30000},async()=>{
+  const {executeGenericAction}=await import('../src/generic-action-executor.mjs');
+  const {createGenericCoverage}=await import('../src/generic-action-coverage.mjs');
+  const {createGenericActionPolicy,genericHash,genericPlanDigest}=await import('../src/generic-action-policy.mjs');
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const context=await browser.newContext(),page=await context.newPage(),origin='https://example.com',coverage=createGenericCoverage();let snapshot;
+  const scope={allowedOrigin:origin,ownerId:'cpu',jobId:'cpu',siteSessionId:'cpu',assertCurrent:async()=>{}};
+  try{
+    await page.route(origin+'/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:page_html}));await page.goto(origin+'/form');
+    const policy=await createGenericActionPolicy({context,page,allowedOrigin:origin,assertCurrent:async()=>{},assertPublicUrl:async()=>{},
+      authorize:async plan=>({leaseId:plan.operationId,requestSha256:genericPlanDigest(plan),requests:[],expiresAt:new Date(Date.now()+10000).toISOString()})});
+    const keys={};
+    const fill=async(name,text,sequence)=>{
+      snapshot=await captureGenericActionPage(page,scope);await coverage.observe(snapshot,sequence);
+      const row=snapshot.observation.elements.find(item=>item.name===name);
+      // 시작일과 종료일은 관찰을 다시 해도 서로 다른 칸으로, 각자 같은 칸으로 남는다.
+      const key=coverage.field(snapshot,row.ref).fieldKey;keys[name]??=key;assert.equal(key,keys[name]);
+      const source={approved:true,ownerId:'cpu',jobId:'cpu',revision:'v1',materialRef:'profile:record:'+sequence,kind:'profile',text,sha256:genericHash(text)};
+      const receipt=await executeGenericAction({page,snapshot,action:{action:'fill',element_ref:row.ref},resolveMaterial:async()=>source,
+        checkAction:plan=>policy.checkAction(plan),journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+      await snapshot.close();snapshot=null;return receipt;
+    };
+    assert.equal((await fill('활동기간 시작일','2020-03',1)).verified,true);
+    assert.equal((await fill('활동기간 종료일','2021-12',2)).verified,true);
+    assert.equal(await page.locator('#range').textContent(),'2020. 03 - 2021. 12');
+    assert.notEqual(keys['활동기간 시작일'],keys['활동기간 종료일']);
+    // 달력 단추 둘로 받는 기간과 날짜 하나짜리 칸도 같은 경로로 들어간다.
+    assert.equal((await fill('재학기간 시작일','2015-03-02',3)).verified,true);
+    assert.equal((await fill('재학기간 종료일','2019-02-20',4)).verified,true);
+    assert.equal((await fill('생년월일 *','1998-03-15',5)).verified,true);
+    assert.equal(await page.locator('#birth').textContent(),'1998. 03. 15');
+  }finally{await snapshot?.close();await browser.close();}
+});

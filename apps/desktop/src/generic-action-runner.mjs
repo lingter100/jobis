@@ -1523,6 +1523,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     // 시험 전용 진단: 단계 모드에서만 PC_ 코드가 아닌 실행기 오류의 앞부분을 남긴다.
     if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisRunnerError=String(error?.stack??error).slice(0,1500);
     if(transportUnavailable(error))unavailableFailure=error;
+    // 시험 실행에서만: 오류 코드로 바뀌기 전의 실제 오류를 남긴다(값은 담지 않는다).
+    if(process.env.JOBIS_DEBUG_PAGE==='1')globalThis.__jobisLastFailure=String(error?.stack??error).slice(0,1500);
     const reason=stalled?'PC_INPUT_STALLED':waitTimedOut?'PC_INPUT_WAIT_TIMEOUT':genericActionFailureCode(error);
     // 보고 API도 장애일 수 있으므로 원격 보고보다 먼저 쓰기 차단·숨김·로컬 보존을 끝낸다.
     if(transportUnavailable(error))await preserve(reason);
