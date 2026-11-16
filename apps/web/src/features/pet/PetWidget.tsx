@@ -207,8 +207,7 @@ function useScene(): Scene {
     const timer = setTimeout(() => setWatch(null), 60000);
     return () => clearTimeout(timer);
   }, [endedId]);
-  const top =
-    running ?? (signedIn && endedId ? jobs.find((job) => job.id === endedId) : undefined);
+  const top = running ?? (signedIn && endedId ? jobs.find((job) => job.id === endedId) : undefined);
   // 말풍선에 회사 이름을 쓰려고 그 공고 하나만 읽는다 (전체 공고 목록은 이 작은 창에서 받지 않는다).
   const posting = useJobPosting(top?.postingId ?? null);
 
@@ -268,6 +267,14 @@ export function PetWidget() {
   const [motion, setMotion] = useState<Motion>(scene.motion);
   const [blink, setBlink] = useState(false);
   const mini = pet.state?.mode === "mini";
+  const acornDrag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const movedAcorn = useRef(false);
 
   // 상태가 바뀌면 한 번 튀어 오른 뒤 새 움직임으로 넘어간다.
   const previous = useRef(scene.motion);
@@ -345,8 +352,46 @@ export function PetWidget() {
         <button
           type="button"
           className="pet-mini"
-          onClick={() => setMode("full")}
-          title={miniNote ? `${miniNote} · 눌러서 펴기` : "비스람쥐 펴기"}
+          draggable={false}
+          onPointerDown={(event) => {
+            movedAcorn.current = false;
+            if (event.button !== 0 || !event.isPrimary || !window.jobisDesktop?.pet?.moveMini)
+              return;
+            acornDrag.current = {
+              id: event.pointerId,
+              x: event.clientX,
+              y: event.clientY,
+              startX: event.screenX,
+              startY: event.screenY,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const drag = acornDrag.current;
+            if (!drag || drag.id !== event.pointerId) return;
+            if (
+              !movedAcorn.current &&
+              Math.hypot(event.screenX - drag.startX, event.screenY - drag.startY) < 5
+            )
+              return;
+            movedAcorn.current = true;
+            void window.jobisDesktop?.pet
+              ?.moveMini?.({ x: drag.x, y: drag.y })
+              .catch(() => undefined);
+          }}
+          onLostPointerCapture={(event) => {
+            if (acornDrag.current?.id !== event.pointerId) return;
+            acornDrag.current = null;
+            if (movedAcorn.current) {
+              void window.jobisDesktop?.pet?.moveMini?.(null).catch(() => undefined);
+            }
+          }}
+          onClick={(event) => {
+            if (event.detail === 0 || !movedAcorn.current) setMode("full");
+          }}
+          title={
+            miniNote ? `${miniNote} · 눌러서 펴기, 끌어서 옮기기` : "눌러서 펴기, 끌어서 옮기기"
+          }
           aria-label={miniNote ? `${miniNote}. 비스람쥐 펴기` : "비스람쥐 펴기"}
         >
           <span

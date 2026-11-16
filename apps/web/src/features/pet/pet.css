@@ -51,7 +51,7 @@ body:has(.pet-root) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.pet-bubble b > i + * ,
+.pet-bubble b > i + *,
 .pet-bubble b {
   min-width: 0;
   overflow: hidden;
@@ -116,7 +116,7 @@ body:has(.pet-root) {
   border-color: #1c1d22;
 }
 
-/* 작게 접은 모습: 도토리만 보인다. 도토리를 누르면 펴고, 위의 손잡이로 옮긴다 */
+/* 작게 접은 모습: 도토리를 누르면 펴고, 도토리 또는 손잡이를 끌어서 옮긴다. */
 .pet-root-mini {
   align-items: center;
   gap: 4px;
@@ -142,7 +142,11 @@ body:has(.pet-root) {
   padding: 0;
   background: none;
   border: 0;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+}
+.pet-mini:active {
+  cursor: grabbing;
 }
 .pet-mini-acorn {
   position: absolute;
