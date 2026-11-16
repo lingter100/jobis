@@ -11,6 +11,7 @@ version=$(python3 infra/desktop/release_state.py reserve "$state" "$release_root
 result="$state/builds/$revision/result"
 hash=$(python3 infra/desktop/release_state.py publish-check "$result" "$release_root" "$revision" "$version")
 previous=$(readlink "$release_root/current" || true)
+previous_rollback=$(readlink "$release_root/previous" || true)
 verify_http() {
   curl --fail --silent --show-error --max-time 30 --resolve k15b103.p.ssafy.io:28443:127.0.0.1 \
     "https://k15b103.p.ssafy.io:28443/downloads/web-preview/latest.json" | cmp - "$result/latest.json" || return 1
@@ -34,6 +35,14 @@ if [[ "$(readlink "$release_root/current")" == "releases/Jobis-Web-Preview-$vers
     rm -- "$release_root/current"
   else
     printf '이전 공개 링크 확인 실패: 수동 점검이 필요합니다.\n' >&2
+  fi
+  if [[ "$previous_rollback" =~ ^releases/Jobis-Web-Preview-[0-9A-Za-z.+-]+-[0-9a-f]{8}-x64\.exe$ && -d "$release_root/$previous_rollback" ]]; then
+    ln -s "$previous_rollback" "$release_root/.previous-rollback-$$"
+    mv -Tf "$release_root/.previous-rollback-$$" "$release_root/previous"
+  elif [[ -z "$previous_rollback" ]]; then
+    rm -f -- "$release_root/previous"
+  else
+    printf '이전 롤백 링크 확인 실패: 수동 점검이 필요합니다.\n' >&2
   fi
 fi
 printf '데스크톱 게시 검증 실패: 이전 공개 버전 복구 결과를 확인하세요.\n' >&2
