@@ -263,6 +263,7 @@ export function PetWidget() {
   const scene = useScene();
   const pet = usePetWindow();
   const prefs = usePetPrefs();
+  const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [motion, setMotion] = useState<Motion>(scene.motion);
   const [blink, setBlink] = useState(false);
@@ -275,6 +276,25 @@ export function PetWidget() {
     startY: number;
   } | null>(null);
   const movedAcorn = useRef(false);
+
+  useEffect(() => {
+    const container = root.current;
+    const bridge = window.jobisDesktop?.pet;
+    if (!container || !bridge?.setInset) return;
+    const children = [...container.children];
+    if (!children.length) return;
+    const report = () => {
+      const bounds = children.map((child) => child.getBoundingClientRect());
+      const left = Math.max(0, Math.floor(Math.min(...bounds.map((item) => item.left))) - 8);
+      const top = Math.max(0, Math.floor(Math.min(...bounds.map((item) => item.top))) - 8);
+      void bridge.setInset?.({ left, top }).catch(() => undefined);
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(container);
+    children.forEach((child) => observer.observe(child));
+    report();
+    return () => observer.disconnect();
+  }, [mini, pet.ready, scene.needs, scene.say, prefs.bubble]);
 
   // 상태가 바뀌면 한 번 튀어 오른 뒤 새 움직임으로 넘어간다.
   const previous = useRef(scene.motion);
@@ -347,7 +367,7 @@ export function PetWidget() {
     : scene.say && `${scene.say.title} · ${scene.say.text}`;
   if (mini)
     return (
-      <div className="pet-root pet-root-mini">
+      <div ref={root} className="pet-root pet-root-mini">
         <div className="pet-grip" title="끌어서 옮기기" aria-hidden />
         <button
           type="button"
@@ -406,7 +426,7 @@ export function PetWidget() {
     );
 
   return (
-    <div className="pet-root">
+    <div ref={root} className="pet-root">
       {scene.needs ? (
         <PetNeedsInput key={scene.needs.jobId} needs={scene.needs} />
       ) : (

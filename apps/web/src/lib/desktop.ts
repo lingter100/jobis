@@ -32,6 +32,7 @@ declare global {
       // 다람쥐 창이 있는 앱에서만 제공한다. 권한이 없는 호출에는 null을 돌려준다.
       readonly pet?: {
         get(): Promise<PetWindowState | null>;
+        setInset?(inset: { left: number; top: number }): Promise<void>;
         moveMini?(offset: { x: number; y: number } | null): Promise<void>;
         setMode(mode: PetWindowMode): Promise<PetWindowState | null>;
         resetPosition(): Promise<PetWindowState | null>;
