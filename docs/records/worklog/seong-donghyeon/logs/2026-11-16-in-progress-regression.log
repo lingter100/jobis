@@ -1,0 +1,9 @@
+S15P31B103-402 / 2026-11-16 / 검증 출력 발췌
+기준선 기본 진입: tests1 / pass0 / fail1
+AssertionError: actual '/today', expected '/today/in-progress'
+수정 후 브라우저: tests3 / pass3 / fail0 / skipped0
+changed-file lint and typecheck passed
+Next16.4.2: Generating static pages (61/61), /today/in-progress 포함
+합성 정적 화면: desktop1460x960 / mobile390x844 / pageErrors0 / writeRequests0 / horizontalOverflow=false
+실제 개발 API 조회: 기업·직무별 대표 지원10개 / 한 지원 표시 항목 최대127개 / pageErrors0 / applicationWriteRequests0
+실제 지원서 실행·승인·저장·제출 없음, 로컬 웹만 연결

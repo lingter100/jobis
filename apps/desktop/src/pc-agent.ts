@@ -105,11 +105,14 @@ export class PcAgent {
     this.schedule(0);
   }
   async connect(){
+    if(this.device)throw new Error("PC_CONNECTION_EXISTS");
+    // 5초마다 도는 상태 확인과 겹치면 실패시키지 않고 그 확인이 끝나기를 기다린다.
+    if(this.cycling&&this.cycleIdle)await this.cycleIdle;
     if(this.device||this.cycling)throw new Error("PC_CONNECTION_EXISTS");
     this.device=await this.client.begin("Windows PC");
     try{await this.store.write("device",this.device);}catch{this.device=null;throw new Error("PC_SESSION_STORAGE_FAILED");}
     this.statusValue.connectionCode=this.device!.connectionCode;
-    this.publish("pairing","웹에서 이 연결 코드를 확인하고 연결해 주세요.");this.schedule(0);
+    this.publish("pairing","연결 코드를 만들었어요. 계정 승인을 기다리고 있어요.");this.schedule(0);
   }
   connectionUrl(){if(!this.device)throw new Error("PC_CONNECTION_MISSING");return WEB_ORIGIN+"/pc-connect/?code="+encodeURIComponent(this.device.connectionCode);}
   async readInterruptedInput(job:any){
@@ -209,10 +212,11 @@ export class PcAgent {
     try{
       await this.checkAppOwner();
       if(this.stopped)return;
-      if(!this.device){this.publish("disconnected","웹에서 문항을 확인하려면 이 PC를 연결해 주세요.");return;}
+      if(!this.device){this.publish("disconnected","자동 문항 확인·입력을 쓰려면 이 앱을 내 계정에 연결해 주세요.");return;}
       const current=await this.client.status(this.device);
       if(current.state==="pending"){
-        this.statusValue.connectionCode=this.device.connectionCode;this.publish("pairing","웹에서 연결 코드를 승인해 주세요.");return;
+        // 웹의 코드 승인 화면은 없앴다(ADR-0162). 승인은 앱 안의 연결 버튼이 로그인 계정으로 보낸다.
+        this.statusValue.connectionCode=this.device.connectionCode;this.publish("pairing","연결 승인이 아직 끝나지 않았어요. '이 앱을 내 계정에 연결'을 다시 눌러 주세요.");return;
       }
       if(current.state!=="active"||!/^\d+$/.test(current.ownerId))throw new Error("PC_DEVICE_INVALID");
       if(this.device.ownerId&&this.device.ownerId!==current.ownerId){await this.forget();return;}
@@ -220,7 +224,7 @@ export class PcAgent {
       await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
       if(this.pausedGeneric.occupied){this.publish('paused_unsaved','미저장 지원서 화면을 보관하고 있어요. 이어가거나 앱을 종료할 때까지 다른 입력 작업은 시작하지 않습니다.');return;}
-      this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
+      this.publish("ready","연결됐어요. 공고에서 문항 확인이나 자동 입력을 누르면 이 PC가 자동으로 처리합니다.");
       if(await this.executeRecheck())return;
       if(await this.executeGenericRecheck())return;
       if(await this.executeDraft())return;
