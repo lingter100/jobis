@@ -511,6 +511,8 @@ export function JobsCalendar() {
   const auth = useAuth();
   const favorites = useFavorites();
   const demo = DEMO && auth.status !== "authenticated";
+  // 담은 공고는 계정에 저장된다. 로그인하지 않은 사용자에게는 전체 공고만 보여 주고 탭도 감춘다.
+  const guest = auth.status === "guest" && !demo;
   const today = demo ? new Date(2026, 10, 11) : new Date();
   const year = today.getFullYear(),
     month = today.getMonth();
@@ -543,24 +545,26 @@ export function JobsCalendar() {
           .slice(0, 6)
       : [];
 
-  if (all)
+  if (all || guest)
     return (
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHead title="전체 공고 달력">
-          <div className="inline-flex gap-0.5" role="tablist" aria-label="달력에 보일 공고">
-            {(["담은 공고", "전체 공고"] as const).map((label, index) => (
-              <button
-                type="button"
-                role="tab"
-                key={label}
-                aria-selected={all === (index === 1)}
-                onClick={() => setAll(index === 1)}
-                className={cn(tab, all === (index === 1) && tabOn)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {!guest && (
+            <div className="inline-flex gap-0.5" role="tablist" aria-label="달력에 보일 공고">
+              {(["담은 공고", "전체 공고"] as const).map((label, index) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={label}
+                  aria-selected={all === (index === 1)}
+                  onClick={() => setAll(index === 1)}
+                  className={cn(tab, all === (index === 1) && tabOn)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <JobsTabs on="달력" />
         </PageHead>
         <RecruitCalendar bare />
