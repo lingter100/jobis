@@ -590,6 +590,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           return (journal.recordAddsAllowed??[]).filter(row=>row.pageUrl===session.page.url()&&row.key===key).length>=Math.max(0,records.size-1);})())&&
         // 값을 넣기 시작한 뒤에는 최종 제출 단추를 보여 주지 않는다. 이 작업은 제출하지 않으며(제출 권한 없음), 보이면 넣을 것이 떨어진 모델이 고른다.
         !(formStarted&&(e.tag==='button'||e.role==='button'||e.type==='submit')&&/^(?:최종\s*)?제출(?:하기)?$|^지원서\s*제출(?:하기)?$|^최종\s*지원(?:하기)?$/.test(String(e.name??'').trim()))&&
+        // 달력 단추 둘로 받는 기간의 종료일은 시작일이 들어간 뒤에만 보여 준다. 종료일을 먼저 넣으면 사이트가 시작일 달력의 이전 해 이동을 막아
+        // 시작일을 사람도 넣을 수 없게 된다(2026-11-16 그리팅 다우데이타 근무기간: 종료만 들어가고 시작일은 답해도 들어가지 않음).
+        !snapshot.targets.get(e.ref)?.meta?.calendarEndBlocked&&
         // 고르기 대신 누르기만 세 번 한 선택 칸도 다시 보여 주지 않는다(확인 필요로 남아 사용자에게 묻는다).
         !((journal.comboboxClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
           return !!field&&journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3;})())&&
@@ -721,10 +724,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 그때 기다린다(2026-11-15 그리팅 다우데이타: 81번째 판단에서 41칸을 남기고 사용자 답을 기다림. 같은 양식이 다른 실행에서는 119번째까지 감).
         if(pending.length&&leaving&&['done','needs_user_input'].includes(proposal.suggestion.action)){
           const remaining=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed'&&field.kind!=='file'&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
-            decisionObservation.elements.some(element=>element.ref===field.elementRef&&element.valuePresent===false&&element.type!=='file'));
+            // 이번 판단에 보여 주지 않았던 칸도 센다. 파일 칸만 보여 주는 단계처럼 일부만 보여 준 판단에서 모델이 넘어가려 하면, 남은 칸 수십 개를 두고
+            // 사용자 답을 기다렸고 답이 없으면 그대로 대기 시간이 끝났다(2026-11-16 그리팅 다우데이타: 미처리 34칸을 남기고 15분 대기 후 종료).
+            availableObservation.elements.some(element=>element.ref===field.elementRef&&element.valuePresent===false&&element.type!=='file'));
           const version=genericProgressVersion(coverage);journal.earlyFinishNudges??=[];
-          if(remaining.length&&journal.earlyFinishNudges.length<12&&!journal.earlyFinishNudges.some(row=>row.progressVersion===version)){
+          if(remaining.length&&journal.earlyFinishNudges.length<40&&!journal.earlyFinishNudges.some(row=>row.progressVersion===version&&row.remaining===remaining.length)){
             journal.earlyFinishNudges.push({sequence,progressVersion:version,remaining:remaining.length,writeDispatched:false});
+            // 다음 판단에는 남은 칸만 보여 준다. 그 가운데 넣을 것이 없다고 한 선택 칸은 자료 없음으로 넘어가므로 같은 자리에서 맴돌지 않는다.
+            journal.pendingReviewFocus={pageUrl:session.page.url(),refs:remaining.map(field=>field.elementRef)};
             history.push(JSON.stringify({event:'validation_feedback',result:'unreviewed_fields_remain',refs:remaining.slice(0,12).map(field=>field.elementRef),write_dispatched:false,
               instruction:'Do not finish yet. These empty fields have not been reviewed. Fill each one that has approved material, one at a time. The person will be asked for the others afterwards.'}));
             await persist('early_finish_reconsideration');await snapshot.close();snapshot=null;continue;

@@ -89,9 +89,11 @@ public class WebActionMaterialResolver {
     // - '재직 중' 체크: 저장한 재직 상태가 재직이 아니면 체크하지 않는다. '즉시 입사 가능' 체크: 대응하는 저장 항목이 없다. 둘 다 사용자에게 물었다.
     if(!file) {
       String plain=caption(Objects.toString(element.name(),""));boolean check="checkbox".equals(element.type())||"checkbox".equals(element.role());
-      require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)
+          &&materials.stream().noneMatch(m->"grade".equals(m.get("fieldKey")))),"WEB_ACTION_MATERIAL_MISSING");
       // - 어학 묶음의 '만점기준': 저장 어학에는 만점 항목이 없는데 모델이 취득 점수를 골라 넣었고, 정작 점수 칸은 값이 겹친다며 비었다(2026-11-16).
-      require(!("어학".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("만점기준","만점","만점점수","총점").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      require(!("어학".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("만점기준","만점","만점점수","총점").contains(plain)
+          &&materials.stream().noneMatch(m->"maxScore".equals(m.get("fieldKey")))),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&plain.equals("즉시입사가능")),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&Set.of("재직중","현재재직중").contains(plain)&&materials.stream().noneMatch(m->"workingStatus".equals(m.get("fieldKey"))
           &&Objects.toString(m.get("text"),"").replaceAll("\\s","").startsWith("재직"))),"WEB_ACTION_MATERIAL_MISSING");
@@ -225,13 +227,16 @@ public class WebActionMaterialResolver {
       Map.entry("entranceType",Set.of("입학구분","입학편입","입학편입구분")),Map.entry("dayOrNight",Set.of("주야간","주간야간","주야구분","주야간구분")),
       Map.entry("major",Set.of("전공","전공명","학과","학과명")),Map.entry("majorType",Set.of("전공구분","주전공")),
       Map.entry("gpaScale",Set.of("만점기준","평점만점","만점")),Map.entry("gpa",Set.of("평점","학점","취득학점")),
-      Map.entry("country",Set.of("국가","학교국가","소재국가","국가명")));
+      Map.entry("country",Set.of("국가","학교국가","소재국가","국가명")),
+      // 달력 단추 둘로 받는 기간 칸은 PC가 '재학기간 시작일'·'재학기간 종료일'로 이름을 붙인다(2026-11-16 그리팅).
+      Map.entry("startDate",Set.of("재학기간시작일","입학일","입학일자")),Map.entry("endDate",Set.of("재학기간종료일","졸업일","졸업일자","졸업예정일")));
   /** 학력 밖 구분의 흔한 칸 이름. 키는 '구분/필드'. 값이나 이력을 정하지 않는다. */
   private static final Map<String,Set<String>> SECTION_CAPTION_ALIASES=Map.ofEntries(
-      Map.entry("경력/company",Set.of("회사명","직장명","회사")),Map.entry("경력/department",Set.of("부서","부서명","근무부서")),
+      Map.entry("경력/company",Set.of("회사명","직장명","회사")),Map.entry("경력/startDate",Set.of("근무기간시작일","재직기간시작일","입사일자")),Map.entry("경력/endDate",Set.of("근무기간종료일","재직기간종료일","퇴사일자")),Map.entry("경력/department",Set.of("부서","부서명","근무부서")),
       Map.entry("경력/jobTitle",Set.of("직급","직위","직무","직급직위")),Map.entry("경력/workingStatus",Set.of("재직상태","재직구분","재직여부")),
       Map.entry("자격/name",Set.of("자격증명","자격증","자격면허명","자격증면허명")),
       Map.entry("자격/certificateNumber",Set.of("등록번호","자격증번호","취득번호","자격등록번호")),
+      Map.entry("자격/grade",Set.of("자격등급","급수")),Map.entry("어학/maxScore",Set.of("만점기준","만점점수","총점")),
       Map.entry("자격/acquiredDate",Set.of("취득일자","취득년월일")),Map.entry("자격/issuer",Set.of("발행기관","발급처","발행처")),
       Map.entry("어학/testName",Set.of("어학시험명","시험종류","시험")),Map.entry("어학/language",Set.of("외국어","외국어명","외국어종류","어학종류","언어구분")),Map.entry("어학/score",Set.of("점수","취득점수","등급","점수등급")),
       Map.entry("어학/testDate",Set.of("응시일자","시험일","취득일","취득일자")),
@@ -241,7 +246,7 @@ public class WebActionMaterialResolver {
       Map.entry("수상/description",Set.of("수상내역")),Map.entry("수상/awardedDate",Set.of("수상일자","수상년월일")),
       Map.entry("교육/name",Set.of("과정명","교육과정명","교육과정")),Map.entry("교육/organization",Set.of("기관명","교육기관명")),
       Map.entry("교육/description",Set.of("주요내용")),
-      Map.entry("기본정보/militaryStatus",Set.of("병역사항","병역구분","병역여부","군필여부")),Map.entry("기본정보/militaryServiceType",Set.of("복무형태","복무구분","역종")),
+      Map.entry("기본정보/militaryStatus",Set.of("병역사항","병역구분","병역여부","군필여부")),Map.entry("기본정보/militaryServiceType",Set.of("복무형태","복무구분","역종")),Map.entry("기본정보/militaryStartDate",Set.of("복무기간시작일","입대일자")),Map.entry("기본정보/militaryEndDate",Set.of("복무기간종료일","전역일자","제대일")),
       Map.entry("기본정보/disabilityStatus",Set.of("장애사항","장애구분")),Map.entry("기본정보/veteranStatus",Set.of("보훈사항","보훈구분","보훈대상여부")));
   /** 묶음 이름이 가리키는 이력 구분(학력 제외). 봉사·프로젝트·해외경험처럼 저장 구분이 없는 묶음은 null. */
   private static String contextSection(String context) {

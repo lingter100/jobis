@@ -76,6 +76,20 @@ public class MaterialPreviewService {
               "text",value,"sha256",FormObservationValidator.hash(value),"utf8Bytes",value.getBytes(StandardCharsets.UTF_8).length));
           if(value.isBlank())issues.add(Map.of("materialRef",id,"code","PROFILE_VALUE_EMPTY"));
         }
+        // 저장하지 않았지만 고른 항목에서 정해지는 값(자격명의 등급, 시험명의 만점)을 같은 이력의 자료로 더한다. 승인 화면에 함께 보인다.
+        var chosen=input.profile().stream().map(r->r.rowId()+":"+r.fieldKey()).collect(java.util.stream.Collectors.toSet());
+        for(var row:profile.rows()) {
+          var section=ApplicationProfileSchema.section(row.kind());
+          for(var derived:ProfileDerivedValue.of(row.kind(),row.values())) {
+            if(!chosen.contains(row.id()+":"+derived.sourceKey())||chosen.contains(row.id()+":"+derived.fieldKey())
+                ||!row.values().getOrDefault(derived.fieldKey(),"").isBlank()||selected.size()>=MAX_TEXT_MATERIALS)continue;
+            var field=section.fields().stream().filter(f->f.key().equals(derived.fieldKey())).findFirst().orElseThrow();
+            String id="profile:"+row.id()+":"+field.key(),value=derived.value();
+            selected.add(Map.of("materialRef",id,"kind","profile","rowId",row.id().toString(),"fieldKey",field.key(),
+                "revision",profile.revision(),"label",section.label()+" · "+row.title()+" · "+field.label(),
+                "text",value,"sha256",FormObservationValidator.hash(value),"utf8Bytes",value.getBytes(StandardCharsets.UTF_8).length));
+          }
+        }
       }
       for(var ref:input.answers()) {
         var doc=answers.get(owner,ref.documentId());
