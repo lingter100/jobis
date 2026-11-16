@@ -129,6 +129,9 @@ test("연결하지 못한 이유를 원인별로 안내하고, 실패한 뒤에�
       { connectError: "PC_RESPONSE_INVALID" },
       /Jobis 서버가 응답하지 않아요/,
     ],
+    ["앱의 저장 실패", { connectError: "PC_SESSION_STORAGE_FAILED" }, /앱의 보호 저장소에/],
+    ["앱의 로그인 확인 실패", { connectError: "PC_APP_SESSION_UNAVAILABLE" }, /앱의 로그인 상태를/],
+    ["그 밖의 실패", { connectError: "PC_UNKNOWN_FAILURE" }, /이 앱을 연결하지 못했어요/],
   ];
   try {
     for (const [name, options, expected] of cases) {

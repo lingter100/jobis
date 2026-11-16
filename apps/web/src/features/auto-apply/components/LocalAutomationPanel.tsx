@@ -26,6 +26,14 @@ function errorCode(error: unknown) {
   return /([A-Z][A-Z0-9_]{2,80})\s*$/.exec(message)?.[1] ?? "";
 }
 
+// 앱 안에서 난 실패. 서버나 인터넷이 아니라 앱을 다시 실행해야 풀리는 것들이다.
+const APP_FAILURES: Record<string, string> = {
+  PC_APP_SESSION_UNAVAILABLE: "앱의 로그인 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  PC_SESSION_STORAGE_FAILED:
+    "앱의 보호 저장소에 연결 정보를 저장하지 못했어요. 앱을 다시 실행해 주세요.",
+  PC_PAIRING_REQUIRED: "앱이 연결 코드를 만들지 못했어요. 앱을 다시 실행한 뒤 시도해 주세요.",
+};
+
 /** 연결하지 못한 이유를 원인별로 안내한다. 5대 제한·인터넷·서버·로그인·시도 제한을 같은 문구로 뭉치지 않는다. */
 function connectFailure(error: unknown): Failure {
   const code = errorCode(error);
@@ -43,7 +51,7 @@ function connectFailure(error: unknown): Failure {
     code.endsWith("_NOT_CONFIGURED")
   )
     return { text: SERVER_MESSAGE };
-  return { text: "이 앱을 연결하지 못했어요. 잠시 후 다시 시도해 주세요." };
+  return { text: APP_FAILURES[code] ?? "이 앱을 연결하지 못했어요. 잠시 후 다시 시도해 주세요." };
 }
 
 /** 연결 준비(10분 동안 쓰는 임시 코드)를 받는다. 이미 받아 둔 것이 있으면 그대로 쓴다. */

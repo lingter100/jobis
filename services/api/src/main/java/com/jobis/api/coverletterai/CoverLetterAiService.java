@@ -144,8 +144,9 @@ public class CoverLetterAiService {
     return maxLength > 0 ? (maxLength * 90 + 99) / 100 : 0;
   }
 
+  // AI 서비스(cover_letter.py)의 _target_length와 같은 식이어야 한다. 다르면 모든 응답이 검증에서 떨어진다.
   private static int targetLength(int maxLength) {
-    return maxLength > 0 ? (maxLength * 97 + 99) / 100 : 0;
+    return maxLength > 0 ? (maxLength * 95 + 99) / 100 : 0;
   }
 
   private static List<String> validatedTextList(
