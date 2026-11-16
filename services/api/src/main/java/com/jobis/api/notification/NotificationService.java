@@ -25,7 +25,7 @@ import org.springframework.stereotype.Service;
 public class NotificationService {
   private static final String TYPE = "FAVORITE_DEADLINE";
   private static final DateTimeFormatter DEADLINE_FORMAT =
-      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Seoul"));
+      DateTimeFormatter.ofPattern("yyyy년 M월 d일 HH:mm").withZone(ZoneId.of("Asia/Seoul"));
 
   private final JdbcTemplate jdbc;
   private final Clock clock;
@@ -160,7 +160,7 @@ public class NotificationService {
               + timing
               + " (마감: "
               + DEADLINE_FORMAT.format(deadline)
-              + " 한국시간)";
+              + ")";
       // 확인 후 즐겨찾기가 해제됐으면 생성하지 않는다. 고유 키로 여러 서버의 재실행도 중복을 막는다.
       jdbc.update(
           """
@@ -175,7 +175,7 @@ public class NotificationService {
           id,
           TYPE,
           Timestamp.from(deadline),
-          "즐겨찾기 공고 마감 알림",
+          "관심 공고 마감 알림",
           message,
           Timestamp.from(now),
           bookmark.memberId(),
