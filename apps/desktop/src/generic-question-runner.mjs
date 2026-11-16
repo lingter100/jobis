@@ -40,6 +40,10 @@ export function exactQuestionText(element) {
       originals.forEach((node,index)=>{const style=doc.defaultView.getComputedStyle(node);
         if(style.display==='none'||['hidden','collapse'].includes(style.visibility)||style.opacity==='0')copies[index].remove();});
       copy.querySelectorAll(controls+',button,a,[role="button"],summary,script,style,output,[role="status"],[role="listbox"],[role="option"],[hidden],[aria-hidden="true"]').forEach(node=>node.remove());
+      // 칸 바로 옆의 글자 수 표시('0/500', '0 / 500자')는 문항이 아니다. 그 줄을 빼고, 남는 글이 없으면 한 단계 더 바깥에서 문항을 찾는다
+      // (2026-11-16 그리팅 자소서 칸: 문항 대신 '0/500'이 이름으로 잡혀 모델이 문항으로 고르지 못했다).
+      // 복사본은 화면에 붙어 있지 않아 줄바꿈이 없으므로, 글자 수 표시만 담은 요소를 통째로 뺀다.
+      copy.querySelectorAll('*').forEach(node=>{if(/^\s*[\d,]+\s*\/\s*[\d,]+\s*(?:자|bytes?|바이트)?\s*$/i.test(node.textContent??''))node.remove();});
       const value=(copy.innerText??copy.textContent??'').trim();
       if(value&&value.length<=4000){base=value;break;}
       if(value.length>4000)break;
@@ -47,6 +51,20 @@ export function exactQuestionText(element) {
   }
   // 연결된 설명에 본문·분량 안내가 있는 경우에도 정해진 DOM 문자열만 보존한다.
   return [base,...named('aria-describedby').filter(value=>value!==base&&!base.includes(value))].filter(Boolean).join('\n');
+}
+
+/** 브라우저 안에서 실행: 이 칸 하나만 감싼 구역에 보이는 글자 수 표시('0/500')의 상한을 읽는다. 없으면 null. */
+export function displayedCounterLimit(element) {
+  const controls='input:not([type="hidden"]),textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"]';
+  let parent=element.parentElement;
+  for(let depth=0;parent&&depth<4;depth++,parent=parent.parentElement){
+    if(parent.querySelectorAll(controls).length!==1)break;
+    for(const node of parent.querySelectorAll('*')){
+      const match=/^\s*[\d,]+\s*\/\s*([\d,]+)\s*(자|bytes?|바이트)?\s*$/i.exec(node.textContent??'');
+      if(match)return {unit:/byte|바이트/i.test(match[2]??'')?'UTF8_BYTE':'UTF16',max:Number(match[1].replaceAll(',','')),basis:'displayed'};
+    }
+  }
+  return null;
 }
 
 function resultValid(result,snapshot) {
@@ -135,7 +153,8 @@ export async function runGenericQuestionTask({job,device,session,transport,asser
         const text=await target.handle.evaluate(exactQuestionText);
         if(!text||text.length>20000){reasons.add('QUESTION_TEXT_UNREADABLE');continue;}
         if(text.length>1000||target.meta.context.length>500)reasons.add('MODEL_LABEL_TRUNCATED');
-        const validLimits=target.meta.limits.filter(limit=>Number.isSafeInteger(limit.max)&&limit.max>=0&&limit.max<=1000000);
+        const counter=target.meta.limits.length?null:await target.handle.evaluate(displayedCounterLimit);
+        const validLimits=[...target.meta.limits,...(counter?[counter]:[])].filter(limit=>Number.isSafeInteger(limit.max)&&limit.max>=0&&limit.max<=1000000);
         if(validLimits.some(limit=>!['UTF16','UTF8_BYTE','UNSUPPORTED_WORD'].includes(limit.unit)))reasons.add('QUESTION_LENGTH_UNIT_UNSUPPORTED');
         const limits=validLimits.filter(limit=>['UTF16','UTF8_BYTE','UNSUPPORTED_WORD'].includes(limit.unit));
         const units=new Set(limits.map(limit=>limit.unit));
