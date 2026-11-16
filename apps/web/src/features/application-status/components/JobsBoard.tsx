@@ -449,7 +449,7 @@ export function JobsBoard() {
                     : "border-[#1c1d22] bg-[#1c1d22] text-white hover:bg-[#33353d]",
                 )}
               >
-                {jobs.saved(selected.id) ? "담기 취소" : "담기"}
+                {jobs.saved(selected.id) ? "담기 해제" : "담기"}
               </button>
             ) : (
               <Link

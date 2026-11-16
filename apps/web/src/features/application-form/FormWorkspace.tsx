@@ -276,8 +276,8 @@ function OwnedWorkspace({
     >
       <h2 className="text-[15px] font-semibold">실제 지원 문항 확인</h2>
       <p className={body}>
-        저장된 문항을 먼저 보여 드립니다. 새 확인이 필요하면 PC 앱이 지원 페이지를 읽고 모델이
-        문항을 찾아 저장합니다. 로그인이 필요할 때만 해당 채용 사이트의 로그인 화면이 열려요.
+        저장된 문항을 먼저 보여 드립니다. 새 확인이 필요하면 PC 앱이 지원 페이지를 읽고 AI가 문항을
+        찾아 저장합니다. 로그인이 필요할 때만 해당 채용 사이트의 로그인 화면이 열려요.
       </p>
       {value && (
         <div className="border-y border-[#f0f0ee] py-3">

@@ -273,7 +273,10 @@ function MemberNotifications({ sidebar = false }: { sidebar?: boolean }) {
                       {busy === item.id ? "처리 중…" : item.readAt ? "읽음" : "읽지 않음"}
                     </span>
                   </span>
-                  <span className="mt-1 text-sm font-semibold text-[#1c1d22]">{item.title}</span>
+                  {/* 제목이 위의 종류 이름과 같으면 같은 말이 두 줄로 겹치므로 한 번만 보인다. */}
+                  {item.title !== NOTIFICATION_LABELS[item.type] && (
+                    <span className="mt-1 text-sm font-semibold text-[#1c1d22]">{item.title}</span>
+                  )}
                   <span className="mt-0.5 text-[13px] leading-5 text-[#5c5e68]">
                     {item.message}
                   </span>

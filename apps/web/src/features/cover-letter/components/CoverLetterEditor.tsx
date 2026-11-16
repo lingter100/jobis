@@ -360,7 +360,7 @@ function EditorBody({
     setSuggestion(null);
     setAiMessage(
       requiresConfirmation
-        ? "모델이 찾은 문항 후보를 가져왔습니다. 자소서 문항인지와 원문·분량을 실제 지원 페이지에서 확인한 뒤 확인 완료를 선택해 주세요. 기존 답변은 그대로 두었습니다."
+        ? "AI가 찾은 문항 후보를 가져왔습니다. 자소서 문항인지와 원문·분량을 실제 지원 페이지에서 확인한 뒤 확인 완료를 선택해 주세요. 기존 답변은 그대로 두었습니다."
         : maxLength > 10_000
           ? "확인한 문항을 반영했습니다. AI 제안은 현재 최대 10,000자로 생성됩니다."
           : "확인한 실제 지원 문항을 편집기에 반영했습니다.",
@@ -440,9 +440,9 @@ function EditorBody({
       <PageHead title="자기소개서 쓰기">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="flex shrink-0">
-            <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
+            <ToolButton icon={List} label="자소서 목록" href={ROUTES.coverLetters} />
             <ToolButton icon={FolderOpen} label="불러오기" href={ROUTES.coverLetters} />
-            <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
+            <ToolButton icon={FilePlus2} label="새 자소서" href={ROUTES.coverLetterNew} />
             <ToolButton icon={Download} label="내보내기" onClick={exportDraft} />
           </div>
           <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-[#e2e2de]" />
@@ -521,7 +521,7 @@ function EditorBody({
                 onClick={() => {
                   if (
                     window.confirm(
-                      "현재 화면의 작성 내용을 바꾸고 중앙 저장본을 다시 불러올까요? 필요한 내용은 먼저 내보내 주세요.",
+                      "현재 화면의 작성 내용을 바꾸고 저장된 내용을 다시 불러올까요? 필요한 내용은 먼저 내보내 주세요.",
                     )
                   ) {
                     cancelAiRequest();
@@ -532,7 +532,7 @@ function EditorBody({
                 }}
                 className="mt-1.5 font-semibold underline underline-offset-[3px]"
               >
-                중앙 저장본 다시 불러오기
+                저장된 내용 다시 불러오기
               </button>
             )}
           </div>
@@ -629,13 +629,13 @@ function EditorBody({
               </span>
               <span role="status" className="text-xs text-[#8a8c95]">
                 {state.error
-                  ? "중앙 저장 미확인"
+                  ? "저장 여부 미확인"
                   : state.busy
-                    ? "중앙에 저장 중…"
+                    ? "저장 중…"
                     : state.dirty
                       ? "저장 대기 중"
                       : savedAt
-                        ? "중앙 저장됨"
+                        ? "저장됨"
                         : "작성 시작"}
               </span>
               <Link

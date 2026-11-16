@@ -130,11 +130,11 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
       {state.latest && (
         <div className="mb-4 rounded-md border border-[#ececea] bg-[#f6f6f4] p-3.5 text-[13px] leading-[1.6] text-[#5c5e68]">
           <p>
-            작성 중인 이력은 그대로 두었습니다. 중앙 저장본과 비교한 뒤 사용할 내용을 선택하세요.
+            작성 중인 이력은 그대로 두었습니다. 저장된 내용과 비교한 뒤 사용할 내용을 선택하세요.
           </p>
           <details className="my-3">
             <summary className="w-fit cursor-pointer hover:text-[#1c1d22]">
-              중앙 저장본 보기
+              저장된 내용 보기
             </summary>
             {state.latest.rows.map((row) => (
               <div key={row.id} className="mt-2 border-t border-[#e2e2de] py-2">
