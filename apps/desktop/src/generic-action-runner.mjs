@@ -1265,6 +1265,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'No approved file fits this attachment field. Leave it empty. Continue with other fields. This field still requires review.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
+        // 어느 칸의 목록인지 알 수 없는 선택지를 직접 누르려던 경우(앞선 검색이 목록을 열어 둔 채 남음)도 작업을 끝내지 않는다. 아무것도 쓰지 않았으므로
+        // 열린 목록을 닫고, 그 칸에 고르기(select) 동작을 쓰라고 알린 뒤 이어간다(2026-11-16 그리팅 다우데이타: 56칸을 채운 뒤 자격증명 목록의 선택지를 눌러 종료).
+        if((error?.code??error?.message)==='PC_GENERIC_OPTION_CONTROL_UNCONFIRMED'&&!authorizationAttempted&&!snapshot.used){
+          journal.optionControlRejections??=[];
+          if(journal.optionControlRejections.length<8){
+            journal.optionControlRejections.push({sequence,writeDispatched:false});
+            await session.page.keyboard.press('Escape').catch(()=>{});
+            history.push(JSON.stringify({event:'validation_feedback',result:'option_without_field',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'This option is not tied to an observed field, so it was not clicked and the open list was closed. Use the select action on the field itself. If nothing with approved material remains, respond with done.'}));
+            await persist('option_control_rejected');await snapshot.close();snapshot=null;continue;
+          }
+        }
         // 중앙이 '사용자가 해야 하는 동작'으로 거절한 글·선택 칸도 작업을 끝내지 않는다. 그 칸만 확인 필요로 남겨 사용자에게 묻고 다른 칸을 이어간다
         // (2026-11-16 그리팅 그린케미칼: 자소서 문항 글의 낱말 때문에 거절돼 41칸을 채운 뒤 작업이 끝남).
         if(error?.code==='WEB_ACTION_REQUIRES_USER'&&!authorizationAttempted&&!snapshot.used&&field&&!!userInput?.take&&
