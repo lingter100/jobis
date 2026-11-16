@@ -481,7 +481,7 @@ export function JobsBoard() {
         )}
         <div className="min-h-5 flex-1" />
         <h3 className="mb-1 text-[13px] font-semibold text-[#5c5e68]">
-          담은 공고 {savedRows.length}건
+          관심 공고 {savedRows.length}건
         </h3>
         {savedRows.slice(0, 5).map((row) => (
           <div
@@ -551,7 +551,7 @@ export function JobsCalendar() {
         <PageHead title="전체 공고 달력">
           {!guest && (
             <div className="inline-flex gap-0.5" role="tablist" aria-label="달력에 보일 공고">
-              {(["담은 공고", "전체 공고"] as const).map((label, index) => (
+              {(["관심 공고", "전체 공고"] as const).map((label, index) => (
                 <button
                   type="button"
                   role="tab"
@@ -575,7 +575,7 @@ export function JobsCalendar() {
       <section className="min-w-0 border-[#ececea] lg:border-r">
         <PageHead title={`${year}년 ${month + 1}월`}>
           <div className="inline-flex gap-0.5" role="tablist" aria-label="달력에 보일 공고">
-            {(["담은 공고", "전체 공고"] as const).map((label, index) => (
+            {(["관심 공고", "전체 공고"] as const).map((label, index) => (
               <button
                 type="button"
                 role="tab"
@@ -630,7 +630,7 @@ export function JobsCalendar() {
       </section>
       <aside className="flex min-h-0 flex-col p-[22px] lg:sticky lg:top-0 lg:h-dvh lg:self-start lg:overflow-auto">
         <h2 className="text-[19px] leading-[1.3] font-[650] tracking-[-0.01em]">다가오는 마감</h2>
-        <p className="mb-3.5 text-[#5c5e68]">담은 공고만 보입니다</p>
+        <p className="mb-3.5 text-[#5c5e68]">관심 공고만 보입니다</p>
         {week.map((row) => (
           <Link
             key={row.key}
@@ -647,8 +647,8 @@ export function JobsCalendar() {
         {week.length === 0 && (
           <p className="border-t border-[#f0f0ee] pt-3 text-[#5c5e68]">
             {status.status === "guest"
-              ? "로그인하면 담은 공고의 마감일이 보입니다."
-              : "마감이 다가오는 담은 공고가 없습니다."}
+              ? "로그인하면 관심 공고의 마감일이 보입니다."
+              : "마감이 다가오는 관심 공고가 없습니다."}
           </p>
         )}
         <Link

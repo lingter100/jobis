@@ -43,7 +43,7 @@ const MENU: Item[] = [
       { label: "목록", href: ROUTES.jobs, path: "/jobs" },
       { label: "추천", href: ROUTES.recommend, path: "/recommend" },
       { label: "달력", href: ROUTES.calendar, path: "/calendar" },
-      { label: "담은 공고", href: ROUTES.favorites, path: "/favorites" },
+      { label: "관심 공고", href: ROUTES.favorites, path: "/favorites" },
     ],
   },
   {

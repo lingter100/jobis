@@ -161,7 +161,7 @@ export function RecruitCalendar({ bare = false }: { bare?: boolean }) {
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold whitespace-nowrap hover:bg-[#f6f6f4] aria-pressed:bg-[#f1f1ee]"
             >
               <Bookmark aria-hidden className="size-3.5 text-[#5c5e68]" />
-              관심 공고
+              관심 공고만 보기
             </button>
           </div>
         </header>

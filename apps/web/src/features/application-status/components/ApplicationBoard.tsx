@@ -66,7 +66,7 @@ function useRows() {
     state.status === "guest" ? (
       <Notice>
         <div>
-          <p>로그인하면 담은 공고와 진행 중인 지원을 볼 수 있습니다.</p>
+          <p>로그인하면 관심 공고와 진행 중인 지원을 볼 수 있습니다.</p>
           <Link
             href={ROUTES.auth}
             className="mt-3 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-3.5 font-semibold text-white"
@@ -110,7 +110,7 @@ export function TodayBoard() {
           (rows.length === 0 ? (
             <Notice>
               <div>
-                <p>아직 담은 공고가 없습니다.</p>
+                <p>아직 관심 공고가 없습니다.</p>
                 <Link
                   href={ROUTES.jobs}
                   className="mt-3 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-3.5 font-semibold text-white"
