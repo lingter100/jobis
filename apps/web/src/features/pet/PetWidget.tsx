@@ -286,7 +286,12 @@ export function PetWidget() {
     const report = () => {
       const bounds = children.map((child) => child.getBoundingClientRect());
       const left = Math.max(0, Math.floor(Math.min(...bounds.map((item) => item.left))) - 8);
-      const top = Math.max(0, Math.floor(Math.min(...bounds.map((item) => item.top))) - 8);
+      const tops = bounds.map((item, index) => {
+        const child = children[index];
+        const plainPetRow = child.matches(".pet-row") && !child.querySelector(".pet-mark");
+        return item.top + (plainPetRow ? 10 : 0);
+      });
+      const top = Math.max(0, Math.floor(Math.min(...tops)) - 2);
       void bridge.setInset?.({ left, top }).catch(() => undefined);
     };
     const observer = new ResizeObserver(report);
@@ -294,7 +299,51 @@ export function PetWidget() {
     children.forEach((child) => observer.observe(child));
     report();
     return () => observer.disconnect();
-  }, [mini, pet.ready, scene.needs, scene.say, prefs.bubble]);
+  }, [mini, pet.ready, scene.needs, scene.say, prefs.bubble, motion]);
+
+  useEffect(() => {
+    const container = root.current;
+    const bridge = window.jobisDesktop?.pet;
+    if (!container || !bridge?.setInteractive) return;
+    let interactive: boolean | undefined;
+    const setInteractive = (next: boolean) => {
+      if (next === interactive) return;
+      interactive = next;
+      void bridge.setInteractive?.(next).catch(() => undefined);
+    };
+    const row = container.querySelector(".pet-row");
+    const onMove = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const hit = target?.closest(
+        ".pet-bubble, .pet-tools button, .pet-grip, .pet-dot, .pet-stage svg *, .pet-mini-acorn svg *",
+      );
+      if (row) {
+        const bounds = row.getBoundingClientRect();
+        const inside =
+          event.clientX >= bounds.left &&
+          event.clientX < bounds.right &&
+          event.clientY >= bounds.top &&
+          event.clientY < bounds.bottom;
+        row.toggleAttribute(
+          "data-tools-open",
+          Boolean((hit && row.contains(hit)) || (inside && row.hasAttribute("data-tools-open"))),
+        );
+      }
+      setInteractive(Boolean(hit || petDrag.current));
+    };
+    const onLeave = () => {
+      row?.removeAttribute("data-tools-open");
+      setInteractive(Boolean(petDrag.current));
+    };
+    window.addEventListener("mousemove", onMove);
+    document.documentElement.addEventListener("mouseleave", onLeave);
+    setInteractive(false);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      document.documentElement.removeEventListener("mouseleave", onLeave);
+      void bridge.setInteractive?.(true).catch(() => undefined);
+    };
+  }, [mini, pet.ready]);
 
   // 상태가 바뀌면 한 번 튀어 오른 뒤 새 움직임으로 넘어간다.
   const previous = useRef(scene.motion);
@@ -402,8 +451,13 @@ export function PetWidget() {
   };
   if (mini)
     return (
-      <div ref={root} className="pet-root pet-root-mini">
-        <div className="pet-grip" title="끌어서 옮기기" aria-hidden />
+      <div
+        ref={root}
+        className={
+          bridge?.setInteractive ? "pet-root pet-root-mini pet-hit-test" : "pet-root pet-root-mini"
+        }
+      >
+        <div className="pet-grip" title="끌어서 옮기기" aria-hidden {...dragHandlers} />
         <button
           type="button"
           className="pet-mini"
@@ -429,7 +483,7 @@ export function PetWidget() {
     );
 
   return (
-    <div ref={root} className="pet-root">
+    <div ref={root} className={bridge?.setInteractive ? "pet-root pet-hit-test" : "pet-root"}>
       {scene.needs ? (
         <PetNeedsInput key={scene.needs.jobId} needs={scene.needs} />
       ) : (
