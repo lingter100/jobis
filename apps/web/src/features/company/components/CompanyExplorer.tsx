@@ -20,6 +20,7 @@ import { CompanyInsights } from "@/features/company/components/CompanyInsights";
 import { CompanyBrand } from "@/features/company/components/CompanyBrand";
 import { useCompanies, type Company } from "@/features/company/api";
 import { useJobPostings } from "@/features/job-posting/api";
+import { formatDateTime } from "@/lib/date";
 
 const suggestions = ["삼성전자", "현대자동차", "네이버", "카카오", "엘지전자"];
 const tones = ["bg-[#f1f1ee] text-[#1c1d22]", "bg-[#f6f6f4] text-[#5c5e68]"];
@@ -461,7 +462,7 @@ function CompanyJobs({ company }: { company: Company }) {
             const schedule = posting.isRolling
               ? "수시채용 · 원문에서 마감 확인"
               : Number.isFinite(ends)
-                ? new Date(ends).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + " 마감"
+                ? `${formatDateTime(posting.endAt)} 마감`
                 : "마감일 확인 필요";
             return (
               <li key={posting.id} className="py-3">

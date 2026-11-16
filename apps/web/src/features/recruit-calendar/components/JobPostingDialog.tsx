@@ -252,9 +252,11 @@ function formatPeriod(posting: JobPosting) {
 }
 
 function formatDay(iso: string) {
+  // 마감 시각(formatDateTime)과 같은 "2026년 11월 16일" 꼴로 맞춘다.
   const key = toDateKey(iso);
+  const [year, month, day] = key.split("-").map(Number);
   const weekday = WEEKDAY_NAMES_KO[new Date(`${key}T00:00:00Z`).getUTCDay()];
-  return `${key.replaceAll("-", ".")}(${weekday})`;
+  return `${year}년 ${month}월 ${day}일(${weekday})`;
 }
 
 function formatMonthDay(iso: string) {
