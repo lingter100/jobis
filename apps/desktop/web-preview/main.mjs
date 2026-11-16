@@ -280,8 +280,30 @@ if (!app.requestSingleInstanceLock()) {
           const bounds = pet.getBounds();
           const { workArea } = screen.getDisplayMatching(bounds);
           const recovered = recoverPetBounds(bounds, workArea, includeEdge);
-          if (bounds.x !== recovered.x || bounds.y !== recovered.y) pet.setBounds(recovered);
-          petControl.rememberPosition();
+          if (bounds.x === recovered.x && bounds.y === recovered.y) {
+            petControl.rememberPosition();
+            return;
+          }
+
+          const mode = petControl.state().mode;
+          const inward = (position, previous, start, end) =>
+            Math.max(start, Math.min(end, position + Math.sign(position - previous) * 8));
+          const overshoot = {
+            ...recovered,
+            x: inward(recovered.x, bounds.x, workArea.x, workArea.x + workArea.width - bounds.width),
+            y: inward(recovered.y, bounds.y, workArea.y, workArea.y + workArea.height - bounds.height),
+          };
+
+          pet.setBounds(overshoot);
+          setTimeout(() => {
+            if (pet.isDestroyed() || petControl.state().mode !== mode) return;
+            const current = pet.getBounds();
+            // 사용자가 다시 옮겼거나 창 크기가 바뀌면 이전 반동을 끝낸다.
+            if (current.x !== overshoot.x || current.y !== overshoot.y ||
+                current.width !== overshoot.width || current.height !== overshoot.height) return;
+            pet.setBounds(recovered);
+            petControl.rememberPosition();
+          }, 90);
         };
         unregisterPetIpc = registerPetIpc({
           ipcMain,
