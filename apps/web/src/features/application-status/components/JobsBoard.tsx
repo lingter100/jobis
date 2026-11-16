@@ -514,9 +514,15 @@ export function JobsCalendar() {
   // 담은 공고는 계정에 저장된다. 로그인하지 않은 사용자에게는 전체 공고만 보여 주고 탭도 감춘다.
   const guest = auth.status === "guest" && !demo;
   const today = demo ? new Date(2026, 10, 11) : new Date();
-  const year = today.getFullYear(),
-    month = today.getMonth();
-  const marks = new Map<number, { ring: "warn" | "run" | "done" | "idle"; company: string }[]>();
+  // 이번 달에서 몇 달 떨어진 달을 보는지. 다음 달 이후에 마감하는 관심 공고도 달력에서 볼 수 있게 한다.
+  const [shift, setShift] = useState(0);
+  const shown = new Date(today.getFullYear(), today.getMonth() + shift, 1);
+  const year = shown.getFullYear(),
+    month = shown.getMonth();
+  const marks = new Map<
+    number,
+    { ring: "warn" | "run" | "done" | "idle"; company: string; postingId?: string }[]
+  >();
   if (demo) Object.entries(DEMO_DEADLINES).forEach(([day, mark]) => marks.set(Number(day), [mark]));
   else {
     const rings = new Map(
@@ -528,7 +534,11 @@ export function JobsCalendar() {
       if (date.getFullYear() !== year || date.getMonth() !== month) return;
       marks.set(date.getDate(), [
         ...(marks.get(date.getDate()) ?? []),
-        { ring: rings.get(item.postingId) ?? "idle", company: item.companyName },
+        {
+          ring: rings.get(item.postingId) ?? "idle",
+          company: item.companyName,
+          postingId: item.postingId,
+        },
       ]);
     });
   }
@@ -574,6 +584,32 @@ export function JobsCalendar() {
     <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px]">
       <section className="min-w-0 border-[#ececea] lg:border-r">
         <PageHead title={`${year}년 ${month + 1}월`}>
+          <div className="inline-flex items-center gap-0.5">
+            <button
+              type="button"
+              aria-label="이전 달"
+              onClick={() => setShift((value) => value - 1)}
+              className="grid size-7 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#f1f1ee] hover:text-[#1c1d22]"
+            >
+              <ChevronLeft aria-hidden className="size-4" />
+            </button>
+            <button
+              type="button"
+              disabled={shift === 0}
+              onClick={() => setShift(0)}
+              className="h-7 rounded-[5px] px-2 text-[13px] text-[#5c5e68] hover:bg-[#f1f1ee] hover:text-[#1c1d22] disabled:text-[#c4c5cb] disabled:hover:bg-transparent"
+            >
+              오늘
+            </button>
+            <button
+              type="button"
+              aria-label="다음 달"
+              onClick={() => setShift((value) => value + 1)}
+              className="grid size-7 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#f1f1ee] hover:text-[#1c1d22]"
+            >
+              <ChevronRight aria-hidden className="size-4" />
+            </button>
+          </div>
           <div className="inline-flex gap-0.5" role="tablist" aria-label="달력에 보일 공고">
             {(["관심 공고", "전체 공고"] as const).map((label, index) => (
               <button
@@ -608,20 +644,37 @@ export function JobsCalendar() {
                 <>
                   <span
                     className={cn(
-                      day === today.getDate() && "rounded bg-[#1c1d22] px-1.5 py-px text-white",
+                      shift === 0 &&
+                        day === today.getDate() &&
+                        "rounded bg-[#1c1d22] px-1.5 py-px text-white",
                     )}
                   >
                     {day}
                   </span>
-                  {(marks.get(day) ?? []).slice(0, 3).map((mark, i) => (
-                    <span
-                      key={i}
-                      className="mt-[5px] flex items-center gap-[5px] text-[12.5px] font-semibold whitespace-nowrap"
-                    >
-                      <Ring kind={mark.ring} className="size-2.5" />
-                      <span className="truncate">{mark.company}</span>
-                    </span>
-                  ))}
+                  {(marks.get(day) ?? []).slice(0, 3).map((mark, i) => {
+                    const entry = (
+                      <>
+                        <Ring kind={mark.ring} className="size-2.5" />
+                        <span className="truncate">{mark.company}</span>
+                      </>
+                    );
+                    const line =
+                      "mt-[5px] flex items-center gap-[5px] text-[12.5px] font-semibold whitespace-nowrap";
+                    // 날짜 칸에서 바로 공고로 갈 수 있게 한다. 예시 자료에는 공고 번호가 없다.
+                    return mark.postingId ? (
+                      <Link
+                        key={i}
+                        href={ROUTES.jobView(mark.postingId)}
+                        className={cn(line, "hover:underline")}
+                      >
+                        {entry}
+                      </Link>
+                    ) : (
+                      <span key={i} className={line}>
+                        {entry}
+                      </span>
+                    );
+                  })}
                 </>
               )}
             </div>
