@@ -225,7 +225,8 @@ class WebActionMaterialResolverTest {
     assertThat(WebActionMaterialResolver.captionHint(text.apply("","공인외국어시험 취득점수"))).extracting("section","fieldKey").containsExactly("어학","score");
     // 묶음 구분을 모르거나 그 구분에 없는 이름이면 정하지 않는다.
     assertThat(WebActionMaterialResolver.captionHint(text.apply("자격증명","기타사항"))).isNull();
-    assertThat(WebActionMaterialResolver.captionHint(text.apply("등급","자격증 / 면허증"))).isNull();
+    // 등급은 자격의 저장 항목이다(비워 두면 자격명에서 읽은 값이 자료로 온다).
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("등급","자격증 / 면허증"))).extracting("section","fieldKey").containsExactly("자격","grade");
     assertThat(WebActionMaterialResolver.captionHint(text.apply("참여역할","프로젝트"))).isNull();
   }
   @Test void languageNameFieldUsesTheSavedLanguageAndSkillLevelGroupDoesNot() {

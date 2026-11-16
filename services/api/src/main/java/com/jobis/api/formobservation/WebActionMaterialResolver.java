@@ -89,9 +89,11 @@ public class WebActionMaterialResolver {
     // - '재직 중' 체크: 저장한 재직 상태가 재직이 아니면 체크하지 않는다. '즉시 입사 가능' 체크: 대응하는 저장 항목이 없다. 둘 다 사용자에게 물었다.
     if(!file) {
       String plain=caption(Objects.toString(element.name(),""));boolean check="checkbox".equals(element.type())||"checkbox".equals(element.role());
-      require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      require(!("자격".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("등급","자격등급").contains(plain)
+          &&materials.stream().noneMatch(m->"grade".equals(m.get("fieldKey")))),"WEB_ACTION_MATERIAL_MISSING");
       // - 어학 묶음의 '만점기준': 저장 어학에는 만점 항목이 없는데 모델이 취득 점수를 골라 넣었고, 정작 점수 칸은 값이 겹친다며 비었다(2026-11-16).
-      require(!("어학".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("만점기준","만점","만점점수","총점").contains(plain)),"WEB_ACTION_MATERIAL_MISSING");
+      require(!("어학".equals(contextSection(Objects.toString(element.context(),"")))&&Set.of("만점기준","만점","만점점수","총점").contains(plain)
+          &&materials.stream().noneMatch(m->"maxScore".equals(m.get("fieldKey")))),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&plain.equals("즉시입사가능")),"WEB_ACTION_MATERIAL_MISSING");
       require(!(check&&Set.of("재직중","현재재직중").contains(plain)&&materials.stream().noneMatch(m->"workingStatus".equals(m.get("fieldKey"))
           &&Objects.toString(m.get("text"),"").replaceAll("\\s","").startsWith("재직"))),"WEB_ACTION_MATERIAL_MISSING");
@@ -234,6 +236,7 @@ public class WebActionMaterialResolver {
       Map.entry("경력/jobTitle",Set.of("직급","직위","직무","직급직위")),Map.entry("경력/workingStatus",Set.of("재직상태","재직구분","재직여부")),
       Map.entry("자격/name",Set.of("자격증명","자격증","자격면허명","자격증면허명")),
       Map.entry("자격/certificateNumber",Set.of("등록번호","자격증번호","취득번호","자격등록번호")),
+      Map.entry("자격/grade",Set.of("자격등급","급수")),Map.entry("어학/maxScore",Set.of("만점기준","만점점수","총점")),
       Map.entry("자격/acquiredDate",Set.of("취득일자","취득년월일")),Map.entry("자격/issuer",Set.of("발행기관","발급처","발행처")),
       Map.entry("어학/testName",Set.of("어학시험명","시험종류","시험")),Map.entry("어학/language",Set.of("외국어","외국어명","외국어종류","어학종류","언어구분")),Map.entry("어학/score",Set.of("점수","취득점수","등급","점수등급")),
       Map.entry("어학/testDate",Set.of("응시일자","시험일","취득일","취득일자")),
