@@ -169,6 +169,7 @@ jobPosting의 실제 내용을 답변에 구체적으로 반영했다면 matched
 description의 근거 ID는 posting-description, responsibilities의 N번째 항목은 responsibility-N,
 qualifications의 N번째 항목은 qualification-N, preferredQualifications의 N번째 항목은
 preferred-qualification-N이다. 제공되지 않은 ID나 단지 회사명·직무명만 언급한 경우에는 적지 않는다.
+답변에서 골라 구체적으로 다룬 항목의 ID만 적고 다루지 않은 항목의 ID는 적지 않는다.
 evidence에는 실제 사용한 경험 ID와 답변에 반영한 사실만 적는다. 정보가 부족하면 missingInformation에
 구체적으로 적고 답변에는 추측을 넣지 않는다. 같은 내용을 반복하거나 일반론으로 분량을 채우지 않는다.
 maxLength가 1 이상이면 minimumLength 이상 maxLength 이하로 쓰고 targetLength에 최대한 가깝게 맞춘다.
@@ -177,15 +178,20 @@ maxLength가 0이면 제한 미표기이므로 1,000자 이내로 간결하게 �
 """.strip()
 
 _DRAFT_INSTRUCTIONS = """
-draft에서는 먼저 문항에 답하고, 공고의 핵심 업무·자격을 파악한 뒤 관련 있는 저장 경험만 골라 그 경험이
-직무에 어떤 강점이 되는지 연결하고 입사 후 기여 방향으로 마무리한다. 관련 경험이 없으면 만들지 말고
-missingInformation에 적는다.
+draft에서는 먼저 문항에 답한다. jobPosting이 있으면 업무·자격을 모두 나열하지 말고, 저장 경험으로 가장 잘
+뒷받침할 수 있는 항목을 한두 개만 골라 깊게 연결한다. 업무(responsibilities)와 자격(qualifications)에서 먼저
+고르고 우대 사항은 그다음에 고려한다. 경험도 고른 항목에 가장 잘 맞는 하나를 중심으로 역할·행동·결과를
+구체적으로 쓰고, 다른 경험은 문항이 요구하거나 분량이 남을 때만 짧게 덧붙인다. 분량이 짧은 문항은 항목 하나와
+경험 하나에 집중한다. 문항이 특정 경험이나 역량 자체를 묻는다면 그 답을 중심에 두고 공고 연결은 짧게 한다.
+고른 경험이 직무에 어떤 강점이 되는지 연결하고 입사 후 기여 방향으로 마무리한다. 관련 경험이 없으면 만들지
+말고 missingInformation에 적는다.
 """.strip()
 
 _REVISE_INSTRUCTIONS = """
-revise에서는 currentAnswer의 사실과 의도를 유지한다. 공고와 무관한 일반 문장을 줄이고, 제공된 실제
-업무·자격과 저장 경험의 연결을 강화한다. 입력에 없는 경험이나 회사 정보를 추가하지 말고 반복 없이
-구체성을 보강한다.
+revise에서는 currentAnswer의 사실과 의도를 유지한다. 공고와 무관한 일반 문장을 줄이고, currentAnswer의 내용과
+가장 잘 맞는 실제 업무·자격 한두 개와 저장 경험의 연결을 강화한다. 공고의 모든 항목을 나열하지 않으며,
+currentAnswer가 다루지 않은 경험은 분량이 크게 부족할 때만 가장 관련 있는 하나를 덧붙인다. 입력에 없는
+경험이나 회사 정보를 추가하지 말고 반복 없이 구체성을 보강한다.
 """.strip()
 
 _CORRECTION_INSTRUCTIONS = """
@@ -326,8 +332,12 @@ def _minimum_length(max_length: int) -> int:
 
 
 def _target_length(max_length: int) -> int:
-    """상한 초과 여유를 둔 97% 생성 목표."""
-    return (max_length * 97 + 99) // 100 if max_length > 0 else 0
+    """허용 범위(90~100%)의 가운데인 95% 생성 목표.
+
+    모델은 글자 수를 어림으로 맞추므로 목표가 상한에 붙어 있으면 조금만 길어져도 초과 보정이 붙는다(EXP-0188).
+    중앙 API가 같은 식으로 다시 검사하므로 값을 바꿀 때는 CoverLetterAiService.targetLength도 함께 바꾼다.
+    """
+    return (max_length * 95 + 99) // 100 if max_length > 0 else 0
 
 
 def _allowed_requirement_ids(job_posting: CoverLetterJobPosting | None) -> set[str]:

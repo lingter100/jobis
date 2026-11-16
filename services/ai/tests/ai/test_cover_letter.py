@@ -97,7 +97,7 @@ def test_gms_responses_uses_server_config_structured_output_and_no_store():
         captured["url"] = str(request.url)
         captured["authorization"] = request.headers["authorization"]
         captured["payload"] = json.loads(request.content)
-        return httpx.Response(200, json=response_payload("가" * 78))
+        return httpx.Response(200, json=response_payload("가" * 76))
 
     client = GmsCoverLetterClient(
         "synthetic-gms-key",
@@ -117,11 +117,11 @@ def test_gms_responses_uses_server_config_structured_output_and_no_store():
     user_payload = json.loads(captured["payload"]["input"])
     assert user_payload["question"] == request_payload()["question"]
     assert user_payload["minimumLength"] == 72
-    assert user_payload["targetLength"] == 78
+    assert user_payload["targetLength"] == 76
     assert "example.com" not in json.dumps(captured["payload"])
     assert result.character_count == len(result.answer)
     assert result.minimum_length == 72
-    assert result.target_length == 78
+    assert result.target_length == 76
     assert result.evidence[0].title == "배포 자동화"
 
 
@@ -130,7 +130,7 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
 
     async def handler(request: httpx.Request):
         requests.append(request)
-        answer = "가" * 600 if len(requests) == 1 else "나" * 970
+        answer = "가" * 600 if len(requests) == 1 else "나" * 950
         return httpx.Response(200, json=response_payload(answer))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
@@ -147,15 +147,15 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
     assert correction_input["currentAnswer"] == "가" * 600
     assert correction_input["correction"]["reasons"] == ["length_below"]
     assert correction_input["correction"]["requiredMinimumLength"] == 900
-    assert correction_input["correction"]["desiredTargetLength"] == 970
+    assert correction_input["correction"]["desiredTargetLength"] == 950
     assert correction_input["correction"]["maximumLength"] == 1_000
     assert correction_input["minimumLength"] == 900
-    assert correction_input["targetLength"] == 970
+    assert correction_input["targetLength"] == 950
     assert correction_input["experiences"] == first_input["experiences"]
     assert "전체 답변을 처음부터" in correction_payload["instructions"]
     assert requests[1].extensions["timeout"]["read"] <= requests[0].extensions["timeout"]["read"]
-    assert result.answer == "나" * 970
-    assert result.character_count == 970
+    assert result.answer == "나" * 950
+    assert result.character_count == 950
     assert result.corrected is True
 
 
@@ -167,7 +167,7 @@ def test_verified_job_posting_and_experience_are_reported_without_extra_call():
         return httpx.Response(
             200,
             json=response_payload(
-                "가" * 970,
+                "가" * 950,
                 matched_requirement_ids=["posting-description", "unknown-requirement"],
             ),
         )
@@ -193,10 +193,10 @@ def test_missing_job_and_experience_connection_are_corrected_once():
     async def handler(request: httpx.Request):
         requests.append(request)
         if len(requests) == 1:
-            return httpx.Response(200, json=response_payload("가" * 970, evidence_id="unknown"))
+            return httpx.Response(200, json=response_payload("가" * 950, evidence_id="unknown"))
         return httpx.Response(
             200,
-            json=response_payload("나" * 970, matched_requirement_ids=["posting-description"]),
+            json=response_payload("나" * 950, matched_requirement_ids=["posting-description"]),
         )
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
@@ -209,8 +209,8 @@ def test_missing_job_and_experience_connection_are_corrected_once():
         "job_requirement_missing",
         "experience_connection_missing",
     ]
-    assert correction["currentAnswer"] == "가" * 970
-    assert result.answer == "나" * 970
+    assert correction["currentAnswer"] == "가" * 950
+    assert result.answer == "나" * 950
     assert result.corrected is True
 
 
@@ -220,7 +220,7 @@ def test_job_connection_failure_after_one_correction_is_not_success(caplog):
     async def handler(_request: httpx.Request):
         nonlocal calls
         calls += 1
-        return httpx.Response(200, json=response_payload("가" * 970, evidence_id="unknown"))
+        return httpx.Response(200, json=response_payload("가" * 950, evidence_id="unknown"))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=job_posting()))
@@ -239,7 +239,7 @@ def test_revise_prompt_preserves_answer_and_uses_job_specific_instructions():
 
     async def handler(request: httpx.Request):
         captured["payload"] = json.loads(request.content)
-        return httpx.Response(200, json=response_payload("가" * 78))
+        return httpx.Response(200, json=response_payload("가" * 76))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(mode="revise", currentAnswer="기존 답변"))
@@ -247,7 +247,28 @@ def test_revise_prompt_preserves_answer_and_uses_job_specific_instructions():
 
     developer = captured["payload"]["instructions"]
     assert "currentAnswer의 사실과 의도를 유지" in developer
+    assert "가장 잘 맞는 실제 업무·자격 한두 개" in developer
+    assert "공고의 모든 항목을 나열하지 않으며" in developer
     assert "입사 후 기여 방향으로 마무리" not in developer
+
+
+def test_draft_prompt_selects_best_matching_requirements_and_experience():
+    captured = {}
+
+    async def handler(request: httpx.Request):
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json=response_payload("가" * 76))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(jobPosting=job_posting()))
+    asyncio.run(client.generate(request))
+
+    developer = captured["payload"]["instructions"]
+    # 공고 항목을 전부 나열하면 근거가 얕아지고 분량이 넘치므로 가장 잘 맞는 항목과 경험만 고르게 한다.
+    assert "뒷받침할 수 있는 항목을 한두 개만 골라 깊게 연결한다" in developer
+    assert "가장 잘 맞는 하나를 중심으로 역할·행동·결과" in developer
+    assert "다루지 않은 항목의 ID는 적지 않는다" in developer
+    assert "currentAnswer의 사실과 의도를 유지" not in developer
 
 
 def test_length_correction_is_attempted_at_most_once():
@@ -328,7 +349,7 @@ def test_over_limit_answer_is_rewritten_even_when_information_is_missing():
 
 def test_overcompressed_answer_is_balanced_with_retained_core_once():
     requests = []
-    answers = ["가" * 1_034, "나" * 600, "다" * 970]
+    answers = ["가" * 1_034, "나" * 600, "다" * 950]
 
     async def handler(request: httpx.Request):
         requests.append(request)
@@ -343,8 +364,8 @@ def test_overcompressed_answer_is_balanced_with_retained_core_once():
     assert balance["currentAnswer"] == "나" * 600
     assert balance["correction"]["reasons"] == ["length_below_after_compression"]
     assert "삭제한 비핵심 내용이나 일반론은 되살리지 않는다" in balance_payload["instructions"]
-    assert result.answer == "다" * 970
-    assert result.character_count == 970
+    assert result.answer == "다" * 950
+    assert result.character_count == 950
     assert result.corrected is True
     assert len(requests) == 3
 
@@ -416,7 +437,7 @@ def test_missing_information_short_answer_is_not_expanded():
     [
         (899, 899),
         (900, 900),
-        (970, 970),
+        (950, 950),
         (1_000, 1_000),
     ],
 )
@@ -430,7 +451,7 @@ def test_displayed_limit_returns_short_answer_but_never_exceeds_maximum(answer_l
     result = asyncio.run(client.generate(request))
     assert result.character_count == expected_length
     assert result.minimum_length == 900
-    assert result.target_length == 970
+    assert result.target_length == 950
     assert result.max_length == 1_000
 
 
@@ -511,7 +532,7 @@ def test_incomplete_response_retries_once_with_larger_budget(caplog):
         "output_tokens": 2_000,
         "output_tokens_details": {"reasoning_tokens": 2_000},
     }
-    responses = [truncated, response_payload("가" * 78)]
+    responses = [truncated, response_payload("가" * 76)]
 
     async def handler(request: httpx.Request):
         requests.append(request)
@@ -528,7 +549,7 @@ def test_incomplete_response_retries_once_with_larger_budget(caplog):
 
     budgets = [json.loads(request.content)["max_output_tokens"] for request in requests]
     assert budgets == [2_000, 4_000]
-    assert result.answer == "가" * 78
+    assert result.answer == "가" * 76
     assert "primary_completion_tokens=2000" in caplog.text
     assert "recovery_completion_tokens=4000" in caplog.text
     assert "reasoning_tokens=2000" in caplog.text
@@ -563,7 +584,7 @@ def test_recovery_budget_is_reused_by_followup_content_correction():
     responses = [
         response_payload("미완성", finish_reason="length"),
         response_payload("가" * 60),
-        response_payload("나" * 78),
+        response_payload("나" * 76),
     ]
 
     async def handler(request: httpx.Request):
@@ -578,7 +599,7 @@ def test_recovery_budget_is_reused_by_followup_content_correction():
         4_000,
         4_000,
     ]
-    assert result.answer == "나" * 78
+    assert result.answer == "나" * 76
     assert result.corrected is True
 
 
@@ -804,7 +825,7 @@ def test_description_only_posting_does_not_fail_on_missing_requirement_marker():
     async def handler(_request: httpx.Request):
         nonlocal calls
         calls += 1
-        return httpx.Response(200, json=response_payload("가" * 970))
+        return httpx.Response(200, json=response_payload("가" * 950))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=job_posting()))
@@ -846,7 +867,7 @@ def test_listed_requirements_still_fail_when_none_is_matched():
     """요건 목록이 있는 공고에서는 어떤 요건과도 잇지 못한 답변을 계속 실패로 둔다."""
 
     async def handler(_request: httpx.Request):
-        return httpx.Response(200, json=response_payload("가" * 970))
+        return httpx.Response(200, json=response_payload("가" * 950))
 
     posting = job_posting() | {"qualifications": ["Python 개발 경험"]}
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
