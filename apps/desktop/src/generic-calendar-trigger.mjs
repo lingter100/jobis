@@ -38,14 +38,16 @@ export function describeCalendarTrigger(element){
   // 기간 칸의 안내 글자('입학일')는 값을 넣으면 사라진다. 이름이 넣기 전후로 달라지지 않도록 묶음 안의 순서로 '시작일'·'종료일'을 붙이고,
   // 안내 글자는 설명으로만 내놓는다.
   const part=all.length>1?(all.indexOf(element)<=0?'시작일':'종료일'):'';
-  return {name:(label.replace(/\s*\*\s*$/,'')+(part?' '+part:'')+(required?' *':'')).slice(0,200),value,required,hint:date?'':shown.slice(0,60)};
+  // 기간의 종료일인데 시작일이 아직 비어 있으면 넣지 않아야 한다(종료를 먼저 넣으면 시작일 달력이 막힌다).
+  const endBlocked=part==='종료일'&&!/\d{4}/.test(norm(all[0].innerText||all[0].textContent));
+  return {name:(label.replace(/\s*\*\s*$/,'')+(part?' '+part:'')+(required?' *':'')).slice(0,200),value,required,hint:date?'':shown.slice(0,60),endBlocked};
 }
 
 /** 관찰 메타를 날짜 칸으로 바꾼다. 달력 단추가 아니면 null. */
 export function calendarTriggerMeta(rawMeta,described){
   // 단추로 내놓으면 모델이 넣기 대신 누르기를 고른다. 글 칸(input)으로 내놓아 넣기(fill)로 다루게 한다.
   return described?{...rawMeta,tag:'input',role:'textbox',type:'date',name:described.name,state:described.value,required:described.required,
-    description:[rawMeta.description,described.hint].filter(Boolean).join(' '),calendarTrigger:false,calendarDate:true}:null;
+    description:[rawMeta.description,described.hint].filter(Boolean).join(' '),calendarTrigger:false,calendarDate:true,calendarEndBlocked:described.endBlocked}:null;
 }
 
 /** 브라우저 안에서 실행: 열린 달력 창을 읽거나(order 없음) 지시한 한 가지를 누른다. */

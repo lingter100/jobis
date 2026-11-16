@@ -63,7 +63,10 @@ test('달력 단추를 날짜 칸으로 읽고 달력에서 승인 날짜를 고
     assert.equal(await pickCalendarTriggerDate(page,birth,'1998-03-02'),'1998-03-02');
     assert.equal((await birth.evaluate(describeCalendarTrigger)).value,'1998-03-02');
     // 연-월 선택판: 승인 날짜의 연·월까지만 넣는다. 값을 넣은 뒤에도 이름은 그대로다.
+    // 기간의 종료일은 시작일이 비어 있는 동안 넣지 않는 칸으로 표시한다(종료를 먼저 넣으면 사이트가 시작일 달력을 막는다).
+    assert.deepEqual([(await from.evaluate(describeCalendarTrigger)).endBlocked,(await to.evaluate(describeCalendarTrigger)).endBlocked],[false,true]);
     assert.equal(await pickCalendarTriggerDate(page,from,'2015-03-02'),'2015-03');
+    assert.equal((await to.evaluate(describeCalendarTrigger)).endBlocked,false);
     assert.equal(await pickCalendarTriggerDate(page,to,'2019-02'),'2019-02');
     assert.deepEqual([(await from.evaluate(describeCalendarTrigger)).name,(await to.evaluate(describeCalendarTrigger)).name],['재학기간 시작일','재학기간 종료일']);
     // 일 단위 달력에 일이 없는 값, 없는 날짜는 넣지 않고 달력을 닫는다.
