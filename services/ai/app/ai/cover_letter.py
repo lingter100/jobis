@@ -1,4 +1,4 @@
-"""자소서 초안·첨삭의 SSAFY GMS Chat Completions 어댑터와 출력 검증."""
+"""자소서 초안·첨삭의 SSAFY GMS Responses 어댑터와 출력 검증."""
 
 from __future__ import annotations
 
@@ -210,8 +210,8 @@ def _usage_details(payload: object) -> tuple[int | None, int | None]:
     usage = payload.get("usage")
     if not isinstance(usage, dict):
         return None, None
-    completion_tokens = usage.get("completion_tokens")
-    details = usage.get("completion_tokens_details")
+    completion_tokens = usage.get("output_tokens", usage.get("completion_tokens"))
+    details = usage.get("output_tokens_details", usage.get("completion_tokens_details"))
     reasoning_tokens = details.get("reasoning_tokens") if isinstance(details, dict) else None
     return (
         completion_tokens if isinstance(completion_tokens, int) else None,
@@ -253,54 +253,65 @@ def _log_failure(
     )
 
 
-def _extract_message_content(payload: dict, request_id: str) -> str:
+def _extract_response_output(payload: dict, request_id: str) -> str:
     if not isinstance(payload, dict):
         _log_failure(request_id, "provider_payload", payload=payload)
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
-    choices = payload.get("choices")
-    if not isinstance(choices, list) or not choices:
-        _log_failure(request_id, "provider_choices", payload=payload)
-        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
-    choice = choices[0]
-    if not isinstance(choice, dict):
-        _log_failure(request_id, "provider_choice", payload=payload)
-        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
-    finish_reason = choice.get("finish_reason")
-    if finish_reason == "length":
+
+    status = payload.get("status")
+    incomplete_details = payload.get("incomplete_details")
+    incomplete_reason = incomplete_details.get("reason") if isinstance(incomplete_details, dict) else None
+    if status == "incomplete" and incomplete_reason == "max_output_tokens":
         _log_failure(
             request_id,
             "output_truncated",
             payload=payload,
-            finish_reason=finish_reason,
+            finish_reason=incomplete_reason,
         )
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_OUTPUT_TRUNCATED")
-    if finish_reason == "content_filter":
+    if status == "incomplete" and incomplete_reason == "content_filter":
         _log_failure(
             request_id,
             "content_filtered",
             payload=payload,
-            finish_reason=finish_reason,
+            finish_reason=incomplete_reason,
         )
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_CONTENT_FILTERED")
-    if finish_reason != "stop":
+    if status != "completed":
         _log_failure(
             request_id,
-            "finish_reason",
+            "response_status",
             payload=payload,
-            finish_reason=finish_reason,
+            finish_reason=incomplete_reason or status,
         )
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
-    message = choice.get("message")
-    if not isinstance(message, dict):
-        _log_failure(request_id, "provider_message", payload=payload, finish_reason=finish_reason)
+
+    direct = payload.get("output_text")
+    if isinstance(direct, str) and direct:
+        return direct
+
+    output = payload.get("output")
+    if not isinstance(output, list):
+        _log_failure(request_id, "provider_output", payload=payload, finish_reason=status)
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
-    if message.get("refusal"):
-        _log_failure(request_id, "content_refusal", payload=payload, finish_reason=finish_reason)
-        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_CONTENT_FILTERED")
-    content = message.get("content")
-    if isinstance(content, str) and content:
-        return content
-    _log_failure(request_id, "provider_content", payload=payload, finish_reason=finish_reason)
+    texts: list[str] = []
+    for item in output:
+        if not isinstance(item, dict) or item.get("type") != "message":
+            continue
+        content = item.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "refusal":
+                _log_failure(request_id, "content_refusal", payload=payload, finish_reason=status)
+                raise CoverLetterGenerationError(502, "COVER_LETTER_AI_CONTENT_FILTERED")
+            if part.get("type") == "output_text" and isinstance(part.get("text"), str):
+                texts.append(part["text"])
+    if texts and all(texts):
+        return "".join(texts)
+    _log_failure(request_id, "provider_content", payload=payload, finish_reason=status)
     raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
 
 
@@ -410,7 +421,7 @@ class GmsCoverLetterClient:
     def __init__(
         self,
         api_key: str,
-        model: str = "gpt-5.4-nano",
+        model: str = "gpt-6.1-sol",
         *,
         base_url: str = DEFAULT_BASE_URL,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -430,12 +441,13 @@ class GmsCoverLetterClient:
             or port not in {None, 443}
             or parsed_base_url.username
             or parsed_base_url.password
+            or parsed_base_url.path.rstrip("/") != "/gmsapi/api.openai.com/v1"
             or parsed_base_url.query
             or parsed_base_url.fragment
         ):
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_NOT_CONFIGURED")
         self.api_key = api_key.strip()
-        self.model = model.strip() or "gpt-5.4-nano"
+        self.model = model.strip() or "gpt-6.1-sol"
         self.base_url = normalized_base_url
         self.transport = transport
         self.timeout_seconds = timeout_seconds
@@ -444,7 +456,7 @@ class GmsCoverLetterClient:
     def from_environment(cls) -> GmsCoverLetterClient:
         return cls(
             os.environ.get("GMS_API_KEY", ""),
-            os.environ.get("GMS_COVER_LETTER_MODEL", "gpt-5.4-nano"),
+            os.environ.get("GMS_COVER_LETTER_MODEL", "gpt-6.1-sol"),
             base_url=os.environ.get("GMS_BASE_URL", cls.DEFAULT_BASE_URL),
         )
 
@@ -461,22 +473,17 @@ class GmsCoverLetterClient:
         return {
             "model": self.model,
             "store": False,
-            "messages": [
-                {"role": "developer", "content": instructions},
-                {
-                    "role": "user",
-                    "content": json.dumps(input_payload, ensure_ascii=False, separators=(",", ":")),
-                },
-            ],
-            "max_completion_tokens": completion_token_budget or _completion_token_budget(max_length),
-            "reasoning_effort": "low",
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
+            "instructions": instructions,
+            "input": json.dumps(input_payload, ensure_ascii=False, separators=(",", ":")),
+            "max_output_tokens": completion_token_budget or _completion_token_budget(max_length),
+            "reasoning": {"effort": "low"},
+            "text": {
+                "format": {
+                    "type": "json_schema",
                     "name": "cover_letter_suggestion",
                     "strict": True,
                     "schema": _OUTPUT_SCHEMA,
-                },
+                }
             },
         }
 
@@ -500,7 +507,7 @@ class GmsCoverLetterClient:
         request_payload = self._request_payload(input_payload, max_length, completion_token_budget)
         try:
             response = await client.post(
-                self.base_url + "/chat/completions",
+                self.base_url + "/responses",
                 headers=headers,
                 json=request_payload,
                 timeout=remaining_seconds,
@@ -536,7 +543,7 @@ class GmsCoverLetterClient:
             _log_failure(request_id, "provider_json", provider_status=response.status_code)
             raise CoverLetterGenerationError(502, "COVER_LETTER_AI_SCHEMA_MISMATCH") from None
         try:
-            raw = RawGenerationResult.model_validate_json(_extract_message_content(provider_payload, request_id))
+            raw = RawGenerationResult.model_validate_json(_extract_response_output(provider_payload, request_id))
         except (ValueError, TypeError, json.JSONDecodeError):
             _log_failure(
                 request_id,
@@ -777,7 +784,9 @@ class GmsCoverLetterClient:
                     matched_requirement_ids = ["posting-description"]
                 # 모델이 저장 경험에 필요한 정보가 없다고 밝혔으면 경험을 잇지 못한 것은 실패가 아니다.
                 # 초안과 함께 부족한 정보를 돌려줘 사용자가 무엇을 채워야 하는지 알게 한다.
-                experience_unlinked = bool(request.experiences) and not used_experience_ids and not raw.missing_information
+                experience_unlinked = (
+                    bool(request.experiences) and not used_experience_ids and not raw.missing_information
+                )
                 if allowed_requirement_ids and (not matched_requirement_ids or experience_unlinked):
                     _log_contract_failure(
                         request_id,

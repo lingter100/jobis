@@ -69,19 +69,27 @@ def response_payload(
         "matchedJobRequirementIds": matched_requirement_ids or [],
         "missingInformation": missing_information or [],
     }
+    status = "completed" if finish_reason == "stop" else "incomplete"
+    reason = {
+        "length": "max_output_tokens",
+        "content_filter": "content_filter",
+    }.get(finish_reason)
     return {
-        "id": "chatcmpl_synthetic",
-        "choices": [
+        "id": "resp_synthetic",
+        "status": status,
+        "incomplete_details": {"reason": reason} if reason else None,
+        "output": [
             {
-                "index": 0,
-                "finish_reason": finish_reason,
-                "message": {"role": "assistant", "content": json.dumps(output)},
+                "type": "message",
+                "status": "completed",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": json.dumps(output)}],
             }
         ],
     }
 
 
-def test_gms_chat_completions_uses_server_config_structured_output_and_no_store():
+def test_gms_responses_uses_server_config_structured_output_and_no_store():
     captured = {}
 
     async def handler(request: httpx.Request):
@@ -97,17 +105,16 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
     )
     result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
 
-    assert captured["url"] == "https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions"
+    assert captured["url"] == "https://gms.ssafy.io/gmsapi/api.openai.com/v1/responses"
     assert captured["authorization"] == "Bearer synthetic-gms-key"
-    assert captured["payload"]["model"] == "gpt-5.4-nano"
+    assert captured["payload"]["model"] == "gpt-6.1-sol"
     assert captured["payload"]["store"] is False
-    assert captured["payload"]["max_completion_tokens"] == 2_000
-    assert captured["payload"]["reasoning_effort"] == "low"
-    assert captured["payload"]["response_format"]["type"] == "json_schema"
-    assert captured["payload"]["response_format"]["json_schema"]["strict"] is True
+    assert captured["payload"]["max_output_tokens"] == 2_000
+    assert captured["payload"]["reasoning"] == {"effort": "low"}
+    assert captured["payload"]["text"]["format"]["type"] == "json_schema"
+    assert captured["payload"]["text"]["format"]["strict"] is True
     assert captured["calls"] == 1
-    assert [message["role"] for message in captured["payload"]["messages"]] == ["developer", "user"]
-    user_payload = json.loads(captured["payload"]["messages"][1]["content"])
+    user_payload = json.loads(captured["payload"]["input"])
     assert user_payload["question"] == request_payload()["question"]
     assert user_payload["minimumLength"] == 72
     assert user_payload["targetLength"] == 78
@@ -133,8 +140,8 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
     assert len(requests) == 2
     first_payload = json.loads(requests[0].content)
     correction_payload = json.loads(requests[1].content)
-    first_input = json.loads(first_payload["messages"][1]["content"])
-    correction_input = json.loads(correction_payload["messages"][1]["content"])
+    first_input = json.loads(first_payload["input"])
+    correction_input = json.loads(correction_payload["input"])
     assert first_input["mode"] == "draft"
     assert correction_input["mode"] == "draft"
     assert correction_input["currentAnswer"] == "가" * 600
@@ -145,7 +152,7 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
     assert correction_input["minimumLength"] == 900
     assert correction_input["targetLength"] == 970
     assert correction_input["experiences"] == first_input["experiences"]
-    assert "전체 답변을 처음부터" in correction_payload["messages"][0]["content"]
+    assert "전체 답변을 처음부터" in correction_payload["instructions"]
     assert requests[1].extensions["timeout"]["read"] <= requests[0].extensions["timeout"]["read"]
     assert result.answer == "나" * 970
     assert result.character_count == 970
@@ -171,10 +178,10 @@ def test_verified_job_posting_and_experience_are_reported_without_extra_call():
 
     assert len(requests) == 1
     provider_request = json.loads(requests[0].content)
-    provider_input = json.loads(provider_request["messages"][1]["content"])
+    provider_input = json.loads(provider_request["input"])
     assert provider_input["jobPosting"]["postingId"] == "posting-1"
     assert provider_input["jobPosting"]["description"] == job_posting()["description"]
-    assert "인터넷이나 사전 지식으로 회사를 조사" in provider_request["messages"][0]["content"]
+    assert "인터넷이나 사전 지식으로 회사를 조사" in provider_request["instructions"]
     assert result.used_experience_ids == ["experience-1"]
     assert result.matched_job_requirement_ids == ["posting-description"]
     assert result.corrected is False
@@ -197,7 +204,7 @@ def test_missing_job_and_experience_connection_are_corrected_once():
     result = asyncio.run(client.generate(request))
 
     assert len(requests) == 2
-    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    correction = json.loads(json.loads(requests[1].content)["input"])
     assert correction["correction"]["reasons"] == [
         "job_requirement_missing",
         "experience_connection_missing",
@@ -238,7 +245,7 @@ def test_revise_prompt_preserves_answer_and_uses_job_specific_instructions():
     request = CoverLetterGenerationRequest.model_validate(request_payload(mode="revise", currentAnswer="기존 답변"))
     asyncio.run(client.generate(request))
 
-    developer = captured["payload"]["messages"][0]["content"]
+    developer = captured["payload"]["instructions"]
     assert "currentAnswer의 사실과 의도를 유지" in developer
     assert "입사 후 기여 방향으로 마무리" not in developer
 
@@ -276,12 +283,12 @@ def test_over_limit_answer_is_rewritten_as_a_complete_answer_for_both_modes(mode
     result = asyncio.run(client.generate(request))
 
     provider_payload = json.loads(requests[1].content)
-    correction = json.loads(provider_payload["messages"][1]["content"])
+    correction = json.loads(provider_payload["input"])
     assert correction["correction"]["reasons"] == ["length_above"]
     assert correction["correction"]["currentCharacterCount"] == 1_034
     assert correction["mode"] == mode
-    assert "뒤 문단을 버리지 말고" in provider_payload["messages"][0]["content"]
-    assert "모든 문장과 구성 항목을 완결" in provider_payload["messages"][0]["content"]
+    assert "뒤 문단을 버리지 말고" in provider_payload["instructions"]
+    assert "모든 문장과 구성 항목을 완결" in provider_payload["instructions"]
     assert result.answer == "나" * 980
     assert result.safety_trimmed is False
     assert result.corrected is True
@@ -312,7 +319,7 @@ def test_over_limit_answer_is_rewritten_even_when_information_is_missing():
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
     result = asyncio.run(client.generate(request))
 
-    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    correction = json.loads(json.loads(requests[1].content)["input"])
     assert correction["correction"]["reasons"] == ["length_above"]
     assert result.answer == "나" * 980
     assert result.missing_information == ["구체적인 성과를 확인해 주세요."]
@@ -332,10 +339,10 @@ def test_overcompressed_answer_is_balanced_with_retained_core_once():
     result = asyncio.run(client.generate(request))
 
     balance_payload = json.loads(requests[2].content)
-    balance = json.loads(balance_payload["messages"][1]["content"])
+    balance = json.loads(balance_payload["input"])
     assert balance["currentAnswer"] == "나" * 600
     assert balance["correction"]["reasons"] == ["length_below_after_compression"]
-    assert "삭제한 비핵심 내용이나 일반론은 되살리지 않는다" in balance_payload["messages"][0]["content"]
+    assert "삭제한 비핵심 내용이나 일반론은 되살리지 않는다" in balance_payload["instructions"]
     assert result.answer == "다" * 970
     assert result.character_count == 970
     assert result.corrected is True
@@ -375,7 +382,7 @@ def test_answer_still_over_limit_after_rewrite_is_rejected_instead_of_trimmed(ca
     with caplog.at_level(logging.WARNING), pytest.raises(CoverLetterGenerationError) as error:
         asyncio.run(client.generate(request, request_id="synthetic-request"))
 
-    balance = json.loads(json.loads(requests[2].content)["messages"][1]["content"])
+    balance = json.loads(json.loads(requests[2].content)["input"])
     assert balance["correction"]["reasons"] == ["length_above_after_compression"]
     assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
     assert len(requests) == 3
@@ -497,12 +504,12 @@ def test_provider_rate_limit_is_not_retried_or_hidden():
     assert calls == 1
 
 
-def test_truncated_chat_completion_retries_once_with_larger_budget(caplog):
+def test_incomplete_response_retries_once_with_larger_budget(caplog):
     requests = []
     truncated = response_payload("미완성", finish_reason="length")
     truncated["usage"] = {
-        "completion_tokens": 2_000,
-        "completion_tokens_details": {"reasoning_tokens": 2_000},
+        "output_tokens": 2_000,
+        "output_tokens_details": {"reasoning_tokens": 2_000},
     }
     responses = [truncated, response_payload("가" * 78)]
 
@@ -519,7 +526,7 @@ def test_truncated_chat_completion_retries_once_with_larger_budget(caplog):
             )
         )
 
-    budgets = [json.loads(request.content)["max_completion_tokens"] for request in requests]
+    budgets = [json.loads(request.content)["max_output_tokens"] for request in requests]
     assert budgets == [2_000, 4_000]
     assert result.answer == "가" * 78
     assert "primary_completion_tokens=2000" in caplog.text
@@ -528,7 +535,7 @@ def test_truncated_chat_completion_retries_once_with_larger_budget(caplog):
     assert "미완성" not in caplog.text
 
 
-def test_incomplete_chat_completion_reports_truncation_after_one_recovery_without_logging_content(caplog):
+def test_incomplete_response_reports_truncation_after_one_recovery_without_logging_content(caplog):
     requests = []
 
     async def handler(request: httpx.Request):
@@ -545,9 +552,9 @@ def test_incomplete_chat_completion_reports_truncation_after_one_recovery_withou
         )
     assert error.value.status == 502
     assert error.value.code == "COVER_LETTER_AI_OUTPUT_TRUNCATED"
-    assert [json.loads(request.content)["max_completion_tokens"] for request in requests] == [2_000, 4_000]
+    assert [json.loads(request.content)["max_output_tokens"] for request in requests] == [2_000, 4_000]
     assert "request_id=00000000-0000-4000-8000-000000000001" in caplog.text
-    assert "finish_reason=length" in caplog.text
+    assert "finish_reason=max_output_tokens" in caplog.text
     assert "미완성" not in caplog.text
 
 
@@ -566,7 +573,7 @@ def test_recovery_budget_is_reused_by_followup_content_correction():
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
 
-    assert [json.loads(request.content)["max_completion_tokens"] for request in requests] == [
+    assert [json.loads(request.content)["max_output_tokens"] for request in requests] == [
         2_000,
         4_000,
         4_000,
@@ -597,7 +604,7 @@ def test_content_filter_and_refusal_are_reported_separately():
         response_payload("중단", finish_reason="content_filter"),
         response_payload("거부"),
     ]
-    responses[1]["choices"][0]["message"]["refusal"] = "synthetic refusal"
+    responses[1]["output"][0]["content"] = [{"type": "refusal", "refusal": "synthetic refusal"}]
 
     async def handler(_request: httpx.Request):
         return httpx.Response(200, json=responses.pop(0))
@@ -611,7 +618,7 @@ def test_content_filter_and_refusal_are_reported_separately():
 
 def test_schema_mismatch_and_provider_rejection_have_distinct_codes():
     invalid = response_payload("합성 답변")
-    invalid["choices"][0]["message"]["content"] = json.dumps(
+    invalid["output"][0]["content"][0]["text"] = json.dumps(
         {"answer": "합성 답변", "reasons": [], "evidence": [], "missingInformation": []}
     )
     responses = [
@@ -674,6 +681,7 @@ def test_gms_key_cannot_be_sent_to_a_non_gms_endpoint():
     invalid_endpoints = [
         "https://api.openai.com/v1",
         "http://gms.ssafy.io/v1",
+        "https://gms.ssafy.io/v1",
         "https://gms.ssafy.io:invalid/v1",
         "https://gms.ssafy.io@invalid.example/v1",
     ]
@@ -828,7 +836,7 @@ def test_reported_missing_information_returns_draft_instead_of_context_failure()
     result = asyncio.run(client.generate(request))
     # 공고 요건 연결만 한 번 보정한다. 경험 연결·분량은 지어낼 위험이 있어 보정하지 않는다.
     assert len(requests) == 2
-    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    correction = json.loads(json.loads(requests[1].content)["input"])
     assert correction["correction"]["reasons"] == ["job_requirement_missing"]
     assert result.used_experience_ids == []
     assert result.missing_information == ["지원 직무와 이어지는 경험이 저장돼 있지 않습니다."]
