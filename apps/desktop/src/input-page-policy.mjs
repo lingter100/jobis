@@ -3,6 +3,16 @@ import { inputSessionPolicy } from "./input-site-session.mjs";
 import { mrsReadRequest } from "./mrs-read-policy.mjs";
 import { inputCaptchaRequestAllowed } from './input-captcha-policy.mjs';
 
+/** 공개 로그인 클라이언트에서 확인한 요청만 수동 인증 창에 추가한다. 인증 본문은 읽지 않는다. */
+function observedGreetingLoginRequest(request, origin, target) {
+  if (origin !== 'https://radexel-hr.career.greetinghr.com' ||
+    target.href !== 'https://api.greetinghr.com/service/ats/recruit/applicant/auth/v1.0/login' ||
+    request.method() !== 'POST' || request.isNavigationRequest() ||
+    !['xhr', 'fetch'].includes(request.resourceType())) return false;
+  const source = new URL(request.frame().url());
+  return source.origin === origin && /^\/(?:ko|en)\/a\/login\/?$/.test(source.pathname);
+}
+
 /** 재조회에는 로그인 연장·사전 업로드·저장 예외가 없다. */
 export function inputReadbackRequestAllowed(request, origin) {
   return ["GET", "HEAD", "OPTIONS"].includes(request.method()) && inputPageRequestAllowed(request, origin);
@@ -22,6 +32,7 @@ export function inputLoginRequestAllowed(request, origin) {
     )
       return false;
     if(inputCaptchaRequestAllowed(request,origin))return true;
+    if(observedGreetingLoginRequest(request,origin,target))return true;
     if (request.isNavigationRequest()) return target.origin === origin;
     return (
       ["GET", "HEAD", "OPTIONS"].includes(request.method()) ||
