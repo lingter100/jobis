@@ -246,6 +246,9 @@ public class WebActionMaterialResolver {
       Map.entry("수상/description",Set.of("수상내역")),Map.entry("수상/awardedDate",Set.of("수상일자","수상년월일")),
       Map.entry("교육/name",Set.of("과정명","교육과정명","교육과정")),Map.entry("교육/organization",Set.of("기관명","교육기관명")),
       Map.entry("교육/description",Set.of("주요내용")),
+      // 기간을 달력 단추 하나로 받는 칸은 PC가 '활동기간 시작일'·'활동기간 종료일'로 나눠 내놓는다(2026-11-16 그리팅 활동기간·이수기간).
+      Map.entry("활동/startMonth",Set.of("활동기간시작일")),Map.entry("활동/endMonth",Set.of("활동기간종료일")),
+      Map.entry("교육/startMonth",Set.of("이수기간시작일","교육기간시작일")),Map.entry("교육/endMonth",Set.of("이수기간종료일","교육기간종료일")),
       Map.entry("기본정보/militaryStatus",Set.of("병역사항","병역구분","병역여부","군필여부")),Map.entry("기본정보/militaryServiceType",Set.of("복무형태","복무구분","역종")),Map.entry("기본정보/militaryStartDate",Set.of("복무기간시작일","입대일자")),Map.entry("기본정보/militaryEndDate",Set.of("복무기간종료일","전역일자","제대일")),
       Map.entry("기본정보/disabilityStatus",Set.of("장애사항","장애구분")),Map.entry("기본정보/veteranStatus",Set.of("보훈사항","보훈구분","보훈대상여부")));
   /** 묶음 이름이 가리키는 이력 구분(학력 제외). 봉사·프로젝트·해외경험처럼 저장 구분이 없는 묶음은 null. */
