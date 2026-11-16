@@ -54,6 +54,8 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
   }, [memberId]);
 
   const membership = data?.memberId === memberId ? data.value : null;
+  // 회수하면 앞서 남은 "부여했어요" 안내가 지금 상태와 어긋나므로 부여 칸을 새로 만든다.
+  const [revokes, setRevokes] = useState(0);
 
   return (
     <div className="rounded border border-[#ececea] bg-white p-5">
@@ -88,7 +90,7 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
               : "FREE 등급이에요."}
           </p>
 
-          <GrantForm memberId={memberId} onDone={reload} />
+          <GrantForm key={revokes} memberId={memberId} onDone={reload} />
 
           <h3 className="mt-6 text-sm font-semibold text-[#1c1d22]">
             이용 기간{" "}
@@ -99,7 +101,15 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
           ) : (
             <ul className="mt-1">
               {membership.periods.map((period) => (
-                <PeriodRow key={period.id} memberId={memberId} period={period} onDone={reload} />
+                <PeriodRow
+                  key={period.id}
+                  memberId={memberId}
+                  period={period}
+                  onDone={async () => {
+                    setRevokes((count) => count + 1);
+                    await reload();
+                  }}
+                />
               ))}
             </ul>
           )}
