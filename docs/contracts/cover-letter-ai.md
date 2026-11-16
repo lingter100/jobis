@@ -1,9 +1,8 @@
 # 자소서 AI 초안·첨삭 계약
 
 - 상태: 구현
-- 결정: [ADR-0091](../adr/0091-cover-letter-ai-ssafy-gms.md)
-- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md), [EXP-0173](../records/experiments/0173-cover-letter-posting-context.md)
-- Jira: 브라우저 URL 확인 실패로 신규/기존 이슈 확인·반영 대기
+- 결정: [ADR-0176](../adr/0176-cover-letter-gpt-6-1-sol-responses.md)
+- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md), [EXP-0173](../records/experiments/0173-cover-letter-posting-context.md), [EXP-0186](../records/experiments/0186-cover-letter-gpt-6-1-sol.md)
 
 ## 흐름과 권한
 
@@ -13,7 +12,7 @@
 3. 중앙 API가 공고 저장소에서 공고·직무 소속 관계와 실제 수집 원문을 확인하고, 로그인 회원의 최근 저장
    경험을 직접 조회한다. 브라우저가 회원 ID, 경험 목록, 회사 정보나 공고 원문을 지정하지 않는다.
 4. 중앙 API는 전용 서버 토큰으로 AI 서비스의 내부 경로를 호출한다.
-5. AI 서비스만 GMS 팀 키를 읽어 Chat Completions API를 `store=false`로 호출하고, 구조화 결과의 길이,
+5. AI 서비스만 GMS 팀 키를 읽어 Responses API를 `store=false`로 호출하고, 구조화 결과의 길이,
    경험 ID와 공고 근거 ID를 검사한다. 최초 답변의 분량 또는 공고·경험 연결이 부족하면 같은 사실 입력과
    기존 초안을 사용해 자동 보정한다. 최대 길이 초과 결과는 부족 정보가 있어도 전체 축약 재작성하고,
    축약 결과가 너무 짧을 때만 남은 핵심 내용을 한 번 더 보강한다.
@@ -44,7 +43,7 @@
 
 ```json
 {
-  "model": "gpt-5.4-nano",
+  "model": "gpt-6.1-sol",
   "answer": "사용자에게 미리 보여 줄 제안",
   "characterCount": 680,
   "minimumLength": 630,
@@ -112,12 +111,13 @@
 - 요청·응답 최대 256,000바이트, 중앙 API 전체 제한 시간 80초, 웹 제한 시간 90초
 - 회원별 동시 1건, API 프로세스 기준 1분당 5건. 다중 인스턴스 공통 한도는 후속 원장 연결 필요
 - 중앙 API의 사용자 경로는 위 제한에 더해 멤버십 등급별 하루 한도(초안·첨삭, KST 자정 초기화)를 AI 서비스 호출 전에 검사한다. 결과를 받았거나 모델을 호출한 뒤 실패한 요청을 센다([멤버십 계약](membership.md), ADR-0149·0157)
-- GMS 모델 기본값: `gpt-5.4-nano`
-- GMS 요청: Chat Completions API, 구조화 출력, `store=false`, reasoning effort `low`
-- GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 HTTPS `gms.ssafy.io`만 허용
+- GMS 모델 기본값: `gpt-6.1-sol`
+- GMS 요청: Responses API, `input`·`instructions`, `text.format` 구조화 출력, `store=false`, reasoning effort `low`
+- GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 이 HTTPS 호스트와 경로만 허용
 - 최초 생성, 조건부 내용 보정(축약 균형 시 최대 2회)과 출력 한도 복구는 AI 서비스의 75초 제한 시간을
   함께 사용
-- `finish_reason=length`이고 기본값보다 큰 예산을 줄 수 있으면 같은 입력을 전체 요청에서 한 번만
+- 응답 `status=incomplete`, `incomplete_details.reason=max_output_tokens`이고 기본값보다 큰 예산을 줄 수
+  있으면 같은 입력을 전체 요청에서 한 번만
   4,000토큰 이상으로 복구 호출한다. 복구 뒤 내용 보정이 필요하면 늘린 예산을 유지하되 추가 복구 호출은
   하지 않는다. 정상 호출의 기본 예산은 유지하며 최대 예산은 12,000토큰이다.
 - 출력 한도 복구 외 공급자 오류 자동 재시도·다른 모델 자동 전환 없음
@@ -146,7 +146,7 @@
 
 중앙 API는 AI 요청마다 임의 UUID 오류 ID를 만들고 `X-Request-ID` 헤더와 오류 응답의
 `details.requestId`로 반환한다. API·AI 로그에는 오류 ID, 실패 단계, 공급자 HTTP 상태,
-`finish_reason`, 출력·추론 토큰 수, 실패 단계·예외 클래스만 남기며 문항·경험·답변·공급자 오류
+Responses 상태·중단 이유, 출력·추론 토큰 수, 실패 단계·예외 클래스만 남기며 문항·경험·답변·공급자 오류
 본문은 남기지 않는다. 계약 미충족 로그에는 호출 횟수, 글자 수, 공고 근거·경험 근거·부족 정보 개수만
 추가하고 원문은 남기지 않는다. 요청 스키마 오류는 입력값과 오류 메시지를 제외한 필드 경로·오류 유형만
 최대 20개까지 기록한다.
@@ -157,8 +157,8 @@
 | 변수 | 위치 | 설명 |
 | --- | --- | --- |
 | `GMS_API_KEY` | AI 전용 환경 | SSAFY GMS 팀 키. 웹·중앙 API에 제공하지 않음 |
-| `GMS_BASE_URL` | AI 전용 환경 | 기본 GMS OpenAI 호환 주소. HTTPS `gms.ssafy.io`만 허용 |
-| `GMS_COVER_LETTER_MODEL` | AI 전용 환경 | 기본 `gpt-5.4-nano`, 필요하면 검증한 모델 ID 지정 |
+| `GMS_BASE_URL` | AI 전용 환경 | 기본 GMS OpenAI 호환 주소. HTTPS `gms.ssafy.io/gmsapi/api.openai.com/v1`만 허용 |
+| `GMS_COVER_LETTER_MODEL` | AI 전용 환경 | 기본 `gpt-6.1-sol`, 필요하면 검증한 모델 ID 지정 |
 | `COVER_LETTER_AI_INTERNAL_TOKEN` | API·AI 환경 | 두 서비스만 공유하는 환경별 32자 이상 토큰 |
 | `COVER_LETTER_AI_URL` | API 환경 | AI 내부 주소. 로컬 분리 실행은 `http://localhost:8000` |
 | `POSTING_CATALOG_URL` | API 환경 | 중앙 API가 실제 공고 상세를 조회하는 AI 공고 서비스 주소 |
