@@ -327,7 +327,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         // 년·월·일 조각 칸은 한 칸에 날짜 전체를 넣을 수 없어 조각별로 넣는다.
         else if(target.meta.dateSegments)await fillDateSegments(page,target.handle,material.text);
         // 달력 단추로만 받는 날짜는 달력을 열어 고른다. 연-월 선택판이면 연·월까지만 들어간다.
-        else if(target.meta.calendarDate)await pickCalendarTriggerDate(page,target.handle,material.text);
+        else if(target.meta.calendarDate)await pickCalendarTriggerDate(page,target.handle,material.text,target.meta.calendarPart);
         // '주소 찾기'로만 받는 주소는 검색 창에서 승인한 주소와 같은 결과를 고른다.
         else if(target.meta.addressSearch)await pickAddressFromSearch(page,target.handle,material.text);
         else await target.handle.fill(material.text,{timeout:5000});
