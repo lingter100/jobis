@@ -1,0 +1,28 @@
+2026-11-16 KST / S15P31B103-405 / TS-0117
+
+사용자 요청: develop → master 병합
+개발 검증: Jenkins develop #286 SUCCESS, 공개 release 2f26fc3facd1afe2795cc3d81d99c919d007380b
+사전 검사: git merge-tree 충돌 없음, 개발·병합 결과 tree 5113ac4055ff6aba2528112d7009b35bb3bc1791 일치
+첨부 승격 검사: dev READY 참조 23 / 차단, prod READY 참조 0 / PASS
+MR !336 merged_at 2026-11-16T15:52:43.857+09:00, squash false, develop 유지
+master SHA 6b675fdbad62637f08de82f0002216534849542a
+
+Jenkins master #13: FAILURE, duration 286264ms
+Checkout / Build images / Verify and build 이후 Backup and deploy 단계에서 중단
+DB 반영 중단: 이력 첨부가 있어 DB 단독 환경 복제를 중단합니다. 파일·키 동반 복제 절차가 필요합니다.
+ERROR: script returned exit code 1
+Finished: FAILURE
+
+실제 database-promotion.status not_applied
+source_revision 2f26fc3facd1afe2795cc3d81d99c919d007380b
+previous_revision f710b8c775fd753dc00eec7b698b0a9017b3e276
+snapshot_sha256 null / backup_sha256 null: 실제 DB dump·복원 시험·교체 전 중단
+단위 시험의 스냅샷·복원 출력은 실제 운영 DB 작업으로 집계하지 않음
+
+검사 중 개발 웹/API 정지 시 health 조회 한 번 502 Bad Gateway 관찰
+실패 처리 후 개발 서비스 자동 재개
+최종 외부 HTTPS dev web/api/ai 200/200/200, prod web/api/ai 200/200/200
+dev 공개 release 2f26fc3facd1afe2795cc3d81d99c919d007380b
+prod 공개 release f710b8c775fd753dc00eec7b698b0a9017b3e276
+후속: 자료 보존 파일·키 동반 승격 및 SQL/파일 동시 복구 절차 필요
+보호 검사·첨부 자료·암호화 키·운영 DB 변경 없음
