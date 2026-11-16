@@ -251,6 +251,13 @@ pipeline {
                 }
             }
         }
+        stage('Retention cleanup') {
+            when { branch 'develop' }
+            steps {
+                // 앱 게시가 끝난 뒤 current·previous를 다시 읽어 오래된 결과만 정리한다.
+                sh 'python3 infra/deploy/retention.py --apply --revision "$REVISION"'
+            }
+        }
     }
     post {
         always {

@@ -76,8 +76,13 @@ export async function assertGenericAttachmentAreaEmpty(target){
     const state=await scope.evaluate(region=>{
       const occupied=[...region.querySelectorAll('a[href],img,[role="status"],output')].some(item=>item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
         (item.tagName==='IMG'&&item.complete&&item.naturalWidth>0||item.tagName==='A'&&
-          (item.hasAttribute('download')||/\.(?:pdf|png|jpe?g|docx?|hwp|hwpx|zip)(?:$|[?#])/i.test(item.textContent.trim())||
-            /\bdownload\b|다운로드|첨부\s*파일/i.test(item.getAttribute('aria-label')??item.textContent))||
+          (/\.(?:pdf|png|jpe?g|docx?|hwp|hwpx|zip)(?:$|[?#])/i.test(item.textContent.trim())||
+            // 글자가 '다운로드'뿐인 링크는 회사가 올려 둔 작성 양식일 수 있다. 올린 첨부는 파일 이름을 보여 주거나 지우는 단추가 같은 줄에 있다.
+            // 그런 링크는 같은 줄(두 단계 위까지)에 단추가 있을 때만 기존 첨부로 본다
+            // (2026-11-14 그리팅 GS ITM: 이력서 묶음의 양식 내려받기 링크를 기존 첨부로 오인해 승인 이력서를 올리지 못함).
+            (item.hasAttribute('download')||/\bdownload\b|다운로드|첨부\s*파일/i.test(item.getAttribute('aria-label')??item.textContent))&&
+              (!/^(?:다운로드|내려받기|download)$/i.test(item.textContent.trim())||
+                !!(item.parentElement?.querySelector('button,[role="button"]')||item.parentElement?.parentElement?.querySelector(':scope > button,:scope > [role="button"],:scope > * > button'))))||
           (item.getAttribute('role')==='status'||item.tagName==='OUTPUT')&&
             /첨부됨|업로드\s*완료|등록된\s*파일|\battached\b|\buploaded\b/i.test(item.textContent)&&
             /[^\s./]+\.(?:pdf|png|jpe?g|docx?|hwp|hwpx|zip)(?:$|\s|[?#])/i.test(item.textContent.trim())));

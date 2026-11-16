@@ -51,33 +51,16 @@ def test_endpoint_shrinks_once_and_caches(tmp_path, monkeypatch):
     con = details.connect()
     images.rewrite(con, '<img src="https://a.com/big.png">', "http://api/")
     con.close()
-    calls = []
-
-    class FakeStream:
-        def __init__(self, *a, **k):
-            calls.append(a)
-            self.status_code, self.headers = 200, {}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def raise_for_status(self):
-            pass
-
-        def iter_bytes(self):
-            yield _png(2000, 1000)
-
-    monkeypatch.setattr(images.httpx, "stream", FakeStream)
+    _Response.routes = {"https://a.com/big.png": (200, {}, _png(2000, 1000))}
+    _Response.requested = []
+    monkeypatch.setattr(images, "PinnedHTTPS", _Connection)
     monkeypatch.setattr(images, "_addresses", lambda host: {"93.184.216.34"})
     client = TestClient(main.app)
     key = images._hash("https://a.com/big.png")
     first = client.get(f"/api/v1/images/{key}.jpg")
     second = client.get(f"/api/v1/images/{key}.jpg")
     assert first.status_code == 200 and first.headers["content-type"] == "image/jpeg"
-    assert second.content == first.content and len(calls) == 1
+    assert second.content == first.content and len(_Response.requested) == 1
     assert client.get(f"/api/v1/images/{'1' * 24}.jpg").status_code == 404
 
 
@@ -117,27 +100,35 @@ def test_old_unused_cache_files_are_pruned(tmp_path):
 
 
 class _Response:
-    """httpx.stream 대신 끼우는 가짜 응답. 주소별로 정해 둔 (상태, 헤더, 본문)을 돌려주고 요청한 주소를 적어 둔다."""
+    """고정 IP 연결 대신 끼우는 가짜 응답. 주소별 상태·헤더·본문과 요청 순서를 확인한다."""
     routes: ClassVar[dict] = {}
     requested: ClassVar[list] = []
 
-    def __init__(self, method, url, **kwargs):
-        assert kwargs.get("follow_redirects") is False  # 자동으로 따라가면 옮겨 간 주소를 확인하지 못한다
+    def __init__(self, url):
         type(self).requested.append(url)
-        self.status_code, self.headers, self.body = type(self).routes[url]
+        self.status, self.headers, body = type(self).routes[url]
+        self.body = io.BytesIO(body)
 
-    def __enter__(self):
-        return self
+    def getheader(self, name, default=None):
+        return self.headers.get(name.lower(), default)
 
-    def __exit__(self, *a):
-        return False
+    def read(self, size=-1):
+        return self.body.read(size)
 
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
 
-    def iter_bytes(self):
-        yield self.body
+class _Connection:
+    def __init__(self, host, **_kwargs):
+        self.host = host
+
+    def request(self, method, target, *, headers):
+        assert method == "GET" and headers["Accept-Encoding"] == "identity"
+        self.url = f"https://{self.host}{target}"
+
+    def getresponse(self):
+        return _Response(self.url)
+
+    def close(self):
+        pass
 
 
 @pytest.fixture
@@ -146,7 +137,7 @@ def fake_net(monkeypatch):
     dns = {"public.example": {"93.184.216.34"}, "cdn.example": {"93.184.216.35"}}
     monkeypatch.setattr(images, "_addresses", lambda host: dns[host])
     _Response.routes, _Response.requested = {}, []
-    monkeypatch.setattr(images.httpx, "stream", _Response)
+    monkeypatch.setattr(images, "PinnedHTTPS", _Connection)
     return dns, _Response
 
 
@@ -240,3 +231,20 @@ def test_redirect_chain_is_limited(tmp_path, fake_net):
     with pytest.raises(ValueError):
         images._check("https://public.example/a.png", tmp_path / "a.jpg")
     assert len(response.requested) == images.MAX_REDIRECTS + 1
+
+
+def test_image_response_limit_is_enforced_while_reading(tmp_path, monkeypatch, fake_net):
+    _, response = fake_net
+    monkeypatch.setattr(images, "MAX_SOURCE_BYTES", 3)
+    response.routes = {"https://public.example/a.png": (200, {}, b"1234")}
+    with pytest.raises(ValueError, match="너무 큼"):
+        images._check("https://public.example/a.png", tmp_path / "a.jpg")
+    assert not (tmp_path / "a.jpg").exists()
+
+
+def test_unrequested_http_compression_is_rejected(tmp_path, fake_net):
+    _, response = fake_net
+    response.routes = {"https://public.example/a.png": (200, {"content-encoding": "gzip"}, b"untrusted")}
+    with pytest.raises(ValueError, match="압축"):
+        images._check("https://public.example/a.png", tmp_path / "a.jpg")
+    assert not (tmp_path / "a.jpg").exists()

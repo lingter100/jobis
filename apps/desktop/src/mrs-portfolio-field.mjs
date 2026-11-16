@@ -26,7 +26,7 @@ export function describeMrsPortfolioControl(element,spec){
   const buttons=[...box.querySelectorAll('button')].filter(e=>e.checkVisibility()&&e.textContent.trim()==='첨부파일 추가');
   if(buttons.length!==1||!box.checkVisibility())continue;
   if(element!==files[0]&&element!==buttons[0])return null;
-  return{fileIndex:Number(urls[0].name.split('.')[2]),pickerAlias:element===buttons[0],conflictingUrl:urls[0].value!=='',label:spec.title};
+  return{fileIndex:Number(urls[0].name.split('.')[2]),pickerAlias:element===buttons[0],conflictingUrl:urls[0].value!=='',url:urls[0].value,label:spec.title};
  }
  return null;
 }

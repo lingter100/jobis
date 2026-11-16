@@ -6,7 +6,18 @@ import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsB
 import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection,mrsProfileFieldHint,mrsProfileGroupMapped,MRS_PROFILE_SECTIONS} from './mrs-complex-fields.mjs';
 import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,readRetainedMrsComplex,
  describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat,isMrsDropdownAuxiliary} from './generic-mrs-complex.mjs';
-import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
+import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto,mrsPhotoDimensions} from './mrs-photo.mjs';
+import {MRS_EDUCATION_GROUPS,mrsEducationLevels} from './mrs-education-level.mjs';
+import {MRS_LINK_KINDS,MRS_LINK_ADDRESS_SELECTOR,isMrsLinkKindOpener,mrsKnownLinkKind,pendingMrsLinkKinds,chooseMrsLinkKind} from './mrs-link-kind.mjs';
+
+/** 진단용: 사이트가 보낸 사진 multipart의 형식·크기·이름 일치 여부(사진 내용 없음). */
+async function describeMrsPhotoMultipart(body,contentType,file){
+ try{const form=await new Response(body,{headers:{'Content-Type':contentType}}).formData(),candidate=form.get('file');
+  if(!candidate||typeof candidate==='string')return {keys:[...form.keys()].slice(0,5)};
+  const bytes=Buffer.from(await candidate.arrayBuffer());let size=null;try{size=mrsPhotoDimensions(bytes,candidate.type,{ratio:false});}catch{}
+  return {keys:[...form.keys()].slice(0,5),type:candidate.type,nameMatches:candidate.name===file.name,bytes:bytes.length,...(size?{width:size.width,height:size.height}:{})};
+ }catch{return {unreadable:true};}
+}
 import {mrsQuestionCatalog,describeMrsQuestionElement} from './mrs-question-fields.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
 import {draftManifestHash} from './draft-save-runner.mjs';
@@ -77,13 +88,36 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   }catch(error){for(const bytes of recoveryFiles.values())bytes.fill(0);throw error;}
  }
  let addressLookupSource=null,searchLookupSource=null,recentSearchLookup=null,readOnlyNavigation=null;
+ /** 인증 요청 양식이 붙고 이름 있는 입력 칸이 모두 비활성인 행이면 그 행의 삭제 단추를 누른다. 돌려주는 값: 지웠으면 true. */
+ function removeMrsCertificationOnlyRow(prefix){
+  const inputs=[...document.querySelectorAll('input[name]')].filter(e=>e.name.startsWith(prefix));
+  if(!inputs.length||inputs.some(e=>!e.disabled))return false;
+  for(let box=inputs[0].parentElement;box&&box!==document.body;box=box.parentElement){
+   if(!box.querySelector('form[action*="validate-request"]'))continue;
+   const remove=[...box.children].filter(e=>e.tagName==='BUTTON'&&e.textContent.trim()==='');
+   if(remove.length!==1)continue;
+   remove[0].click();return true;
+  }
+  return false;
+ }
  async function applyComplexWithLookup(t,text,check){
   if(!['school','company','major','catalog'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
   fail(searchLookupSource===null);
   searchLookupSource={origin:MRS_ORIGIN,pageUrl:target.pageUrl,text};
   delete state.searchAuthenticationFailure;
   const authentication=watchMrsSearchAuthentication(page,searchLookupSource);
-  try{return await applyGenericMrsComplex(page,t,text,async()=>{await check();authentication.check();});}
+  try{
+   const applied=await applyGenericMrsComplex(page,t,text,async()=>{await check();authentication.check();});
+   // 성적 인증(YBM 등)을 거쳐야만 점수·응시일이 채워지는 시험은 고른 뒤 나머지 칸이 모두 비활성이 된다. 본인 인증은 앱이 대신하지 않는다.
+   // 시험명만 든 행은 사이트가 저장하지 않으므로 행을 지우고, 이 작업에서는 그 묶음에 행을 다시 만들지 않는다(2026-11-14 윈스 TOEIC).
+   const exam=/^(languageGroupAnswer.languageExamAnswers).(d+).languageExamInfo$/.exec(t.protocolBinding.name);
+   if(exam&&await page.evaluate(removeMrsCertificationOnlyRow,exam[1]+'.'+exam[2]+'.').catch(()=>false)){
+    state.certificationOnly??=[];if(!state.certificationOnly.includes(exam[1]))state.certificationOnly.push(exam[1]);
+    await persist('protocol_certification_only_row_removed');
+    throw Object.assign(Error('PC_INPUT_SEARCH_REQUIRES_REVIEW'),{searchOptions:[]});
+   }
+   return applied;
+  }
   catch(error){
    if(Array.isArray(error?.searchOptions)){state.unmatchedSearch={name:t.protocolBinding.name,options:error.searchOptions,at:Date.now()};await persist('protocol_search_unmatched');}
    try{authentication.check();}catch(authError){
@@ -239,12 +273,25 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   if(target.step==='4'&&raw.tag==='button'&&raw.type==='button'&&raw.name.trim()==='다음')return {nonActionable:true};
   // 사이트 자체의 'AI로 지원서 채우기'는 승인 자료와 무관하게 양식을 바꾸는 기능이다. 행동 후보에 넣지 않는다.
   if(raw.tag==='button'&&raw.name.trim()==='AI로 지원서 채우기')return {nonActionable:true};
+  // URL 항목의 종류 단추는 주소 칸과 한 세트다. 모델이 따로 누르지 않게 하고, 주소가 들어간 뒤 규약이 고르거나 사용자에게 묻는다.
+  if(target.step==='1'&&raw.tag==='button'&&await handle.evaluate(isMrsLinkKindOpener,MRS_LINK_ADDRESS_SELECTOR).catch(()=>false))return {nonActionable:true};
+  // 이미 저장된 URL 주소는 규약에 묶이지 않은 일반 칸이라도 저장본과 같으면 '저장된 칸'으로 둔다. 다시 넣지 않고, 변경 없는 단계 판정도 막지 않는다.
+  // 포트폴리오의 URL 칸도 같다. 저장본과 같은 값을 '비교가 필요한 기존 값'으로 두면 '다음'이 막히고 모델이 빈 행을 추가한다(2026-11-14 윈스 2단계 재실행).
+  if(raw.tag==='input'&&typeof raw.state==='string'&&raw.state!==''){
+   const name=await handle.evaluate((e,selector)=>e.matches(selector)||/^portfolioGroupAnswer\.portfolioFileAnswers\.[0-9]+\.url$/.test(e.getAttribute('name')??'')
+     ?e.getAttribute('name'):null,MRS_LINK_ADDRESS_SELECTOR).catch(()=>null);
+   if(name&&at(before,name.split('.'))===raw.state&&!(state.unboundTexts??[]).includes(raw.state))return {preserved:true,bindingSha256:draftManifestHash({name})};
+  }
   // 상단 단계 탭도 사이트가 현재 단계 저장 요청을 보낸다. 대조 경로가 있는 '다음'으로만 단계를 옮긴다.
   if(raw.tag==='button'&&await handle.evaluate(e=>e.matches('nav button[data-testid="resume-form-stepper-item"][data-step-sn]')))return {nonActionable:true};
   if(portfolioCatalog&&(raw.type==='file'||raw.tag==='button')){
    const slot=await handle.evaluate(describeMrsPortfolioControl,portfolioCatalog);
    if(slot){if(slot.pickerAlias)return{nonActionable:true};
-    fail(!slot.conflictingUrl,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+    // 포트폴리오 칸은 파일이나 URL 중 하나를 받는다. 이 작업이 넣고 확인한 승인 URL이 이미 들어 있으면 그 칸은 채워진 것이다.
+    // 파일 첨부 후보에서만 빼고 작업을 끝내지 않는다(2026-11-14 윈스 2단계). 그 밖의 값이 들어 있으면 지금처럼 멈춘다.
+    // 이전 실행에서 저장된 URL은 이 작업의 입력 목록에 없다. 화면 값이 저장본과 같으면 위의 URL 주소 칸처럼 저장된 칸으로 둔다(2026-11-14 윈스 재실행).
+    if(slot.conflictingUrl){fail((state.unboundTexts??[]).includes(slot.url)||
+      at(before,['portfolioGroupAnswer','portfolioFileAnswers',String(slot.fileIndex),'url'])===slot.url,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');return {nonActionable:true};}
     const field={kind:'FILE',label:slot.label,filePurpose:'PORTFOLIO',fileIndex:slot.fileIndex},b=mrsFileBinding(state.before.config,field);
     fail(!at(before,b.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
     return fileDescription(handle,{...raw,visible:true,name:slot.label+' '+(slot.fileIndex+1)+' 파일 첨부',context:slot.label},{...b,name:b.path.join('.'),field},includeRecorded);
@@ -331,10 +378,20 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   if(t.protocolBinding.basic)return {...t.meta,state:t.protocolBinding.basic.mode==='address'?
    await readMrsAddress(page,t.protocolBinding.basic,state.addressSelections?.[t.protocolBinding.name]):(await readMrsBasicTarget(t)).value};
   if(t.protocolBinding.photo){const upload=state.uploads[t.protocolBinding.name];fail(upload,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
-   let visible=false;const until=Date.now()+5000;
+   // 업로드 뒤 사이트가 사진을 받아 칸에 보여 주기까지 5초보다 오래 걸릴 수 있다(2026-11-13 윈스, 자른 사진). 20초까지 기다린다.
+   let visible=false;const until=Date.now()+20000;
    while(!visible&&Date.now()<until){const group=await page.locator(`[id="${t.protocolBinding.groupSn}"]`).elementHandle();
     try{visible=group&&(await group.evaluate(mrsPhotoSurface))?.empty===false;}finally{await group?.dispose();}
-    if(!visible)await wait(50);
+    if(!visible)await wait(100);
+   }
+   if(!visible){
+    // 진단: 사진 칸의 표시 구조만 남긴다(이미지 주소·사진 내용 제외).
+    const group=await page.locator(`[id="${t.protocolBinding.groupSn}"]`).elementHandle().catch(()=>null);
+    state.photoDisplayCheck={at:Date.now(),...await group?.evaluate(root=>({images:root.querySelectorAll('img').length,
+     directImages:[...root.querySelectorAll('[tabindex="0"]')].filter(box=>box.querySelector(':scope > img')).length,
+     fileInputs:root.querySelectorAll('input[type="file"]').length,unregister:!!root.querySelector('#resume-picture-unregister-button'),
+     focusBoxes:root.querySelectorAll('[tabindex="0"]').length})).catch(()=>({unreadable:true}))??{missingGroup:true}};
+    await group?.dispose();await persist('protocol_photo_display_unconfirmed').catch(()=>{});
    }
    fail(visible,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
    return {...t.meta,state:[{name:upload.name,sizeBytes:upload.size,mimeType:upload.mimeType}]};
@@ -410,6 +467,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   readOnlyNavigation=null;
   await persist('protocol_saved_stage_opened');
  }
+ /** 이 규약이 직접 확인·기록하는 요청(첨부 업로드·임시저장). '제출만 막기'에서도 규약 확인을 거쳐야 업로드를 기록한다. */
+ function ownsRequest(request){
+  try{const url=request.url();return url.startsWith(`${MRS_API}/applicant/v1/attach-file/upload/`)||!!target.saveUrl&&url===target.saveUrl;}catch{return false;}
+ }
  async function verifyRequest({request,plan,evidence}){
   if(!evidence.mrs)return null;
   const row=transfers.get(plan.operationId),endpoint=row?`${MRS_API}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=${row.binding.systemItem}`:null;
@@ -419,7 +480,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    fail(request.method()==='POST'&&!row.dispatched&&!row.prepared,'PC_GENERIC_PROTOCOL_REQUEST_REPEATED');
    const original=request.postDataBuffer(),type=request.headers()['content-type'];
    let body=original,contentType=type;
-   if(row.binding.photo)({body,contentType}=await mrsOriginalPhotoMultipart(original,type,row.material.file,row.bytes));
+   // 4:5가 아닌 원본이면 사이트가 4:5로 자른 사진을 그대로 보낸다(cropped). 보내기 직전 검사도 그에 맞춘다.
+   if(row.binding.photo){let cropped;
+    try{({body,contentType,cropped}=await mrsOriginalPhotoMultipart(original,type,row.material.file,row.bytes));}
+    catch(error){
+     // 사진 업로드를 거절한 이유를 남긴다. 사진 내용은 남기지 않고 형식·크기·이름 일치 여부만 기록한다.
+     state.photoUploadRejection={code:/^PC_[A-Z_]+$/.test(error?.message??'')?error.message:'PC_MRS_PHOTO_UNCONFIRMED',...await describeMrsPhotoMultipart(original,type,row.material.file),at:Date.now()};
+     await persist('protocol_photo_upload_rejected').catch(()=>{});throw error;
+    }
+    row.cropped=cropped===true;}
    else await verifyMrsMultipart(body,type,row.material.file,row.bytes);
    const outbound={method:()=>request.method(),url:()=>request.url(),headers:()=>({'content-type':contentType}),postDataBuffer:()=>body};
    const proof=genericMrsRequestProof(outbound,plan,{stage:'upload_file',binding:row.binding,material:row.material});row.prepared=true;
@@ -436,11 +505,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic?.label??b.label,maxLength:b.complex?.maxLength??null},meta:{platformBinding:{platform:'mrs2',name:b.name,...(b.question?{minLength:b.question.minLength}:{})}},
     ...(b.basic?{mrsBasic:b.basic}:{}),...(state.addressSelections?.[b.name]?{mrsAddress:state.addressSelections[b.name]}:{}),
     ...(b.complex?{mrsComplex:b.complex}:{}),state:{value:row.text}});
-   receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.sourceSha256});
+   receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.projectedSha256??row.sourceSha256});
   }
   const draft=buildMrsDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,
    proofFor:hash=>Object.values(state.uploads).find(u=>u.sha256===hash),
-   siteDefaults:state.recovery?.accepted?state.recovery.initialDefaults:{}});
+   siteDefaults:state.recovery?.accepted?state.recovery.initialDefaults:{},
+   userPaths:Object.values(state.userFields??{}).map(row=>row.path),approvedTexts:state.unboundTexts??[]});
   state.draft={before:draft.before,after:draft.after,fields:draft.private.fields,assignedRows:draft.private.assignedRows,
    unverifiedSiteDefaults:draft.private.siteDefaults,
    bodySha256:genericHash(body),preservedBaselineSha256:draftManifestHash(state.before),originalPreserved:true,submissionAuthorized:false};
@@ -456,14 +526,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   try{
    const options={maxRedirects:0,timeout:20000};
    if(row.binding.photo){fail(Buffer.isBuffer(verified.replacementBody)&&verified.originalBodySha256===genericHash(request.postDataBuffer()));
-    await verifyMrsMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
+    // 사이트가 자른 사진은 승인 원본과 바이트가 다르다. 같은 이름의 4:5 JPEG 한 개인지 다시 확인한다(2026-11-13 자동 자르기).
+    if(row.cropped)await mrsOriginalPhotoMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
+    else await verifyMrsMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
     options.postData=verified.replacementBody;options.headers={...request.headers(),'content-type':verified.replacementContentType};delete options.headers['content-length'];}
    const response=await route.fetch(options);fail(response.ok(),'PC_GENERIC_PROTOCOL_UPLOAD_FAILED');
    const raw=await response.body();fail(raw.length<64000);const result=JSON.parse(raw.toString());
    fail(typeof result.fileUid==='string'&&result.fileUid.length>0&&result.fileUid.length<500&&result.originalFileName===row.material.file.name,
     'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
    state.uploads[row.binding.name]={uid:result.fileUid,name:result.originalFileName,size:row.bytes.length,sha256:row.material.sha256,
-    mimeType:row.material.file.mimeType,systemItem:row.binding.systemItem};row.uploaded=true;
+    mimeType:row.material.file.mimeType,systemItem:row.binding.systemItem,...(row.cropped?{siteCropped:true}:{})};row.uploaded=true;
    await persist('protocol_upload_verified');await route.fulfill({response,body:raw});return true;
   }finally{verified.replacementBody?.fill(0);}
  }
@@ -500,9 +572,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   if(t?.protocolBinding?.repeat){const proof=repeats.get(receipt.operationId);fail(proof&&receipt.writeAttempted);
    try{await proof.verify();state.repeatedRows??=[];state.repeatedRows.push({operationId:receipt.operationId,...t.protocolBinding.repeat});await persist('protocol_row_added');}
    finally{await proof.close();repeats.delete(receipt.operationId);}return;}
+  // 규약에 묶이지 않은 일반 칸(윈스 URL 주소 등)에 넣고 확인한 승인 원문은 저장 본문 대조에서 승인된 값으로 인정한다.
+  if(receipt.verified&&t&&!t.protocolBinding&&material&&material.kind!=='file'&&typeof material.text==='string'&&material.text){
+   state.unboundTexts??=[];if(!state.unboundTexts.includes(material.text)&&state.unboundTexts.length<50){state.unboundTexts.push(material.text);await persist('protocol_unbound_input_recorded');}
+  }
   if(!receipt.verified||!t?.protocolBinding||!material)return;
   const b=t.protocolBinding;state.fields[b.name]={binding:b,operationId:receipt.operationId,materialRef:material.materialRef,
-   sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file'};
+   sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file',
+   // 선택지 대응표로 고른 칸은 넣은 글자(예: '남')가 승인 원문('남성')과 다르다. 저장 본문 대조에는 넣은 글자의 해시를 쓴다.
+   ...(material.kind!=='file'&&typeof material.text==='string'&&typeof material.boolean!=='boolean'&&genericHash(material.text)!==material.sha256?
+    {projectedSha256:genericHash(material.text)}:{})};
   await persist('protocol_field_acknowledged');
  }
  async function dispatchSessionMaintenance({route,request}){
@@ -545,7 +624,31 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps??={};fail(!journal.protocolSteps[target.pageUrl],'PC_GENERIC_MRS_STEP_REPEATED');
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
- return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,allowRecoveryRead,recoveryActionAllowed,verifyRecoveryDraft,
+ /**
+  * 주소는 들어갔는데 종류를 고르지 않은 URL 줄을 처리한다(2026-11-14 윈스: 종류가 비면 다음 단계로 넘어가지 않는다).
+  * 실행기가 넣은 승인 주소의 호스트가 잘 알려진 서비스면 그 종류를 고른다. 그 밖에는 추측하지 않고 말풍선에 물을 항목으로 돌려준다.
+  */
+ const linkKindTried=new Set();
+ async function pendingChoices(){
+  if(target.step!=='1')return [];
+  const items=[];
+  for(const row of await pendingMrsLinkKinds(page)){
+   const known=(state.unboundTexts??[]).includes(row.url)?mrsKnownLinkKind(row.url):null;
+   if(known&&!linkKindTried.has(row.index)){linkKindTried.add(row.index);if(await chooseMrsLinkKind(page,row.index,known))continue;}
+   items.push({fieldKey:'mrs-link-kind-'+row.index,label:'URL 종류'+(row.index?' '+(row.index+1):''),required:true,kind:'select',options:[...MRS_LINK_KINDS],
+    context:'기본정보의 URL 항목',hint:'넣은 URL 주소가 어떤 종류인지 골라 주세요',reason:'missing'});
+  }
+  return items;
+ }
+ /** 말풍선에서 사용자가 고른 URL 종류를 넣는다. 돌려주는 값: 넣었으면 true. */
+ async function applyChoice(fieldKey,text){
+  const matched=/^mrs-link-kind-(0|[1-9][0-9]?)$/.exec(fieldKey??'');
+  return !!matched&&chooseMrsLinkKind(page,Number(matched[1]),text);
+ }
+ /** 사용자가 말풍선으로 직접 넣은 칸. 저장 본문 대조에서 이 칸의 변경은 사용자 입력으로 인정한다. */
+ async function recordUserInput(t){const b=t?.protocolBinding;if(!b?.name)return;
+  state.userFields??={};state.userFields[b.name]={path:b.basic?.path??b.name.split('.')};await persist('protocol_user_input_recorded');}
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,ownsRequest,recordUserInput,pendingChoices,applyChoice,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,allowRecoveryRead,recoveryActionAllowed,verifyRecoveryDraft,
   recoverySummary:()=>state.recovery?{version:state.recovery.evidence.version,priorJobId:state.recovery.evidence.priorJobId,
    recoverySha256:genericPlanDigest(state.recovery.evidence),restoredFields:state.recovery.entries.filter(e=>!e.file).length,
    restoredFiles:state.recovery.entries.filter(e=>e.file).length,domInputs:state.recovery.entries.filter(e=>!e.file).length,
@@ -600,8 +703,17 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // 승인 이력 수만큼 행이 이미 있는 묶음의 추가 제어(구분에 묶음이 하나뿐일 때만). 묶음 관찰의 근거라 화면 관찰에서는 빼지 않고 누르는 것만 막는다.
   cappedRecordAdds:(snapshot,materials)=>[...snapshot.targets].filter(([,t])=>{const repeat=t.protocolBinding?.repeat;
     if(!repeat||repeat.nested)return false;
+    // 성적 인증이 필요해 행을 지운 묶음에는 이 작업에서 행을 다시 만들지 않는다.
+    if((state.certificationOnly??[]).includes(complexCatalog.find(g=>String(g.sn)===String(repeat.sn))?.path))return true;
     // 승인 이력이 하나도 없는 구분(해외경험 등)에는 넣을 값이 없으므로 빈 행을 만들지 않는다. 빈 행은 저장된 단계의 읽기 전용 이동도 막는다.
-    if(!MRS_PROFILE_SECTIONS.includes(repeat.scope))return !materials.some(m=>m.kind==='profile'&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · '));
+    if(!MRS_PROFILE_SECTIONS.includes(repeat.scope)){
+     // 학력은 고등학교·대학교·대학원 묶음이 따로 있다. 승인 학력의 학위로 구분이 모두 가려지면, 그 구분의 이력 수까지만 행을 만든다
+     // (2026-11-14 윈스: 대학교 이력 하나뿐인데 '고등학교 추가'를 누르고 대학교 이름을 고등학교 검색 칸에 넣으려 했다).
+     const level=MRS_EDUCATION_GROUPS[complexCatalog.find(g=>String(g.sn)===String(repeat.sn))?.path];
+     if(level){const levels=[...mrsEducationLevels(materials).values()];
+      if(levels.length&&levels.every(Boolean))return levels.filter(value=>value===level).length<=repeat.count;}
+     return !materials.some(m=>m.kind==='profile'&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · '));
+    }
     // 한 구분에 묶음이 여럿이면(어학: 공인시험·어학능력) 승인 이력과 연결된 묶음만 이력 수까지 허용하고, 나머지 묶음에는 행을 만들지 않는다.
     const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn));
     if(complexCatalog.filter(g=>g.scope===repeat.scope).length!==1){if(!group)return false;if(!mrsProfileGroupMapped(group.path))return true;}
@@ -616,7 +728,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // 시험을 고르면 화면이 채우는 만점기준처럼, 승인 선택에서 사이트가 파생한 칸. 승인 자료가 없으므로 모델에게 보여 주지 않고 그대로 둔다.
   siteDerivedField:t=>/^languageGroupAnswer\.languageExamAnswers\.\d+\.examScore\.perfectScore$/.test(t?.protocolBinding?.complex?t.protocolBinding.name:''),
   // 이 단계에서 확인한 입력·첨부·새 행이 없으면 임시저장으로 보낼 승인 내용이 없다.
-  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length,
+  // 사용자가 말풍선으로 넣은 값만 있는 단계도 저장할 것이 있다(2026-11-14 윈스 4단계: 자기소개서만 입력한 뒤 저장을 막아 모델이 멈췄다).
+  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length&&
+    !Object.keys(state.userFields??{}).length&&!(state.unboundTexts??[]).length,
   // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.
   sessionExtensionRef:async snapshot=>{
    if(Date.now()-(state.sessionExtensionAt??0)<600000)return null;
@@ -629,8 +743,13 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   pendingRecordAdds:(snapshot,materials,elements)=>{
    const visible=new Set(elements.map(e=>e.ref)),out=[];
    for(const [ref,t] of snapshot.targets){const repeat=t.protocolBinding?.repeat;if(!repeat||repeat.nested||!visible.has(ref))continue;
-    const records=new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size;
     const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn)),saved=group?at(before,group.path.split('.')):null;
+    if((state.certificationOnly??[]).includes(group?.path))continue;
+    // 학력은 묶음(고등학교·대학교·대학원)마다 그 구분의 승인 이력 수만 센다. 구분 없이 세면 이미 채운 묶음의 추가 단추까지
+    // '남은 이력'으로 안내해 모델이 같은 단추만 반복해 누른다(2026-11-14 윈스: 고등학교 추가 8회 반복).
+    const level=MRS_EDUCATION_GROUPS[group?.path],levels=level?[...mrsEducationLevels(materials).values()]:[];
+    const records=level&&levels.length&&levels.every(Boolean)?levels.filter(value=>value===level).length:
+     new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size;
     if(records>Math.max(repeat.count,Array.isArray(saved)?saved.length:0))out.push(ref);}
    return out;},
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
@@ -650,7 +769,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    upload:state.uploads[t.protocolBinding.name]??null,addressSelection:state.addressSelections?.[t.protocolBinding.name]??null}),
   verifyReadbackPreservation:(current,url=target.pageUrl)=>{const saved=url===target.pageUrl?state:journal.protocolSteps?.[url];
    fail(saved?.draft,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
-   fail(same(mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows),saved.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
+   const actual=mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows);
+   if(same(actual,saved.draft.after))return;
+   // 승인한 칸의 값이 다르게 저장됐으면 지금처럼 멈춘다. 승인 칸은 맞고 나머지 양식의 비교값만 다르면 멈추지 않고
+   // '확인 필요'로 남긴 뒤 이어간다(ADR-0173). 승인하지 않은 변경은 저장 요청을 보내기 전 검사(buildMrsDraftPlan)가 이미 막는다.
+   fail(same(actual.fields,saved.draft.after.fields)&&actual.state===saved.draft.after.state&&actual.targetSha256===saved.draft.after.targetSha256,
+     'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
+   journal.readbackWarnings??=[];
+   if(journal.readbackWarnings.length<20&&!journal.readbackWarnings.some(row=>row.pageUrl===url))
+     journal.readbackWarnings.push({pageUrl:url,step:saved.target.step,kind:'unapproved_part_differs_after_save',
+       formChanged:actual.formSha256!==saved.draft.after.formSha256,principalChanged:actual.principalSha256!==saved.draft.after.principalSha256});},
   preservation:()=>state.draft?{adapter:GENERIC_MRS_ADAPTER,baselineSha256:state.draft.preservedBaselineSha256,
    principalSha256:state.draft.before.principalSha256,beforeFormSha256:state.draft.before.formSha256,afterFormSha256:state.draft.after.formSha256,
    originalPreserved:true,wholeFormComplete:false}:null};

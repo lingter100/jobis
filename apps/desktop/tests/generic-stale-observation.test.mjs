@@ -6,7 +6,8 @@ import {chromium} from 'playwright';
 import {runGenericActionJob} from '../src/generic-action-runner.mjs';
 import {genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
 
-test('실행권 전 화면 변경은 재관찰하고 계속 변하거나 실행권 뒤 바뀌면 입력 없이 중단한다',{timeout:20000},async()=>{
+// 실행권을 받은 직후 화면이 바뀌면 시작하지 않은 동작의 영수증을 중앙에 보내고 다시 관찰한다(2026-11-15). 계속 바뀌면 입력 없이 멈춘다.
+test('실행권 전후의 화면 변경은 재관찰하고 계속 변하면 입력 없이 중단한다',{timeout:20000},async()=>{
   const server=createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<label>Name<input></label><button onclick="window.clicks=(window.clicks??0)+1">Open details</button>');});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({headless:true});
@@ -26,11 +27,14 @@ test('실행권 전 화면 변경은 재관찰하고 계속 변하거나 실행�
       receipt:async(_d,_j,{receipt})=>{receipts.push(receipt);return{accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},result:async()=>({accepted:true})};
     const run=runGenericActionJob({job,device,transport,store:{read:async key=>entries.get(key)??null,write:async(key,value)=>entries.set(key,structuredClone(value))},assertOwner:async()=>{},allowLoopbackForTest:true,
       jobs:{event:async()=>({...job,state:'observing'})},openPage:async()=>{const context=await browser.newContext();page=await context.newPage();await page.goto(origin);return{page,close:()=>context.close()};},preserveSession:async()=>true});
-    if(mode==='once')assert.equal((await run).status,'needs_user_input');else await assert.rejects(run,mode==='unstable'?/PC_GENERIC_PAGE_UNSTABLE/:/PC_GENERIC_PAGE_CHANGED/);
+    if(mode==='once')assert.equal((await run).status,'needs_user_input');else await assert.rejects(run,/PC_GENERIC_PAGE_UNSTABLE/);
     const journal=entries.get('generic-job-'+job.id);
-    assert.equal(authorizations,mode==='unstable'?0:1);assert.equal(await page.evaluate(()=>window.clicks??0),mode==='once'?1:0);
-    assert.equal(journal.staleObservationRetries?.length??0,mode==='once'?1:mode==='unstable'?3:0);
-    assert.equal(receipts.filter(r=>r.action==='click').length,mode==='once'?1:0);
+    assert.equal(authorizations,mode==='unstable'?0:mode==='once'?1:4);assert.equal(await page.evaluate(()=>window.clicks??0),mode==='once'?1:0);
+    assert.equal(journal.staleObservationRetries?.length??0,mode==='once'?1:3);
+    assert.equal(receipts.filter(r=>r.action==='click'&&r.status!=='needs_review').length,mode==='once'?1:0);
+    // 실행권 뒤에 바뀐 경우: 쓰지 않은 실패 영수증만 중앙에 전달한다.
+    assert.deepEqual(receipts.filter(r=>r.status==='needs_review').map(r=>[r.errorCode,r.writeAttempted]),
+      mode==='after_authorization'?Array(4).fill(['PC_GENERIC_PAGE_CHANGED',false]):[]);
     await page.context().close();
   }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

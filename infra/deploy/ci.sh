@@ -28,9 +28,9 @@ google_client_id=$(google_oauth_client_id "$oauth_env_file")
 google_oauth_desktop_client_id "$oauth_env_file" >/dev/null
 export DOCKER_BUILDKIT=1
 
-# 빌드마다 이미지·캐시가 쌓여 2026-11-13 빌드 서버 디스크가 가득 찼다(ENOSPC, TS-0102).
+# 실행·직전 배포 및 최근 앱을 보존하는 보관 정책은 retention.py가 적용한다(TS-0114).
 # 시험용 이미지는 배포·되돌리기에 쓰지 않으므로 이번 빌드 것을 포함해 끝날 때 지운다.
-# 빌드 캐시는 시작 전에 20GB만 남기고 오래된 것부터 지운다. 정리 실패로 빌드를 멈추지 않는다.
+# 정리 실패나 20GiB 미만 여유 공간은 빌드 전에 명시적으로 중단한다.
 log_dir=$(mktemp -d)
 cleanup() {
   rm -rf -- "$log_dir"
@@ -40,7 +40,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [[ "$mode" != verify ]]; then
-  docker builder prune -f --max-used-space 20gb >/dev/null 2>&1 || true
+  python3 "$script_dir/retention.py" --apply --revision "$revision"
 fi
 
 # 서로 독립인 이미지 빌드를 동시에 실행한다. 출력은 작업별로 모아 끝난 뒤 순서대로 보여 준다.
@@ -67,10 +67,12 @@ finish_jobs() {
 
 # 배포 스크립트 자체의 검사. 실제 Docker·DB·서비스를 바꾸지 않고 수 초 안에 끝나 배포 전에 항상 실행한다.
 verify_deploy_scripts() {
+  bash scripts/check-secret-files.sh
   bash infra/deploy/test-google-oauth-config.sh
   bash infra/deploy/test-deploy.sh
   python3 -m unittest discover -s infra/deploy -p 'test_database_*.py'
   python3 -m unittest discover -s infra/deploy -p 'test_career_*.py'
+  python3 -m unittest discover -s infra/deploy -p 'test_retention.py'
   python3 -m unittest discover -s infra/jenkins -p 'test_*.py'
   python3 -m unittest discover -s infra/scheduler -p 'test_*.py'
   python3 -m unittest discover -s infra/desktop -p 'test_*.py'

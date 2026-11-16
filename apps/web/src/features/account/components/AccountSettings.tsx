@@ -14,6 +14,7 @@ import {
 } from "@/features/account/api";
 import { AccountIdentityForm } from "@/features/account/components/AccountIdentityForm";
 import { MembershipCard } from "@/features/membership/components/MembershipCard";
+import { PetSettings } from "@/features/pet/PetSettings";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 
 const CARD = "w-full max-w-[640px] border-b border-[#ececea] px-5 py-6";
@@ -503,6 +504,8 @@ export function AccountSettings() {
           Google 연결은 이메일이 아니라 검증된 Google 계정 식별자로 관리합니다.
         </p>
       </section>
+
+      <PetSettings className={CARD} />
 
       <section aria-labelledby="account-delete-heading" className={CARD}>
         <h2 id="account-delete-heading" className="text-[15px] font-semibold text-[#1c1d22]">

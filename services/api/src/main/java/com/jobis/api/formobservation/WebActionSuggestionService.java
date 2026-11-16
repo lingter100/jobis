@@ -33,6 +33,32 @@ public class WebActionSuggestionService {
     this.jobs=jobs;this.gateway=gateway;this.json=json;this.clock=clock;this.catalog=catalog;
   }
   private static void require(boolean ok,int status,String code) {if(!ok)throw new FormWorkspaceService.Failure(status,code);}
+  private static final java.util.regex.Pattern FEEDBACK_REF=java.util.regex.Pattern.compile("\"ref\":\"(e[0-9]{1,4})\"");
+  /**
+   * 기존 선택 비교 요청에 모델이 needs_user_input으로 답했을 때 비교할 요소의 ref. 그 밖에는 null.
+   * 비교 대상은 직전 안내가 가리킨 요소 하나뿐이다. 화면에 다른 요소가 함께 보여도 같다
+   * (2026-11-14 윈스 재직상태: 요소 13개가 함께 관찰돼 보정이 적용되지 않았다).
+   */
+  static String existingChoiceComparison(List<WebActionInput.Element> elements,List<String> history,String action) {
+    if(!"needs_user_input".equals(action)||elements==null||elements.isEmpty()||history==null||history.isEmpty())return null;
+    String last=history.getLast();
+    if(last==null||!last.contains("\"result\":\"existing_choice_requires_comparison\""))return null;
+    var matched=FEEDBACK_REF.matcher(last);if(!matched.find())return null;
+    String ref=matched.group(1);
+    var targets=elements.stream().filter(element->ref.equals(element.ref())).toList();
+    if(targets.size()!=1)return null;
+    var element=targets.getFirst();
+    boolean radio="radio".equals(element.role())||"radio".equalsIgnoreCase(Objects.toString(element.type(),""));
+    return radio&&Boolean.TRUE.equals(element.checked())?ref:null;
+  }
+  /** 빈 첨부 칸 재검토 요청(파일 입력 하나만 관찰)에 모델이 needs_user_input으로 답했을 때 첨부할 요소의 ref. 그 밖에는 null. */
+  static String pendingFileUpload(List<WebActionInput.Element> elements,List<String> history,String action) {
+    if(!"needs_user_input".equals(action)||elements==null||elements.size()!=1||history==null||history.isEmpty())return null;
+    var element=elements.getFirst();
+    if(!"file".equalsIgnoreCase(Objects.toString(element.type(),""))||!Boolean.FALSE.equals(element.valuePresent())||Boolean.TRUE.equals(element.disabled()))return null;
+    String last=history.getLast();
+    return last!=null&&last.contains("\"result\":\"independent_file_pending\"")&&last.contains("\"ref\":\""+element.ref()+"\"")?element.ref():null;
+  }
   @SuppressWarnings("unchecked")
   public WebActionInput.Response suggest(String device,String credential,String id,WebActionInput.Request input) {
     require(input.elements().stream().map(WebActionInput.Element::ref).distinct().count()==input.elements().size(),422,"WEB_ACTION_DUPLICATE_REF");
@@ -70,6 +96,15 @@ public class WebActionSuggestionService {
     require(value!=null&&value.keySet().equals(Set.of("action","element_ref"))
         &&value.get("action") instanceof String action&&ACTIONS.contains(action),502,"WEB_ACTION_RESPONSE_INVALID");
     String action=(String)value.get("action");Object ref=value.get("element_ref");
+    // 사이트가 미리 골라 둔 선택 하나만 보여 주고 승인 원본과 비교하라고 했는데 모델이 '사용자 확인 필요'로 답하면,
+    // 비교를 건너뛰지 않고 그 선택의 확인(check)으로 바꾼다. 확인은 승인 원본과 정확히 같을 때만 통과하고 다르면 실행 전에 거절된다
+    // (2026-11-14 윈스 2단계: 졸업구분·학위·입학구분의 기본 선택에서 같은 답을 반복하다 멈춤).
+    String compared=existingChoiceComparison(input.elements(),input.history(),action);
+    if(compared!=null){action="check";ref=compared;}
+    // 맞는 승인 파일이 하나 있는 빈 첨부 칸만 보여 주고 다시 판단하라고 했는데 모델이 '사용자 확인 필요'로 답하면 첨부(upload)로 바꾼다.
+    // 어떤 파일을 넣을지는 뒤의 승인 파일 대조가 정하고, 맞는 파일이 없으면 실행 전에 거절된다(2026-11-14 토스 이력서 첨부).
+    String pendingFile=pendingFileUpload(input.elements(),input.history(),action);
+    if(pendingFile!=null){action="upload";ref=pendingFile;}
     boolean terminal=Set.of("done","needs_user_input").contains(action);
     require(terminal?ref==null:ref instanceof String s&&input.elements().stream().anyMatch(e->e.ref().equals(s)),502,"WEB_ACTION_RESPONSE_INVALID");
     require(response.modelRef()!=null&&response.modelRef().matches("[A-Za-z0-9_.:/-]{1,200}"),502,"WEB_ACTION_RESPONSE_INVALID");

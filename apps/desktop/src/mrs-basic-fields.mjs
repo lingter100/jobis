@@ -96,15 +96,16 @@ export function mrsBasicStored(value,spec){
     Array.isArray(value[0].companyRecruitCodeList)&&value[0].companyRecruitCodeList.length===1&&
     Number.isSafeInteger(value[0].companyRecruitCodeList[0]),'PC_DRAFT_INPUT_NOT_READY');code=value[0].companyRecruitCodeList[0];
   }else if(spec.mode==='code_name'){
-   require(value&&typeof value==='object'&&Object.keys(value).sort().join()==='code,name','PC_DRAFT_INPUT_NOT_READY');
+   // 사이트는 방금 고른 선택을 저장할 때 이름 없이 코드만 보내기도 한다(2026-11-13 윈스 긴급연락처 관계: {code}).
+   require(value&&typeof value==='object'&&['code','code,name'].includes(Object.keys(value).sort().join()),'PC_DRAFT_INPUT_NOT_READY');
    // 저장 뒤 사이트가 미선택 칸을 null 대신 빈 코드/이름 객체로 반환한다.
-   if((value.code===null||value.code==='')&&(value.name===null||value.name===''))return '';
+   if((value.code===null||value.code==='')&&(value.name===null||value.name===''||value.name===undefined))return '';
    code=value.code;
   }else if(spec.mode==='boolean')require(typeof value==='boolean'||value==='true'||value==='false','PC_DRAFT_INPUT_NOT_READY');
   else if(spec.mode==='number_code')require(Number.isSafeInteger(value)||typeof value==='string'&&/^(?:0|[1-9][0-9]*)$/.test(value)&&Number.isSafeInteger(Number(value)),'PC_DRAFT_INPUT_NOT_READY');
   else require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');
   const options=spec.options.filter(o=>o.value===String(code));require(options.length===1,'PC_DRAFT_INPUT_NOT_READY');
-  if(spec.mode==='code_name')require(value.name===null||value.name===''||value.name===options[0].label,'PC_DRAFT_INPUT_NOT_READY');
+  if(spec.mode==='code_name')require(value.name===undefined||value.name===null||value.name===''||value.name===options[0].label,'PC_DRAFT_INPUT_NOT_READY');
   return options[0].label;
  }
  require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');return value;

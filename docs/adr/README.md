@@ -196,3 +196,9 @@
 | [0167](0167-pc-request-guard-submit-only.md) | PC 자동 입력 요청 검사를 제출만 막기로 전환 | 승인 (ADR-0054·0080의 요청 본문 건별 대조 범위를 좁힘) |
 | [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 대체됨 (ADR-0169의 client secret 패키징 결정) |
 | [0169](0169-desktop-oauth-code-exchange-credential.md) | 데스크톱 OAuth 코드 교환 값 패키징 | 승인 |
+| [0170](0170-visible-work-window-and-pet-input.md) | 자동 입력 작업 창 상시 표시와 확인 필요 항목의 말풍선 입력 | 승인 |
+| [0171](0171-photo-auto-crop-and-optional-skip.md) | 증명사진 자동 자르기와 이력에 없는 선택 항목 생략 | 승인 |
+| [0172](0172-input-job-approval-60-minutes.md) | 자동 입력 작업 승인 시간 60분으로 연장 | 승인 |
+| [0173](0173-readback-mismatch-continue.md) | 저장 후 대조 불일치 시 승인 칸이 맞으면 확인 필요로 남기고 계속 진행 | 승인 |
+| [0174](0174-collector-public-network-boundary.md) | 수집 HTTP와 브라우저의 공인 IP 연결 경계 | 제안 |
+| [0175](0175-ci-artifact-retention.md) | 실행·롤백 버전 보존과 빌드 파일 보관 상한 | 승인 |

@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:web-action-program;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true","WEB_ACTION_PROGRAM_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V41__create_generic_action_program.sql,classpath:db/migration/V42__bind_generic_action_file_set.sql,classpath:db/migration/V43__create_generic_action_recheck.sql,classpath:db/migration/V44__create_generic_action_resume.sql,classpath:db/migration/V45__bind_source_allocation_policy.sql,classpath:db/migration/V46__bind_protocol_recovery_source.sql,classpath:db/migration/V49__record_action_approval_renewal.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V41__create_generic_action_program.sql,classpath:db/migration/V42__bind_generic_action_file_set.sql,classpath:db/migration/V43__create_generic_action_recheck.sql,classpath:db/migration/V44__create_generic_action_resume.sql,classpath:db/migration/V45__bind_source_allocation_policy.sql,classpath:db/migration/V46__bind_protocol_recovery_source.sql,classpath:db/migration/V49__record_action_approval_renewal.sql,classpath:action-lease-state-test-schema.sql"})
 class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
   @Autowired WebActionRecheckService rechecks;
@@ -230,6 +230,22 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isOk());stopProgram(prepared,List.of());
     var result=FormObservationValidator.read(jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id")));
     assertThat((List<Map<String,Object>>)result.get("modelTrace")).anySatisfy(t->assertThat(t).containsEntry("role","file_material").containsEntry("modelRef","file-checkpoint"));
+  }
+  @Test void undispatchedActionAfterPageChangeDoesNotBlockNextAuthorization() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","fill");receipt.put("status","needs_review");receipt.put("errorCode","PC_GENERIC_PAGE_CHANGED");receipt.put("writeAttempted",false);receipt.put("submissionAuthorized",false);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("not_selected");
+    // 쓰기를 시작한 뒤의 같은 오류는 확인되지 않은 동작으로 남는다.
+    var next=proposal(prepared,2);var nextMaterial=resolve(prepared,next);var authorize=authorization(prepared,next,nextMaterial);
+    var plan=(Map<String,Object>)authorize.get("plan");plan.put("operationId","e".repeat(64));authorize.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorize).andExpect(status().isOk());
+    var started=new LinkedHashMap<>(receipt);started.put("operationId","e".repeat(64));started.put("pageRevision",next.get("pageRevision"));started.put("writeAttempted",true);
+    ack.put("receipt",started);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=? AND operation_id=?",String.class,prepared.program.get("id"),"e".repeat(64))).isEqualTo("needs_review");
   }
   @Test void resumeRetainsAcknowledgedWritesAndOriginalResultWithoutExtendingApproval() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);var receipt=verifiedFill(prepared,proposal,material);
@@ -923,6 +939,20 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     completion.put("blocked",true);
     pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.unprocessedFields").value(1)).andExpect(jsonPath("$.completion.coverage.wholeFormComplete").value(false));
     assertThat(jdbc.queryForObject("SELECT error_code FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo("PC_GENERIC_UNPROCESSED_FIELDS");
+  }
+  @Test void userFilledFieldsAreCountedInCoverage() throws Exception {
+    // 다람쥐 말풍선으로 사용자가 직접 채운 칸(user_filled)도 칸 상태 합계에 들어가야 결과 보고가 거절되지 않는다(2026-11-13 윈스).
+    var prepared=readyProgram();var item=new LinkedHashMap<String,Object>();item.put("fieldKey","3".repeat(64));item.put("pageKey","4".repeat(64));
+    item.put("elementRef","e9");item.put("label","지원분야");item.put("kind","field");item.put("required",true);item.put("status","user_filled");
+    var coverage=new LinkedHashMap<String,Object>();coverage.put("schemaVersion","generic-coverage.v1");coverage.put("pagesObserved",1);coverage.put("observedFields",1);
+    for(String key:List.of("confirmedFields","unprocessedFields","ambiguousFields","unavailableFields","existingUnverifiedFields"))coverage.put(key,0);
+    coverage.put("overflow",false);coverage.put("wholeFormComplete",false);coverage.put("items",List.of(item));
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");completion.put("blocked",true);completion.put("approvedFileCount",1);
+    for(String key:List.of("missingRequired","mismatchedApproved","pendingUploads","unresolvedFiles"))completion.put(key,List.of());completion.put("coverage",coverage);
+    var result=deviceBody(prepared);result.put("status","model_stopped_unverified");result.put("receipts",List.of());result.put("submissionAuthorized",false);result.put("completion",completion);result.put("errorCode","PC_GENERIC_UNPROCESSED_FIELDS");
+    pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COVERAGE_INVALID"));
+    coverage.put("userFilledFields",1);
+    pcAction(prepared,"result",result).andExpect(status().isOk());
   }
   @Test void resultKeepsAllBoundedKoreanFieldDetailsWithoutRelaxingOtherActionBodies() throws Exception {
     var prepared=readyProgram();var items=new ArrayList<Map<String,Object>>();var missing=new ArrayList<Map<String,Object>>();

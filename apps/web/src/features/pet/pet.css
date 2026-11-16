@@ -116,6 +116,65 @@ body:has(.pet-root) {
   border-color: #1c1d22;
 }
 
+/* 작게 접은 모습: 도토리만 보인다. 도토리를 누르면 펴고, 위의 손잡이로 옮긴다 */
+.pet-root-mini {
+  align-items: center;
+  gap: 4px;
+}
+.pet-grip {
+  width: 28px;
+  height: 12px;
+  border-radius: 999px;
+  background: radial-gradient(circle, #8a8c95 1.5px, transparent 2px) center / 7px 100% repeat-x
+    #fff;
+  border: 1px solid #e2e2de;
+  opacity: 0.55;
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+.pet-root-mini:hover .pet-grip {
+  opacity: 1;
+}
+.pet-mini {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.pet-mini-acorn {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 3px 3px rgba(28, 29, 34, 0.22));
+  transition: transform 0.15s;
+}
+.pet-mini:hover .pet-mini-acorn {
+  transform: scale(1.08);
+}
+/* 비스듬히 누운 채 제자리에서 까딱인다. 채우는 중에는 빨라진다 */
+.pet-mini-acorn svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 50% 52%;
+  animation: pet-swing 2.4s ease-in-out infinite;
+}
+.pet-mini-acorn[data-s="filling"] svg {
+  animation-duration: 0.6s;
+}
+/* 고리가 오른쪽 위로 가므로 상태 점은 왼쪽 위에 둔다 */
+.pet-mini .pet-dot {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #fff;
+}
+
 /* 다람쥐: 잡고 끌면 창이 움직인다 */
 .pet-stage {
   position: relative;
@@ -277,8 +336,74 @@ body:has(.pet-root) {
 }
 @media (prefers-reduced-motion: reduce) {
   .pet-stage .sq *,
+  .pet-mini-acorn svg,
   .pet-mark,
   .pet-dot {
     animation: none !important;
   }
+}
+
+/* 말풍선 안 입력(확인이 필요한 칸). 다람쥐 창이 작아 한 칸씩 보여 준다. */
+.pet-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  user-select: text;
+}
+/* 무엇을 묻는지: 묶음 이름(작게) 아래에 칸 이름을 굵게 보여 준다. */
+.pet-ask-field {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pet-ask-field em {
+  font-style: normal;
+  font-size: 0.85em;
+  color: #77776f;
+}
+.pet-ask-field strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pet-ask-hint {
+  color: #77776f;
+  overflow-wrap: anywhere;
+}
+.pet-ask:hover {
+  border-color: #e2e2de;
+}
+.pet-ask input,
+.pet-ask select {
+  width: 100%;
+  padding: 5px 7px;
+  font: inherit;
+  border: 1px solid #d6d6d1;
+  border-radius: 7px;
+  background: #fff;
+}
+.pet-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.pet-ask-actions button {
+  padding: 4px 9px;
+  font: inherit;
+  border: 1px solid #d6d6d1;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+.pet-ask-actions button[type="submit"] {
+  color: #fff;
+  background: #1c1d22;
+  border-color: #1c1d22;
+}
+.pet-ask-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pet-ask small {
+  color: #5c5e68;
 }

@@ -110,6 +110,11 @@ public class InputJobService {
     owner(owner,input.expectedOwnerId());
     return createWithTarget(owner,input,work.gateway.materialTarget(input.postingId(),input.positionId()));
   }
+  /**
+   * 자동 입력 작업의 승인 유효 시간(초). 생성·갱신 시각부터 센다. 20분으로는 여러 단계 지원서를 끝낼 수 없어 60분으로 늘렸다
+   * (ADR-0172, 2026-11-14 윈스: 2단계까지 71개 동작에 19분).
+   */
+  static final long APPROVAL_SECONDS=3600;
   Map<String,Object> createWithTarget(long owner,Create input,Map<String,Object> target) {
     owner(owner,input.expectedOwnerId());String digest=hash(canonical(input));
     return work.tx.execute(tx->{
@@ -122,7 +127,7 @@ public class InputJobService {
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND expires_at>? AND state IN ('running','waiting_auth')",Integer.class,input.deviceId().toString(),Timestamp.from(now()))==0,409,"INPUT_DEVICE_BUSY");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE member_id=? AND created_at>?",Integer.class,owner,Timestamp.from(now().minusSeconds(3600)))<30,429,"INPUT_JOB_RATE_LIMITED");
       work.jdbc.update("INSERT INTO automation_input_job(id,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,state,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)",
-          input.id().toString(),owner,input.deviceId().toString(),digest,input.postingId(),input.positionId(),FormWorkspaceService.json(target),FormWorkspaceService.hash(target),Timestamp.from(now()),Timestamp.from(now()),Timestamp.from(now().plusSeconds(1200)));
+          input.id().toString(),owner,input.deviceId().toString(),digest,input.postingId(),input.positionId(),FormWorkspaceService.json(target),FormWorkspaceService.hash(target),Timestamp.from(now()),Timestamp.from(now()),Timestamp.from(now().plusSeconds(APPROVAL_SECONDS)));
       return view(row(owner,input.id().toString()));
     });
   }
@@ -232,7 +237,7 @@ public class InputJobService {
     require(row.device.equals(deviceId)&&"needs_review".equals(row.state),409,"WEB_ACTION_RENEW_UNAVAILABLE");
     require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
     require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE device_id=? AND id<>? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying')",Integer.class,deviceId,id)==0,409,"INPUT_DEVICE_BUSY");
-    Instant expires=now().plusSeconds(1200),deviceExpires=work.jdbc.queryForObject("SELECT expires_at FROM pc_question_device WHERE device_id=?",Timestamp.class,deviceId).toInstant();
+    Instant expires=now().plusSeconds(APPROVAL_SECONDS),deviceExpires=work.jdbc.queryForObject("SELECT expires_at FROM pc_question_device WHERE device_id=?",Timestamp.class,deviceId).toInstant();
     if(expires.isAfter(deviceExpires))expires=deviceExpires;
     work.jdbc.update("UPDATE automation_input_job SET expires_at=?,updated_at=? WHERE id=? AND member_id=?",Timestamp.from(expires),Timestamp.from(now()),id,owner);
     return expires;

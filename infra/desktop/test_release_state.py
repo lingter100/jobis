@@ -130,6 +130,10 @@ class ReleaseStateTest(unittest.TestCase):
         (old / "latest.json").write_text(json.dumps({"version": "0.1.0-preview.221"}))
         (old / "app.exe").write_bytes(b"MZ-old")
         (self.public / "current").symlink_to(old.relative_to(self.public))
+        rollback = self.public / "releases/Jobis-Web-Preview-0.1.0-preview.220-87654321-x64.exe"
+        rollback.mkdir()
+        (rollback / "latest.json").write_text(json.dumps({"version": "0.1.0-preview.220"}))
+        (self.public / "previous").symlink_to(rollback.relative_to(self.public))
         mockbin = self.root / "bin"
         mockbin.mkdir()
         fake = mockbin / "curl"
@@ -141,6 +145,7 @@ class ReleaseStateTest(unittest.TestCase):
                                    cwd=work, env=env, capture_output=True, text=True)
         self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
         self.assertEqual((self.public / "current").resolve(), old)
+        self.assertEqual((self.public / "previous").resolve(), rollback)
         self.assertEqual((old / "app.exe").read_bytes(), b"MZ-old")
 
 

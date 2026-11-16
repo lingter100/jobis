@@ -16,6 +16,7 @@ import com.jobis.api.auth.google.GoogleIdTokenVerifier;
 import com.jobis.api.auth.google.GoogleIdentity;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
 import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
+import com.jobis.api.auth.repository.MemberPasswordResetRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
 import com.jobis.api.auth.web.AuthenticatedMember;
@@ -44,6 +45,7 @@ public class AuthService {
   private final MemberCredentialRepository credentialRepository;
   private final MemberOAuthIdentityRepository oauthIdentityRepository;
   private final MemberSessionRepository sessionRepository;
+  private final MemberPasswordResetRepository passwordResetRepository;
   private final PasswordEncoder passwordEncoder;
   private final SessionTokenService tokenService;
   private final AuthProperties properties;
@@ -61,6 +63,7 @@ public class AuthService {
       MemberCredentialRepository credentialRepository,
       MemberOAuthIdentityRepository oauthIdentityRepository,
       MemberSessionRepository sessionRepository,
+      MemberPasswordResetRepository passwordResetRepository,
       PasswordEncoder passwordEncoder,
       SessionTokenService tokenService,
       AuthProperties properties,
@@ -75,6 +78,7 @@ public class AuthService {
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
     this.sessionRepository = sessionRepository;
+    this.passwordResetRepository = passwordResetRepository;
     this.passwordEncoder = passwordEncoder;
     this.tokenService = tokenService;
     this.properties = properties;
@@ -226,6 +230,8 @@ public class AuthService {
     }
     credential.changePassword(passwordEncoder.encode(newPassword), now);
     credentialRepository.save(credential);
+    // 비밀번호 재설정과 같은 자격 잠금 안에서 예전 링크도 폐기해 변경 뒤 재사용을 막는다.
+    passwordResetRepository.invalidateUnusedByMemberId(memberId, now);
     if (currentSessionToken == null || currentSessionToken.isBlank()) {
       sessionRepository.revokeAllActiveByMemberId(memberId, now);
     } else {
@@ -391,6 +397,8 @@ public class AuthService {
     }
     credential.changePassword(passwordEncoder.encode(newPassword), now);
     credentialRepository.save(credential);
+    // 세션 폐기만으로는 이미 발급된 재설정 링크가 차단되지 않는다.
+    passwordResetRepository.invalidateUnusedByMemberId(memberId, now);
     sessionRepository.revokeAllActiveByMemberId(memberId, now);
   }
 

@@ -26,6 +26,9 @@
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
   },
+  "overrides": {
+    "minimatch@>=7 <11.0.1": "11.0.1"
+  },
   "build": {
     "appId": "io.jobis.pc.dev",
     "productName": "Jobis PC 개발",

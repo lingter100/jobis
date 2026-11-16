@@ -128,6 +128,16 @@
 | [TS-0103](troubleshooting/0103-signup-mail-not-sent-no-log.md) | 가입 인증 메일이 발송되지 않고 원인이 로그에 남지 않던 문제 | api | 진행 중 |
 | [TS-0104](troubleshooting/0104-signup-link-csrf-token-mismatch.md) | 다른 기기에서 연 가입 인증 링크가 접근 권한 없음으로 실패 | web | 진행 중 |
 | [TS-0105](troubleshooting/0105-desktop-google-oauth-callback.md) | PC 앱 Google OAuth 콜백 단절 | desktop | 해결 |
+| [TS-0106](troubleshooting/0106-wins-entry-popup-login-chain.md) | 윈스 지원하기 새 창부터 로그인 재개까지 연쇄 중단 | desktop | 해결 |
+| [TS-0107](troubleshooting/0107-toss-auto-input-stalls.md) | 토스 지원서 자동 입력의 세 가지 멈춤 | desktop | 일부 해결 |
+| [TS-0108](troubleshooting/0108-submit-only-photo-upload-unconfirmed.md) | 제출만 막기 모드에서 윈스 사진 업로드 확인 실패 | desktop | 해결 |
+| [TS-0109](troubleshooting/0109-wins-step1-next-and-step2-entry.md) | 윈스 1단계 다음 승인 거절과 2단계 진입 중단 | desktop | 진행 중 |
+| [TS-0110](troubleshooting/0110-public-form-toss-greeting-stalls.md) | 로그인 없는 공개 지원서(토스·그리팅) 자동 입력 중단 | desktop | 진행 중 |
+| [TS-0111](troubleshooting/0111-security-boundary-remediation.md) | 보안 경계 우회와 운영자 자격 증명 노출 해결 | project | 해결 |
+| [TS-0112](troubleshooting/0112-generic-run-ends-early.md) | 자동 입력이 칸을 남기고 중간에 끝나는 문제 | desktop | 진행 중 |
+| [TS-0113](troubleshooting/0113-asked-despite-saved-value.md) | 저장 값이 있는 칸을 묻고 다른 묶음에 값이 들어가는 문제 | desktop | 해결 |
+| [TS-0114](troubleshooting/0114-ci-desktop-enospc-recurrence.md) | 개발 배포 후 Windows 앱 패키징의 저장 공간 부족 재발 | infra | 진행 중 |
+| [TS-0116](troubleshooting/0116-greeting-manual-login-blocked.md) | 그리팅 공식 로그인 API 출처 누락 | desktop | 완료 |
 
 ## 실험
 
@@ -305,3 +315,7 @@
 | [EXP-0180](experiments/0180-local-model-concurrency.md) | 자동 입력 모델 호출 동시 실행 전환 | ai | 완료 |
 | [EXP-0181](experiments/0181-vllm-max-num-seqs.md) | 자동 입력 모델 서버 동시 처리 수 1→8 전환 | ai | 완료 |
 | [EXP-0182](experiments/0182-dev-fast-deploy.md) | 개발 배포 선배포·후검사 전환과 빌드 캐시 개선 | infra | 계획 |
+| [EXP-0183](experiments/0183-security-boundary-regressions.md) | 전체 서비스 보안 경계 회귀 검증 | project | 완료 |
+| [EXP-0184](experiments/0184-ci-retention-space-recovery.md) | 실행·롤백 이미지와 앱 보존 정리의 용량 회수 검증 | infra | 진행 중 |
+| [EXP-0185](experiments/0185-greeting-manual-login-request-boundary.md) | 그리팅 수동 로그인 요청 허용 경계 검증 | desktop | 완료 |
+| [EXP-0186](experiments/0186-in-progress-monitor-regression.md) | 지원중 기본 진입과 기업별 진행 조회 회귀 | web | 완료 |

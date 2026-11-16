@@ -27,10 +27,11 @@ test('측정 전송 분류는 저장·제출·인증·다른 호스트 요청으
 });
 test('광고·사용 측정과 다른 출처의 미리 받기는 보내지 않되 입력 실패로 세지 않는다',()=>{
  for(const url of ['https://api2.amplitude.com/2/httpapi','https://api.amplitude.com/batch','https://px.ads.linkedin.com/wa/',
-  'https://www.google.com/rmkt/collect/123/','https://www.google.com/ccm/collect','https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/'])
+  'https://www.google.com/rmkt/collect/123/','https://www.google.com/ccm/collect','https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/',
+  'https://ingest.greetinghr.com/v1/track'])
   assert.equal(blockedGenericTelemetry(request(url),origin),true);
  for(const url of ['https://api2.amplitude.com/upload','https://amplitude.com.evil.test/2/httpapi','https://ads.linkedin.com/wa/',
-  'https://www.google.com/rmkt/submit','https://doubleclick.net.evil.test/pagead/'])
+  'https://www.google.com/rmkt/submit','https://doubleclick.net.evil.test/pagead/','https://ingest.greetinghr.com/v1/apply','https://api.greetinghr.com/v1/track'])
   assert.equal(blockedGenericTelemetry(request(url),origin),false);
  const prefetch={...request('https://polyfill.example.test/v3/polyfill.min.js'),method:()=>'GET',resourceType:()=>'other'};
  assert.equal(blockedGenericPrefetch(prefetch,origin),true);

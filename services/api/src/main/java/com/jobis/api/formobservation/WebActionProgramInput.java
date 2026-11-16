@@ -60,14 +60,16 @@ public final class WebActionProgramInput {
       @Min(0) @Max(51200) int confirmedFields,@Min(0) @Max(51200) int unprocessedFields,
       @Min(0) @Max(51200) int ambiguousFields,@Min(0) @Max(51200) int unavailableFields,
       @Min(0) @Max(51200) int existingUnverifiedFields,@Min(0) @Max(51200) Integer inactiveFields,@NotNull Boolean overflow,
-      @NotNull @AssertFalse Boolean wholeFormComplete,@NotNull @Size(max=256) List<@NotNull @Valid CoverageItem> items) {
-    public Coverage { if(inactiveFields==null)inactiveFields=0; }
+      @NotNull @AssertFalse Boolean wholeFormComplete,@NotNull @Size(max=256) List<@NotNull @Valid CoverageItem> items,
+      // 사용자가 다람쥐 말풍선 등으로 직접 채운 칸(user_filled). 이전 PC 앱은 보내지 않으므로 없으면 0이다.
+      @Min(0) @Max(51200) Integer userFilledFields) {
+    public Coverage { if(inactiveFields==null)inactiveFields=0; if(userFilledFields==null)userFilledFields=0; }
   }
   public record CoverageItem(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldKey,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageKey,
       @NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,@NotNull @Size(max=160) String label,
       @NotBlank @Pattern(regexp="field|file") String kind,@NotNull Boolean required,
-      @NotBlank @Pattern(regexp="confirmed|unprocessed|ambiguous|unavailable|existing_unverified|inactive") String status,
+      @NotBlank @Pattern(regexp="confirmed|unprocessed|ambiguous|unavailable|existing_unverified|inactive|user_filled") String status,
       @Pattern(regexp="[a-f0-9]{64}") String operationId,@Size(max=160) String materialRef,
       @Pattern(regexp="[a-f0-9]{64}") String triggerOperationId,@Pattern(regexp="[a-f0-9]{64}") String conditionStateSha256,
       @Pattern(regexp="[a-f0-9]{64}") String conditionFieldKey,@Pattern(regexp="aria-controls") String conditionRelation,

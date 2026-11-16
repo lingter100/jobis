@@ -23,6 +23,7 @@ public class WebActionProgramService {
   private final WebActionSourceAllocator sourceAllocator;
   private static final List<String> ACTIONS=List.of("click","fill","select","check","upload","done","needs_user_input");
   private static final Pattern DRAFT=Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE);
+  private static final Pattern CREDENTIAL_RISK=Pattern.compile("비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   private static final Pattern RISK=Pattern.compile("최종\\s*(?:제출|지원)|제출|지원\\s*완료|결제|삭제|동의|서약|비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:submit|purchase|checkout|delete|consent|password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   public WebActionProgramService(FormWorkspaceService work,InputJobService jobs,MaterialPreviewService previews,
       WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks,WebActionCatalogReader catalogs,WebActionSourceAllocator sourceAllocator) {
@@ -89,7 +90,8 @@ public class WebActionProgramService {
         require(!job.equals(recoverySource)&&previous.device.equals(context.device())&&previous.targetHash.equals(context.targetHash())&&previous.origin.equals(context.origin())
             &&previous.selection.postingId().equals(context.posting())&&previous.selection.positionId().equals(context.position())
             &&("https://kimm.fairy.im".equals(context.origin())||WebActionMrsProtocol.recoveryOrigin(context.origin(),(String)context.target().get("applicationUrl"))),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");}
-      Instant expires=now().plusSeconds(1800);if(expires.isAfter(context.expires()))expires=context.expires();
+      // 실행 프로그램은 작업 승인 시간을 넘지 않는다. 작업 승인 시간과 같게 둔다(ADR-0172).
+      Instant expires=now().plusSeconds(InputJobService.APPROVAL_SECONDS);if(expires.isAfter(context.expires()))expires=context.expires();
       var policy=sourceAllocator.policy(owner,input.sourceAllocationPolicy(),(List<Map<String,Object>>)preview.get("materials"));
       var scopeValue=new LinkedHashMap<String,Object>(Map.of("selection",json.convertValue(input.selection(),Map.class),"previewHash",input.previewHash(),"targetHash",context.targetHash()));
       if(policy!=null)scopeValue.put("sourceAllocationPolicy",policy);if(recoverySource!=null)scopeValue.put("protocolRecoverySourceJobId",recoverySource);String scope=FormWorkspaceService.hash(scopeValue);
@@ -297,7 +299,10 @@ public class WebActionProgramService {
     boolean checkControl=Set.of("checkbox","radio").contains(kind)||Set.of("checkbox","radio").contains(element.role());
     String op="click".equals(action.action())&&checkControl?"check":action.action();
     require(ACTIONS.contains(op)&&!Set.of("done","needs_user_input").contains(op),422,"WEB_ACTION_NOT_EXECUTABLE");
-    require(!RISK.matcher(element.name()+" "+Objects.toString(element.context(),"")).find(),422,"WEB_ACTION_REQUIRES_USER");
+    // 긴 글 칸(자소서 문항)은 문항 글에 '제출'·'동의'·'삭제' 같은 낱말이 들어갈 수 있다. 누르거나 체크하는 동작이 아니므로 계정·인증에 관한 낱말만 막는다
+    // (2026-11-16 그리팅 그린케미칼: 문항 글의 낱말 때문에 승인한 답을 넣지 못하고 작업이 끝남).
+    boolean longText="fill".equals(op)&&("textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag()));
+    require(!(longText?CREDENTIAL_RISK:RISK).matcher(element.name()+" "+Objects.toString(element.context(),"")).find(),422,"WEB_ACTION_REQUIRES_USER");
     require(!Boolean.TRUE.equals(element.disabled()),422,"WEB_ACTION_CONTROL_DISABLED");
     require(!Set.of("password","hidden","reset").contains(kind),422,"WEB_ACTION_CONTROL_INVALID");
     require(switch(op){case "fill" -> !Boolean.TRUE.equals(element.readonly())&&(Set.of("input","textarea").contains(element.tag())||"textbox".equals(element.role()))&&!Set.of("file","checkbox","radio").contains(kind);
@@ -350,10 +355,28 @@ public class WebActionProgramService {
     String sourceRecord=allocatedRecord(program,prior,input.sourceAllocationId(),input.sourceScopeKey(),
         sourceBinding(program,preview,input.sequence(),input.siteSessionId(),input.sourceScopeKey(),input.sourceBinding()));
     boolean multiple=operation.equals("upload")&&Boolean.TRUE.equals(element.multiple());
+    // 이력 배정이 없는 칸: 공식 필드가 같은 승인 이력 중 아직 쓰지 않은 이력이 하나뿐이면 그 이력의 값을 쓴다.
+    // 배정 없이 모델에 맡기면 이미 넣은 이력을 다음 행에 다시 고른다(2026-11-14 윈스 3단계: 자격증 두 행에 같은 자격증).
+    String resolveRecord=sourceRecord!=null?sourceRecord:unusedHintedRecord(program,(List<Map<String,Object>>)preview.get("materials"),input.sourceFieldHint(),operation);
+    // 사이트 규약이 없는 양식: 묶음 이름과 칸 이름이 공식 구분·필드 하나를 가리키고 그 구분의 승인 이력이 여럿이면, 그 필드에 아직 쓰지 않은
+    // 이력 가운데 승인 순서의 첫 이력을 쓴다. 모델에 맡기면 이력이 둘일 때 답을 못 받아 저장한 값이 있는데도 물었다
+    // (2026-11-15 그리팅 다우데이타: 자격이 두 건인데 자격증명·발급기관을 물음).
+    if(resolveRecord==null&&input.sourceFieldHint()==null&&!operation.equals("upload"))
+      resolveRecord=firstUnusedCaptionRecord(program,(List<Map<String,Object>>)preview.get("materials"),element);
+    // '병역구분'은 병역 여부(군필·미필)를 묻는 양식도 있고 복무 형태(현역병·상근예비역 등)를 묻는 양식도 있다. 병역 여부를 이 작업에서 이미 다른 칸에
+    // 넣었으면 이 칸은 복무 형태로 본다(2026-11-15 그리팅 다우데이타·캐시워크: '군필' 칸 옆의 '병역구분 *'을 저장 값이 없어 물음).
+    var fieldHint=input.sourceFieldHint();
+    if(fieldHint==null&&resolveRecord==null&&WebActionMaterialResolver.militaryTypeCaption(element)) {
+      var serviceType=((List<Map<String,Object>>)preview.get("materials")).stream().filter(m->"militaryServiceType".equals(m.get("fieldKey"))
+          &&Objects.toString(m.get("label"),"").startsWith("기본정보 · ")&&WebActionSourceGroups.recordRef(m)!=null).findFirst().orElse(null);
+      boolean statusUsed=work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND state='verified' AND material_ref IS NOT NULL",String.class,program.id)
+          .stream().anyMatch(ref->ref.endsWith(":militaryStatus"));
+      if(serviceType!=null&&statusUsed){resolveRecord=WebActionSourceGroups.recordRef(serviceType);fieldHint=new WebActionSourceInput.FieldHint(null,"기본정보","militaryServiceType");}
+    }
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
-    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),sourceRecord,input.sourceFieldHint(),
+    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),resolveRecord,fieldHint,
         observation.elements().stream().map(WebActionMaterialResolver::pageNamePart).filter(Objects::nonNull)
             .collect(java.util.stream.Collectors.toSet()),modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
@@ -384,6 +407,43 @@ public class WebActionProgramService {
   }
   private Map<String,Object> grantMetadata(Map<String,Object> lease) {
     return lease.get("request_grants_json")==null?new LinkedHashMap<>():new LinkedHashMap<>(FormObservationValidator.read((String)lease.get("request_grants_json")));
+  }
+  /** 공식 필드를 가진 승인 이력 중 이 필드에 아직 쓰지 않은 이력이 하나뿐일 때 그 이력. 그 밖에는 null(모델이 가른다).
+   *  이력이 하나뿐인 구분도 포함한다(2026-11-14 윈스 어학 시험명: 배정 없이 모델에 맡겨 확인 필요로 남았다). */
+  private String unusedHintedRecord(Program program,List<Map<String,Object>> materials,WebActionSourceInput.FieldHint hint,String operation) {
+    if(hint==null||"upload".equals(operation))return null;
+    var candidates=new LinkedHashSet<String>();
+    for(var material:materials) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record!=null&&hint.fieldKey().equals(material.get("fieldKey"))&&Objects.toString(material.get("label"),"").startsWith(hint.section()+" · "))candidates.add(record);
+    }
+    if(candidates.isEmpty())return null;
+    var used=new HashSet<String>();
+    for(String ref:work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND state='verified' AND material_ref IS NOT NULL",String.class,program.id)) {
+      var parts=ref.split(":");// 같은 필드에 쓰인 이력만 센다. 한 행의 다른 칸(이름 뒤 취득일)은 같은 이력을 이어 써야 한다.
+      if(parts.length==3&&"profile".equals(parts[0])&&hint.fieldKey().equals(parts[2]))used.add(parts[0]+":"+parts[1]);
+    }
+    var unused=candidates.stream().filter(record->!used.contains(record)).toList();
+    return unused.size()==1?unused.getFirst():null;
+  }
+  /** 칸 이름이 가리키는 공식 필드를 가진 승인 이력이 둘 이상일 때, 그 필드에 아직 쓰지 않은 첫 이력. 정할 수 없으면 null.
+   *  모든 이력을 이미 썼으면 선택 칸은 자료 없음으로 넘긴다(이력보다 많은 빈 행에 같은 이력을 되풀이해 넣지 않는다). */
+  private String firstUnusedCaptionRecord(Program program,List<Map<String,Object>> materials,WebActionInput.Element element) {
+    var hint=WebActionMaterialResolver.captionHint(element);if(hint==null)return null;
+    var candidates=new LinkedHashSet<String>();
+    for(var material:materials) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record!=null&&hint.fieldKey().equals(material.get("fieldKey"))&&Objects.toString(material.get("label"),"").startsWith(hint.section()+" · "))candidates.add(record);
+    }
+    if(candidates.size()<2)return null;
+    var used=new HashSet<String>();
+    for(String ref:work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND state='verified' AND material_ref IS NOT NULL",String.class,program.id)) {
+      var parts=ref.split(":");
+      if(parts.length==3&&"profile".equals(parts[0])&&hint.fieldKey().equals(parts[2]))used.add(parts[0]+":"+parts[1]);
+    }
+    var unused=candidates.stream().filter(record->!used.contains(record)).toList();
+    require(!unused.isEmpty()||Boolean.TRUE.equals(element.required()),422,"WEB_ACTION_MATERIAL_MISSING");
+    return unused.isEmpty()?null:unused.getFirst();
   }
   private String allocatedRecord(Program program,List<Map<String,Object>> prior,UUID id,String scope,String acknowledged) {
     var allocation=prior.isEmpty()?null:sourceAllocation(prior.getFirst());
@@ -427,12 +487,14 @@ public class WebActionProgramService {
     if(operation.equals("select")) {
       require(Set.of("profile","answer").contains(kind),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
       // ARIA 검색 옵션은 펼친 뒤에 나타날 수 있다. PC가 연결된 popup의 원문 exact 1개만 선택한다.
-      if(element.tag().equals("select"))require(element.options()!=null&&element.options().stream().filter(text::equals).count()==1,422,"INPUT_OPTION_REQUIRES_REVIEW");
+      // 정확히 같은 선택지가 없으면 대응표로 선택지 하나가 정해질 때만 허용한다(WebActionOptionAlias).
+      if(element.tag().equals("select"))require(element.options()!=null&&(element.options().stream().filter(text::equals).count()==1||
+          element.options().stream().noneMatch(text::equals)&&element.options().stream().filter(option->WebActionOptionAlias.equivalent(text,option)).count()==1),422,"INPUT_OPTION_REQUIRES_REVIEW");
     }
-    if(operation.equals("check"))require(kind.equals("profile")&&(Set.of("true","false").contains(text)||("radio".equals(element.type())||"radio".equals(element.role()))&&text.equals(element.name())),422,"WEB_ACTION_BOOLEAN_UNCONFIRMED");
+    if(operation.equals("check"))require(kind.equals("profile")&&(Set.of("true","false").contains(text)||("radio".equals(element.type())||"radio".equals(element.role()))&&WebActionOptionAlias.equivalent(text,element.name())),422,"WEB_ACTION_BOOLEAN_UNCONFIRMED");
     if(Boolean.TRUE.equals(element.valuePresent())) {
       boolean identical=operation.equals("select")?(element.selected()!=null&&element.selected().equals(List.of(text))||"combobox".equals(element.role())&&hash(json.writeValueAsString(text)).equals(element.stateSha256())):
-          operation.equals("check")?Boolean.TRUE.equals(element.checked())&&(text.equals("true")||text.equals(element.name())):
+          operation.equals("check")?Boolean.TRUE.equals(element.checked())&&(text.equals("true")||WebActionOptionAlias.equivalent(text,element.name())):
           hash(json.writeValueAsString(text)).equals(element.stateSha256());
       require(identical,409,"WEB_ACTION_EXISTING_VALUE_CONFLICT");
     }
@@ -730,7 +792,7 @@ public class WebActionProgramService {
   }
   private void validateCoverage(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage value,List<Map<String,Object>> receipts) {
     var counts=Map.of("confirmed",value.confirmedFields(),"unprocessed",value.unprocessedFields(),
-        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields(),"inactive",value.inactiveFields());
+        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields(),"inactive",value.inactiveFields(),"user_filled",value.userFilledFields());
     require(counts.values().stream().mapToInt(Integer::intValue).sum()==value.observedFields()
         &&value.items().size()==Math.min(256,value.observedFields())
         &&(value.observedFields()<=256||value.overflow())
@@ -848,7 +910,18 @@ public class WebActionProgramService {
         require("issued".equals(lease.get("state")),409,"WEB_ACTION_LEASE_NOT_ISSUED");
         boolean localVerified=networkReceiptMatches(lease,receipt.get("network"))
             &&!receipt.containsKey("errorCode")&&(Boolean.TRUE.equals(receipt.get("verified"))||Set.of("action_dispatched","save_requested_unverified").contains(receipt.get("status")));
-        work.jdbc.update("UPDATE automation_action_lease SET state=?,result_hash=? WHERE id=?",localVerified?"verified":"needs_review",digest,lease.get("id"));
+        // 고르기에서 승인 값과 같은 선택지를 찾지 못해 아무것도 고르지 않은 경우는 사이트에 쓴 것이 없다. 확인되지 않은 동작으로 남기면
+        // 이후 입력이 모두 거절되므로(WEB_ACTION_PRIOR_ACTION_UNCONFIRMED) 별도 상태로 닫는다. 확인된 입력으로 세지는 않는다
+        // (2026-11-14 그리팅 전공 검색).
+        boolean notSelected=!localVerified&&"select".equals(lease.get("action_name"))&&"PC_GENERIC_OPTION_REQUIRES_USER".equals(receipt.get("errorCode"))
+            &&!Boolean.TRUE.equals(receipt.get("verified"))&&!Boolean.TRUE.equals(receipt.get("saveRequested"))
+            &&(!(receipt.get("network") instanceof Map<?,?> network)||network.get("writeRequests") instanceof Number count&&count.doubleValue()==0);
+        // 실행권을 받은 직후 화면이 바뀌어 동작을 시작하지 않은 경우도 사이트에 쓴 것이 없다. 같은 상태로 닫아 PC가 화면을 다시 읽고
+        // 이어가게 한다(2026-11-15 그리팅 다우데이타: 112번째 판단에서 22칸을 남기고 종료).
+        boolean notDispatched=!localVerified&&Set.of("PC_GENERIC_PAGE_CHANGED","PC_GENERIC_ELEMENT_CHANGED").contains(receipt.get("errorCode"))
+            &&Boolean.FALSE.equals(receipt.get("writeAttempted"))&&!Boolean.TRUE.equals(receipt.get("verified"))&&!Boolean.TRUE.equals(receipt.get("saveRequested"))
+            &&(!(receipt.get("network") instanceof Map<?,?> idle)||idle.get("writeRequests") instanceof Number writes&&writes.doubleValue()==0);
+        work.jdbc.update("UPDATE automation_action_lease SET state=?,result_hash=? WHERE id=?",localVerified?"verified":notSelected||notDispatched?"not_selected":"needs_review",digest,lease.get("id"));
       }
       return Map.of("operationId",receipt.get("operationId"),"receiptSha256",digest,"accepted",true,"persisted",false,"submissionAuthorized",false);
     });

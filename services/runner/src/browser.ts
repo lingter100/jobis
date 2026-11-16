@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { CommandCipher, Failure, Vault, digest, publicUrl } from "./security.ts";
 import { startEgressProxy } from "./proxy.ts";
 import { lgReadRequest } from "./lg-policy.ts";
+import { installRedirectGuard } from "./redirect-guard.ts";
 
 export const SITES = new Set(["careers.lg.com"]);
 type Session = { id: string; owner: string; application: string; site: string; context: BrowserContext;
@@ -41,6 +42,7 @@ export class BrowserRunner {
     const authHosts = new Set(navHosts);
     if (u.hostname === "careers.lg.com") authHosts.add("api.careers.lg.com");
     let active: Session | undefined;
+    let redirectGuard: Awaited<ReturnType<typeof installRedirectGuard>> | undefined;
     await context.route("**/*", async route => {
       const req = route.request(); let target: URL;
       try { target = new URL(req.url()); } catch { await route.abort(); return; }
@@ -51,9 +53,18 @@ export class BrowserRunner {
           && !lgReadRequest(u.hostname, target, req.method())
           && (!active || Date.now() > active.loginUntil || !authHosts.has(target.hostname)
             || !/login|signin|sign-in|auth|session|certif/i.test(target.pathname))) { await route.abort(); return; }
-      await route.continue(); // 실제 연결 IP는 TLS proxy에서 강제 검사한다.
+      try {
+        if (!redirectGuard) throw new Error("RUNNER_REDIRECT_GUARD_UNAVAILABLE");
+        await redirectGuard.continueRequest(route); // 실제 연결 IP는 TLS proxy에서 강제 검사한다.
+      } catch { await route.abort().catch(() => {}); }
     });
     const page = await context.newPage();
+    try {
+      redirectGuard = await installRedirectGuard(context, page, async (value, navigation) => {
+        await publicUrl(value, navigation ? navHosts : undefined);
+      });
+    } catch (error) { await context.close(); throw error; }
+    context.on("close", () => redirectGuard?.close());
     const s: Session = { id: randomUUID(), owner, application, site: u.hostname, context, page,
       touched: Date.now(), created: Date.now(), seen: new Map(), tail: Promise.resolve(), loginUntil: 0 };
     active = s;

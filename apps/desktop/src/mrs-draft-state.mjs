@@ -160,6 +160,13 @@ export function mrsDraftManifest(
       }
       continue;
     }
+    // 사용자가 말풍선으로 넣은 칸과 규약 밖 일반 칸의 승인 원문은 승인 칸처럼 양식 비교에서만 제외한다(2026-11-14 윈스 1단계 저장 승인).
+    if (assigned?.entered === true) {
+      require(Array.isArray(assigned.path) && assigned.path.length > 1 && assigned.path.length < 12, "PC_DRAFT_SERVER_ID_INVALID");
+      const parent = at(data, assigned.path.slice(0, -1));
+      if (parent && typeof parent === "object") delete parent[assigned.path.at(-1)];
+      continue;
+    }
     if (assigned?.siteDefault === true) {
       require(["2", "3"].includes(target.step) && Array.isArray(assigned.path) && assigned.path.length > 1, "PC_DRAFT_SERVER_ID_INVALID");
       const parent = at(data, assigned.path.slice(0, -1));
@@ -177,6 +184,13 @@ export function mrsDraftManifest(
     require(id == null ||
       (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
     delete row[key];
+    // 새 행의 빈 칸은 저장 요청(null·이름 없는 임시 키)과 조회 응답(키 없음·빈 문자열)의 표기가 다르다.
+    // 새 행 안에서만 값이 없는 잎을 비교에서 뺀다. 값이 있는 칸의 차이는 그대로 잡는다
+    // (2026-11-14 윈스 어학: 시험명만 넣은 새 행을 저장한 뒤 대조가 달라 멈춤).
+    {const prune=value=>{if(!value||typeof value!=='object')return;
+      for(const [name,item] of Object.entries(value)){prune(item);
+        if(item==null||item===''||typeof item==='object'&&!Object.keys(item).length){if(Array.isArray(value))continue;delete value[name];}}};
+      prune(row);}
     // 새 어학시험 행에 사이트가 붙이는 미인증 표시(false)와 빈 등급 칸은 승인 값이 아니므로 번호와 함께 제외한다. 인증됨(true)·등급 값은 그대로 대조한다.
     if(key==='languageExamSn'){
       if(row.certificationYn===false)delete row.certificationYn;
@@ -231,6 +245,8 @@ export function buildMrsDraftPlan({
   receipts,
   proofFor,
   siteDefaults = {},
+  userPaths = [],
+  approvedTexts = [],
 }) {
   require(
     equal(target, mrsTarget(target.pageUrl)) &&
@@ -239,7 +255,8 @@ export function buildMrsDraftPlan({
   require(
     Buffer.isBuffer(body) &&
       body.length < 2000000 &&
-      receipts.length > 0 &&
+      // 사용자가 말풍선으로 넣은 칸이나 규약 밖 승인 원문만 있는 단계는 규약 입력 영수증이 없다(2026-11-14 윈스 4단계 자기소개서).
+      (receipts.length > 0 || userPaths.length > 0 || approvedTexts.length > 0) &&
       receipts.length <= 180,
   );
   const payload = JSON.parse(body.toString());
@@ -395,10 +412,38 @@ export function buildMrsDraftPlan({
         defaults.push({ path, kind: "SITE_DEFAULT" });
     }
   }
-  require(equal(
-    without(previous, [...fields, ...defaults]),
-    without(next, [...fields, ...defaults]),
-  ), "PC_DRAFT_UNAPPROVED_CHANGE");
+  const extras = userPaths.map((path) => ({ path, kind: "USER_INPUT" }));
+  {
+    // 사용자가 다람쥐 말풍선으로 직접 넣은 칸(userPaths)과, 규약에 묶이지 않은 일반 칸에 실행기가 넣고 확인한 승인 원문(approvedTexts)은
+    // 승인 없는 변경으로 보지 않는다(2026-11-13 윈스: 지원분야·지원경로·제대구분, URL 주소). 그 밖의 변경은 그대로 막는다.
+    const texts = new Set(approvedTexts.filter((text) => typeof text === "string" && text !== ""));
+    if (texts.size) {
+      const walk = (value, path) => {
+        if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) walk(item, [...path, Array.isArray(value) ? Number(key) : key]);
+        else if (typeof value === "string" && texts.has(value)) {
+          const old = at(previous, path);
+          if (old === undefined || old === null || old === "") {
+            // 새로 생긴 목록 행이면 그 행 전체를 허용한다. 승인 원문과 함께 고른 유형(예: URL 종류)이 같은 행에 들어간다.
+            const row = path.slice(0, -1);
+            extras.push({ path: path.length > 2 && typeof path.at(-2) === "number" && at(previous, row) == null ? row : path, kind: "APPROVED_UNBOUND" });
+          }
+        }
+      };
+      walk(without(next, [...fields, ...defaults, ...extras]), []);
+    }
+    const left = without(previous, [...fields, ...defaults, ...extras]), right = without(next, [...fields, ...defaults, ...extras]);
+    if (!equal(left, right)) {
+      // 진단: 승인 없이 바뀐 칸의 경로만 오류에 붙인다(값은 담지 않는다).
+      const leaves = (value, path, out) => {
+        if (value && typeof value === "object" && Object.keys(value).length) for (const [key, item] of Object.entries(value)) leaves(item, [...path, key], out);
+        else out.set(path.join("."), JSON.stringify(value ?? null));
+        return out;
+      };
+      const a = leaves(left, [], new Map()), b = leaves(right, [], new Map());
+      const paths = [...new Set([...a.keys(), ...b.keys()])].filter((key) => a.get(key) !== b.get(key)).slice(0, 30);
+      throw Object.assign(Error("PC_DRAFT_UNAPPROVED_CHANGE"), { unapprovedPaths: paths });
+    }
+  }
   const assignedRows = [
     ...new Set(
       fields
@@ -436,6 +481,7 @@ export function buildMrsDraftPlan({
     assignedRows.push({ group, index: Number(row), key: "collegeMajorSn", majorPath, majorIndex: Number(majorRow) });
   }
   for (const field of defaults) assignedRows.push({ path: field.path, siteDefault: true });
+  for (const field of extras) assignedRows.push({ path: field.path, entered: true });
   return {
     adapterId: MRS_ADAPTER,
     sectorId: target.step,

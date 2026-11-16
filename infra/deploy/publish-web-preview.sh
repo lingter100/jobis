@@ -50,6 +50,12 @@ else
   mv -T "$stage" "$release"
 fi
 # JSON과 실행 파일을 한 디렉터리 링크로 전환하고 이전 버전은 보존한다.
+previous=$(readlink "$root/current" || true)
+if [[ -n "$previous" && "$previous" != "releases/$name" ]]; then
+  [[ "$previous" =~ ^releases/Jobis-Web-Preview-[0-9A-Za-z.+-]+-[0-9a-f]{8}-x64\.exe$ && -d "$root/$previous" ]] || exit 1
+  ln -s "$previous" "$root/.previous-$$"
+  mv -Tf "$root/.previous-$$" "$root/previous"
+fi
 ln -s "releases/$name" "$root/.current-$$"
 mv -Tf "$root/.current-$$" "$root/current"
 sha256sum "$root/current/app.exe"

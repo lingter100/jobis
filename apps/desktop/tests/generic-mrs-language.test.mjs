@@ -92,7 +92,8 @@ test('어학시험 검색·점수·응시일·번호를 저장하고 새 연결�
    saved.stepResumeItemAnswerDto.languageGroupAnswer.languageExamAnswers[0].examScore.score=825;
    saved.stepResumeItemAnswerDto.languageGroupAnswer.languageExamAnswers[0].examGradeCodeName={code:'unexpected',name:'원본에 없는 등급'};
    const toggled=await readGenericMrsExpectations(p,expectations);assert.ok(toggled.fields.every(f=>f.status==='exact_match'));
-   assert.throws(()=>protocol.verifyReadbackPreservation(toggled.current));
+   // 승인 칸은 맞고 승인하지 않은 칸만 저장 후 달라졌으면 멈추지 않는다(ADR-0173). 확인 필요로 남기는지는 generic-mrs-protocol 테스트가 본다.
+   assert.doesNotThrow(()=>protocol.verifyReadbackPreservation(toggled.current));
   }finally{await fresh.close();}
   const add=await page.locator('#add').elementHandle(),repeat=await add.evaluate(describeMrsRepeatElement,mrsComplexCatalog(config));assert.equal(repeat.count,1);
   const prepared=await prepareGenericMrsRepeat(page,{handle:add,protocolBinding:{repeat}});

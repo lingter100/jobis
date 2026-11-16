@@ -10,7 +10,7 @@ import json
 import re
 import time
 
-from .. import db, net
+from .. import browser_network, db, net
 from ..config import USER_AGENT
 
 SKIP = {"www", "univ", "n-hrlab", "cr"}  # 커리어링크 자체 소개·데모 도메인
@@ -101,7 +101,7 @@ def run(con):
     t0 = time.time()
     total = new_total = errors = 0
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = browser_network.launch(p.chromium)
         ctx = b.new_context(user_agent=USER_AGENT)
         page = ctx.new_page()
         for host in hosts:

@@ -33,7 +33,9 @@ export async function inspectGenericCompletion({snapshot,expectations=[],approve
         return !!root&&[root,...root.querySelectorAll('[aria-busy="true"],progress,[role="progressbar"]')].some(item=>
           item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(item.getAttribute('aria-busy')==='true'||
           item.tagName==='PROGRESS'&&(!item.hasAttribute('value')||item.value<item.max)||item.getAttribute('role')==='progressbar'&&
-          (!item.hasAttribute('aria-valuenow')||Number(item.getAttribute('aria-valuenow'))<Number(item.getAttribute('aria-valuemax')??100))));
+          // 0%에 멈춰 있는 진행 막대는 아직 시작하지 않은 대기 상태다. 진행 중으로 보면 빈 첨부 칸의 재검토를 건너뛴다(2026-11-14 토스 첨부 영역).
+          (!item.hasAttribute('aria-valuenow')||Number(item.getAttribute('aria-valuenow'))>0&&
+            Number(item.getAttribute('aria-valuenow'))<Number(item.getAttribute('aria-valuemax')??100))));
       });
       if(busy)pendingUploads.push(field);
       if(empty(meta)){

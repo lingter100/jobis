@@ -9,7 +9,7 @@ Python + FastAPI를 사용한다. 실제 추론·학습은 승인 후 미배정 
 
 2026-10-27부터 개인별 고정 담당 없이 [Jira에서 업무를 선택](../../docs/team-work-allocation.md)한다. [AI·수집 기술 연결 계획](../../docs/ai-collection-work-plan.md)과 [시스템 설계서](../../docs/system-design.md)의 모듈 경계는 유지한다. 공용 `app/main.py`·의존성·잠금 파일도 선택한 업무에 필요하면 수정하고, 진행 중인 작업과 충돌·영향을 확인한다.
 
-- **스택:** Python 3.11+ · FastAPI · Playwright · httpx, 의존성은 `uv` + `pyproject.toml` ([ADR-0008](../../docs/adr/0008-job-posting-collector.md))
+- **스택:** Python 3.11.5+ · FastAPI · Playwright · httpx, 의존성은 `uv` + `pyproject.toml` ([ADR-0008](../../docs/adr/0008-job-posting-collector.md)). HTML 선택기의 보안 수정 버전이 Python 3.11.5 이상을 요구하며 배포 Python 3.12는 유지한다.
 - **상태:** 공고 수집기 + 채용달력용 공고 API 동작. 자소서 기능은 미구현.
 - **실수집 근거:** [2026-10-22 랠릿 449건 검증](../../docs/collection/2026-10-22-validation.md). 다른 출처·공유 MySQL·GPU 추론의 검증 결과와 구분한다.
 

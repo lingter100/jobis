@@ -19,14 +19,53 @@ declare global {
       takeControl?(request: AutomationInteractionRequest): Promise<AutomationInteractionState>;
       returnControl?(request: AutomationInteractionRequest): Promise<AutomationInteractionState>;
     };
+    /** 다람쥐 창에만 있는 알림 통로. 확인 필요 칸 이름만 받는다. */
+    readonly jobisPet?: {
+      onNeedsInput(callback: (value: NeedsInputSummary | null) => void): () => void;
+      provideInput?(request: { jobId: string; values: { fieldKey: string; text: string }[] }): Promise<unknown>;
+    };
     readonly jobisDesktop?: {
       readonly isDesktop: true;
       readonly version: string;
       startGoogleSignIn?(): Promise<DesktopGoogleSignInResult>;
       cancelGoogleSignIn?(): Promise<{ cancelled: boolean }>;
+      // 다람쥐 창이 있는 앱에서만 제공한다. 권한이 없는 호출에는 null을 돌려준다.
+      readonly pet?: {
+        get(): Promise<PetWindowState | null>;
+        setMode(mode: PetWindowMode): Promise<PetWindowState | null>;
+        resetPosition(): Promise<PetWindowState | null>;
+        onChange(listener: (state: PetWindowState) => void): () => void;
+      };
     };
   }
 }
+
+/** 자료가 불확실해 건너뛴 칸. 사이트 칸 이름과 사이트 선택지만 담는다(원문 자료 없음). */
+export type NeedsInputItem = {
+  fieldKey: string;
+  label: string;
+  required: boolean;
+  kind: "text" | "select" | "file";
+  options: string[];
+  /** 날짜 칸이면 말풍선에서 달력(또는 달 고르기)으로 받는다. */
+  inputType?: "date" | "month";
+  /** 칸이 속한 묶음 이름(사이트 화면 글자). 칸 이름만으로는 무엇을 묻는지 알기 어려울 때 함께 보여 준다. */
+  context?: string;
+  /** PC 앱이 사용자의 답을 이 칸에 넣어 본 횟수. 넣었는데도 칸이 남아 있으면 늘어난 채로 다시 온다. */
+  tried?: number;
+  /** 칸 설명·입력 형식·글자 수 제한. */
+  hint?: string;
+  /** 묻는 이유. ambiguous: 저장 자료 중 어느 것인지 정하지 못함. missing: 저장 자료에 없음. */
+  reason?: "ambiguous" | "missing";
+};
+export type NeedsInputSummary = {
+  jobId: string;
+  items: (Omit<NeedsInputItem, "kind"> & { kind: "text" | "select" })[];
+  /** 지난번에 입력한 값으로 PC 앱이 먼저 넣은 칸 이름(값 없음). */
+  recalled?: { labels: string[]; at: number };
+  /** 자료가 없어 비워 둔 선택 칸 이름(값 없음). */
+  skipped?: { labels: string[]; at: number };
+};
 
 export type AutomationState = {
   state: string;
@@ -73,6 +112,10 @@ export type InputInterruption = {
   automaticReplayAllowed: false;
   persistence: 'unverified';
 };
+
+export type PetWindowMode = "full" | "mini" | "hidden";
+/** shown은 숨기기 전의 보기 방식이다. 다시 보일 때 그 방식으로 돌아간다. */
+export type PetWindowState = { mode: PetWindowMode; shown: "full" | "mini" };
 
 export type DesktopGoogleSignInResult =
   | { ok: true; credential: string }

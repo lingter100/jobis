@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { contextRedirectGuard } from '../../../services/runner/src/redirect-guard.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AgentError } from './agent-client.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
@@ -14,6 +15,10 @@ import { genericStageReconsideration,genericStageObservation } from './generic-s
 import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericExistingChoiceReview,genericExistingChoiceFocus} from './generic-existing-choice-review.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
+import {allowGenericHumanWindows} from './generic-entry-navigation.mjs';
+import {genericOptionProjections} from './generic-action-executor.mjs';
+import {applyGenericUserInputs,discoverGenericChoiceOptions,genericNeedsInputItems} from './generic-user-input.mjs';
+import { recallGenericUserInputs,rememberGenericUserInputs } from './generic-user-input-memory.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
@@ -29,6 +34,39 @@ import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversib
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
 export const genericModelElements=modelElements;
+
+/**
+ * 승인 시간(60분, ADR-0172)은 진행 중일 때 쓸 수 있는 한도다. 멈춘 채로 그 시간을 붙잡지 않는다.
+ * 사람을 기다리는 구간(채용 사이트 로그인, 말풍선 입력)은 15분, 아무 진행 없는 상태는 5분이 지나면 멈추고 창을 보관한다.
+ */
+/** 지원서 진행에 쓰이는 단추 이름. 이 밖의 일반 단추는 입력을 시작한 화면에서 누르지 않는다. */
+const GENERIC_ADDRESS_SEARCH=/(?:주소|우편\s*번호)\s*(?:찾기|검색|조회)|postcode|zip\s*code/i;
+const GENERIC_PROGRESS_BUTTON=/저장|다음|이전|추가|삭제|제거|등록|검색|찾기|조회|첨부|업로드|파일|선택|직접\s*입력|적용|완료|닫기|취소|확인|수정|펼치|접기|더\s*보기|save|next|prev|back|add|remove|delete|search|find|upload|attach|file|browse|select|choose|apply|ok|close|cancel|done|continue|edit|more/i;
+export const GENERIC_PERSON_WAIT_LIMIT_MS=15*60*1000;
+export const GENERIC_STALL_LIMIT_MS=5*60*1000;
+
+/**
+ * 묶음 이름이 가리키는 저장 이력 구분(중앙 WebActionMaterialResolver.contextSection과 같은 기준에 학력을 더한 것).
+ * 저장 구분이 없는 묶음(봉사·프로젝트·해외경험·외국어활용능력)은 'UNSAVED', 알 수 없으면 null.
+ */
+export function genericContextSection(context){
+  const text=String(context??'');
+  if(/봉사|프로젝트|해외|활용능력/.test(text))return 'UNSAVED';
+  if(/자격|면허/.test(text))return '자격';
+  if(/어학|외국어\s*시험/.test(text))return '어학';
+  if(/수상|상훈|포상/.test(text))return '수상';
+  if(/교육이수|교육사항|연수/.test(text))return '교육';
+  if(/경력|직장/.test(text))return '경력';
+  if(/활동/.test(text))return '활동';
+  if(/학력|학교|대학/.test(text))return '학력';
+  return null;
+}
+
+/** '추가' 단추를 관찰이 바뀌어도 같은 것으로 알아보는 열쇠(묶음 이름과 단추 이름). 칸 번호·화면 판은 넣지 않는다. */
+export function genericAddControlKey(element){
+  const clean=value=>String(value??'').replace(/\s+/g,' ').trim().slice(0,80);
+  return clean(element?.context)+'|'+clean(element?.name);
+}
 
 /** 모델 호출 전 분량 검증 실패를 행동 실패나 모델 오답으로 바꾸지 않는다. */
 export function genericActionFailureCode(error) {
@@ -144,13 +182,34 @@ export async function readySnapshot(page,context,signal,{timeoutMs=15000,stableM
 }
 
 /** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
+/**
+ * 시험용 한 칸씩 진행(JOBIS_STEP_AUTOMATION=1). 모델이 고른 다음 동작을 알려 주고 사람이 확인할 때까지 실행하지 않는다.
+ * 기다리는 동안 화면이 바뀌면 실행 직전 대조가 실패하므로, 확인 뒤에는 화면을 다시 읽고 같은 동작이 다시 나오면 바로 실행한다.
+ * 다른 동작이 나오면 다시 멈추고 알려 준다. 평소에는 쓰지 않는다.
+ */
+async function genericStepGate({snapshot,proposal,sequence,signal,page}){
+  globalThis.__jobisStepPage=page;
+  const target=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
+  const key=[proposal.suggestion.action,target?.meta?.name??'',target?.meta?.context??''].join('|');
+  if(globalThis.__jobisStepApproved===key){globalThis.__jobisStepApproved=null;return 'run';}
+  globalThis.__jobisStepApproved=null;
+  globalThis.__jobisStep={sequence,action:proposal.suggestion.action,name:target?.meta?.name??null,
+    context:target?.meta?.context??null,tag:target?.meta?.tag??null,at:Date.now()};
+  while(globalThis.__jobisStepGo!==sequence&&globalThis.__jobisStepGo!=='stop'){signal?.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,300));}
+  globalThis.__jobisStepApproved=key;
+  return 'reobserve';
+}
+
 export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPreservationOwner,assertLocalPreservationOwner,assertPublicUrl,signal,
-  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint}) {
+  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint,userInput}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
     job.state==='observing','PC_INPUT_JOB_INVALID');
   const controller=new AbortController(),abort=()=>controller.abort();
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   const localSignal=controller.signal,key='generic-job-'+job.id;
+  const pageStack=[];
+  // 진행 감시: 마지막으로 한 동작을 시작한 시각, 사람을 기다리는 중인지와 그 시작 시각.
+  let lastProgress=Date.now(),waitingForPerson=false,personWaitStarted=0,stalled=false,waitTimedOut=false;
   let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
     sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
   let finishing=false;
@@ -178,8 +237,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     persist:()=>persist('receipt_delivery')});
   const preserve=async reason=>{
     const outage=!!unavailableFailure&&reason===genericActionFailureCode(unavailableFailure);
-    const approvalExpired=reason==='PC_INPUT_SESSION_EXPIRED'&&typeof assertPreservationOwner==='function';
-    if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
+    // 승인 시간이 끝나면 중앙이 작업 상태를 먼저 바꿔 '상태 변경'으로 보일 수 있다. 만료 시각이 지났으면 같은 만료로 다뤄
+    // 채우던 창을 닫지 않고 보관한다(2026-11-14 윈스: 2단계 입력 중 만료돼 채운 화면이 닫힘).
+    const approvalExpired=(reason==='PC_INPUT_SESSION_EXPIRED'||reason==='PC_INPUT_JOB_STATE_CHANGED'&&Date.now()>=Date.parse(job.expiresAt))&&
+      typeof assertPreservationOwner==='function';
+    // 정책을 바꾸는 사이(로그인 직후 재개 준비 등)에 멈춰도 창을 닫지 않고 보관한다. 이 구간에는 차단을 걸지 않는다.
+    // 닫힌 이전 정책의 route가 모든 요청을 막지 않도록 그대로 통과시키는 route를 위에 둔다
+    // (2026-11-13 사용자 지시: 예상치 못한 화면에서 창을 내리지 말고, 차단 없이 분석·이어가기가 가능해야 한다).
+    let fenced=false;
+    if(!policy&&resumeState?.networkFenced!==true&&session&&!session.page?.isClosed?.()&&typeof preserveSession==='function'){
+      try{await session.page.context().route('**/*',route=>route.continue());fenced=true;}catch{}
+    }
+    if(typeof preserveSession!=='function'||!session||(!policy&&!fenced&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
       !outage&&!approvalExpired&&reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
       /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
     const bound=()=>genericRequire(typeof assertLocalPreservationOwner==='function'&&
@@ -197,7 +266,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await assertPreservationOwner();
         genericRequire(Date.now()<Date.parse(device.expiresAt),'PC_SESSION_EXPIRED');
       }else await assertOwner();
-      await policy?.close();
+      // 멈춘 뒤 보관한 창에서는 사람이 직접 저장·수정할 수 있어야 한다. 닫힌 정책의 route와 이동 검사 세션은 모든 요청을 막아
+      // 사이트가 세션이 끝난 것처럼 보이므로(2026-11-13 윈스), 정책을 해제하고 그대로 통과시키는 route를 위에 둔다(사용자 지시: 차단하지 않음).
+      // 회원 확인이 안 되는 연결 장애 때는 기존처럼 닫아 두고(다른 회원의 미저장 화면 보호), 그 밖의 중단에서만 푼다.
+      if(outage){await policy?.close();
+        // 이전 중단에서 열어 둔 통과 route가 남아 있을 수 있으므로, 연결 장애 보관에서는 차단 route를 맨 위에 둔다.
+        await session.page.context().route('**/*',route=>route.abort()).catch(()=>{});}
+      else{if(policy)await (policy.release?.()??policy.close()).catch(()=>{});
+        await contextRedirectGuard(session.page.context())?.release();
+        await session.page.context().route('**/*',route=>route.continue()).catch(()=>{});}
       await snapshot?.close();snapshot=null;
       if(outage){
         genericRequire(session.interactiveWindow?.supported===true&&typeof session.interactiveWindow.hide==='function',
@@ -231,7 +308,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     sequence=resumeState?.sequence??0;
     coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
-    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(async error=>{
+    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}
+      // 사람을 기다리는 중이 아닌데 한 동작도 진행하지 못한 채 시간이 지나면 멈춘다(끝나지 않는 화면 읽기 등).
+      if(!waitingForPerson&&Date.now()-lastProgress>GENERIC_STALL_LIMIT_MS){stalled=true;controller.abort();return;}
+      // 진입 로그인 창처럼 대기 루프가 이 파일 밖에 있는 구간도 같은 한도를 적용한다.
+      if(waitingForPerson&&Date.now()-personWaitStarted>GENERIC_PERSON_WAIT_LIMIT_MS+30000){waitTimedOut=true;controller.abort();return;}
+      void ping().catch(async error=>{
       if(finishing)return;
       // 작업 승인 만료는 쓰기를 멈추지만, 로그인된 미저장 창까지 지우는 취소 신호는 보내지 않는다.
       // 진행 중인 동작도 다음 check에서 만료를 검사하고 읽기 전용 보존 경로로 들어간다.
@@ -241,7 +323,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await session?.interactiveWindow?.hide?.().catch(()=>{});
       }else if(error?.message==='PC_INPUT_SESSION_EXPIRED')stopHeartbeat();else controller.abort();
     });},10000);
-    const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
+    const authChanged=async required=>{await check();
+      if(required&&!waitingForPerson)personWaitStarted=Date.now();
+      waitingForPerson=!!required;if(!required)lastProgress=Date.now();
+      await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
     const recoverySource=program.protocolRecoverySourceJobId?
       await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
@@ -276,9 +361,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,
       readOrigins:[...new Set([...(allowLoopbackForTest?[]:inputReadOrigins(program.origin)),...(context.protocol?.readOrigins??[])])],
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
+      protocolOwnsRequest:request=>context.protocol?.ownsRequest?.(request)===true,
       dispatchAuthorized:context.protocol?.dispatchAuthorized,dispatchSessionMaintenance:context.protocol?.dispatchSessionMaintenance,allowProtocolRead:context.protocol?.allowProtocolRead,
       allowRecoveryRead:context.protocol?.allowRecoveryRead,
-      entryAuthenticationRequired:()=>inputAuthenticationRequired(session.page,program.origin),
+      entryAuthenticationRequired:(target)=>inputAuthenticationRequired(target??session.page,program.origin),
       authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
         {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...verified},localSignal);},
@@ -298,6 +384,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     };
     const handoff=async()=>{
       if(!interactionCheckpoint)return false;
+      // 사람이 창을 넘겨받아 직접 고치는 동안은 진행 없음으로 보지 않는다. 넘겨받지 않으면 바로 돌아온다.
+      // 직접 고치는 시간에는 대기 한도를 걸지 않는다(사람이 작업 중이므로 끊지 않는다).
+      const idleBefore=waitingForPerson,startedBefore=personWaitStarted;waitingForPerson=true;personWaitStarted=Number.MAX_SAFE_INTEGER;
+      try{return await handoffCheckpoint();}finally{waitingForPerson=idleBefore;personWaitStarted=startedBefore;lastProgress=Date.now();}
+    };
+    const handoffCheckpoint=async()=>{
       let before;
       const result=await interactionCheckpoint({
         signal:localSignal,assertCurrent:check,
@@ -326,6 +418,54 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       return result?.yielded===true;
     };
     for(let step=sequence;step<program.maxSteps;step++) {
+      lastProgress=Date.now();
+      // 새 창이 닫히면(사이트가 할 일을 마치고 닫은 경우) 그 창을 연 이전 창으로 돌아가 이어서 한다.
+      if(session.page.isClosed()&&pageStack.length){
+        await snapshot?.close();snapshot=null;
+        session.page=pageStack.pop();await session.page.bringToFront().catch(()=>{});
+        await checkProgram();await installRuntime();
+        history.push(JSON.stringify({event:'popup_closed_returned',instruction:'The new window closed; continue on the previous window. Reobserve before acting.'}));
+        await persist('observing');
+      }
+      // 새 창에서 로그인·본인 확인·약관 동의가 필요하면 그 창에서 사람이 직접 마칠 때까지 기다린다. 대신 입력하거나 동의하지 않는다.
+      if(pageStack.length&&!session.page.isClosed()&&await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
+        await snapshot?.close();snapshot=null;await authChanged(true);
+        // 사람이 로그인하는 동안 모델은 아무 동작도 하지 않는다. 이 구간에는 최종 제출 주소만 막고
+        // 사람의 로그인 요청은 보낸다(2026-11-13 사용자 결정). 동작 중 막혔던 로그인 화면 준비 요청을 위해 한 번 새로 고친다.
+        await policy?.release();policy=null;
+        const humanAuth=async route=>{let url=null;try{url=new URL(route.request().url());}catch{}
+          if(!url||genericIrreversibleUrl(url))return route.abort();
+          return contextRedirectGuard(session.page.context())?.continueRequest(route).catch(()=>route.abort().catch(()=>{}))??route.continue();};
+        const authContext=session.page.context();
+        // 사람이 이 창에서 직접 연 새 탭은 닫지 않고, 대기가 끝나면 그 탭에서 이어간다.
+        const authPage=session.page,humanOpened=[];const onHumanPage=opened=>{if(opened!==authPage)humanOpened.push(opened);};
+        authContext.on('page',onHumanPage);allowGenericHumanWindows(authContext,true);
+        await authContext.route('**/*',humanAuth);
+        try{
+          await session.page.reload({waitUntil:'domcontentloaded',timeout:30000}).catch(()=>{});
+          // 로그인한 창이 아니라 사람이 연 새 탭에서 이어갈 수도 있다. 그 탭이 열리면 원래 창의 로그인 확인은 멈춘다.
+          const waitStarted=Date.now();waitingForPerson=true;personWaitStarted=waitStarted;
+          while(!session.page.isClosed()&&!humanOpened.some(opened=>!opened.isClosed())&&
+              await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
+            // 서버는 로그인 대기(waiting_auth) 중의 실행 프로그램 조회를 INPUT_JOB_STATE_CHANGED로 거절한다.
+            // 대기 중에는 회원·만료만 확인하고(작업 상태는 heartbeat가 확인), 프로그램은 재개 뒤에 확인한다(2026-11-13 윈스 단계 시험).
+            await check();genericRequire(Date.now()-waitStarted<GENERIC_PERSON_WAIT_LIMIT_MS,'PC_INPUT_WAIT_TIMEOUT');
+            await new Promise(resolve=>setTimeout(resolve,2000));}
+        }finally{waitingForPerson=false;lastProgress=Date.now();authContext.off('page',onHumanPage);allowGenericHumanWindows(authContext,false);}
+        // 사람이 연 탭은 닫지 않는다. 가장 나중에 연, 아직 열린 탭을 작업 창으로 이어받는다(2026-11-13 사용자 결정: 탭 수·여는 창·출처 제한 없음).
+        const humanTab=humanOpened.filter(opened=>!opened.isClosed()).at(-1);
+        if(humanTab){
+          await humanTab.waitForLoadState('domcontentloaded',{timeout:30000}).catch(()=>{});
+          if(!humanTab.isClosed()){pageStack.push(session.page);session.page=humanTab;await session.page.bringToFront().catch(()=>{});}
+        }
+        // 닫힌 이전 정책의 route는 모든 요청을 막는다. 새 정책이 설치될 때까지 로그인 route를 유지해야
+        // 재개 준비(지원서 단계 조회 등)가 막히지 않는다(2026-11-13 윈스: resume/step1 조회 차단으로 중단).
+        try{await authChanged(false);await checkProgram();
+          if(!session.page.isClosed())await installRuntime();
+        }finally{await authContext.unroute('**/*',humanAuth).catch(()=>{});}
+        history.push(JSON.stringify({event:'popup_auth_completed',instruction:'The person finished login in the new window. Reobserve before acting.'}));
+        continue;
+      }
       await checkProgram();
       await handoff();
       if(await inputAuthenticationRequired(session.page,program.origin)) {
@@ -342,9 +482,47 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:'entry_auth_completed',instruction:'Reobserve the approved posting. Keep confirmed actions; do not enter authentication fields as profile data.'}));
         await persist('observing');
       }
-      snapshot=await readySnapshot(session.page,context,localSignal);
+      // 규약이 스스로 고르거나(잘 알려진 주소의 URL 종류) 사용자에게 물어야 하는 선택 항목. 화면을 바꿀 수 있으므로 관찰보다 먼저 한다.
+      const protocolNeeds=userInput?.take?await protocol?.pendingChoices?.().catch(()=>[])??[]:[];
+      snapshot=await readySnapshot(session.page,context,localSignal);snapshot.protocolNeeds=protocolNeeds;
       sequence++;
       await coverage.observe(snapshot,sequence);
+      if(process.env.JOBIS_DEBUG_PAGE==='1')globalThis.__jobisStepPage=session.page; // 시험 전용 진단 손잡이
+      // 사용자가 앱 입력창에서 준 값을 해당 칸에 넣고 '사용자 입력'으로 표시한다. 승인 원문이 아니므로 영수증을 만들지 않는다.
+      const provided=userInput?.take?.()??[];
+      if(provided.length){
+        const askedItems=genericNeedsInputItems(snapshot,coverage);
+        await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:provided,signal:localSignal,protocol});
+        // 실제로 칸에 들어간 답만 이 PC에 기억한다. 다음에 같은 이름의 칸이 나오면 묻기 전에 먼저 넣는다.
+        await rememberGenericUserInputs({store,ownerId:device.ownerId,items:askedItems,inputs:provided,
+          filledKeys:coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.fieldKey)}).catch(()=>{});
+        history.push(JSON.stringify({event:'user_input_applied',count:provided.length,instruction:'The person entered values for fields that needed confirmation. Do not change those fields. Reobserve and continue with other fields.'}));
+        await persist('user_input_applied');await snapshot.close();snapshot=null;continue;
+      }
+      // 눌러야 선택지가 보이는 선택 칸은 묻기 전에 한 번 열어 선택지를 읽어 둔다. 화면을 건드렸으므로 다시 읽는다.
+      if(userInput?.take&&await discoverGenericChoiceOptions({page:session.page,snapshot,coverage,signal:localSignal}).catch(()=>0)){
+        await snapshot.close();snapshot=null;continue;}
+      const needsInput=genericNeedsInputItems(snapshot,coverage);
+      if(userInput?.take&&needsInput.length){
+        journal.recalledInputs??=[];
+        const recalled=await recallGenericUserInputs({store,ownerId:device.ownerId,items:needsInput,tried:journal.recalledInputs}).catch(()=>[]);
+        if(recalled.length){
+          journal.recalledInputs.push(...recalled.map(row=>row.fieldKey));
+          const applied=await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:recalled,signal:localSignal,protocol});
+          if(applied){
+            // 기억한 값으로 조용히 채우지 않는다. 다람쥐 말풍선으로 어떤 칸을 넣었는지 알린다(칸 이름만, 값은 보내지 않음).
+            const filledNow=new Set(coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.fieldKey));
+            userInput?.notice?.(needsInput.filter(item=>filledNow.has(item.fieldKey)&&recalled.some(row=>row.fieldKey===item.fieldKey)).map(item=>item.label));
+            history.push(JSON.stringify({event:'user_input_applied',count:applied,instruction:'Values the person gave earlier for the same fields were entered. Do not change those fields. Reobserve and continue with other fields.'}));
+            await persist('user_input_recalled');await snapshot.close();snapshot=null;continue;
+          }
+        }
+      }
+      userInput?.report?.(needsInput);
+      // 자료가 없어 비워 둔 선택 칸은 묻지 않지만, 새로 생기면 칸 이름을 다람쥐로 알린다(값 없음). 놓친 자료가 있으면 사람이 볼 수 있다.
+      {const skipped=coverage.currentFields(snapshot).filter(field=>field.status==='unavailable'&&!field.required).map(field=>field.label);
+        journal.skippedNotified??=[];const fresh=skipped.filter(label=>!journal.skippedNotified.includes(label));
+        if(fresh.length){journal.skippedNotified.push(...fresh);userInput?.skipped?.(fresh);}}
       const observation=snapshot.observation;
       // 연장 제어를 누른 다음 관찰에서, 사이트가 새로 발급한 인증·만료 시각을 그대로 보호 저장소에 반영한다. 시각을 만들거나 늘리지 않는다.
       if(journal.sessionExtensionClicked){
@@ -352,7 +530,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         try{await new InputSiteSessions(store).save(device,job.applicationUrl,await captureInputState(session.page,inputSessionPolicy(job.applicationUrl)));
           journal.sessionExtensionsSaved=(journal.sessionExtensionsSaved??0)+1;}catch{}
       }
-      const deferredRefs=coverage.currentFields(snapshot).filter(field=>!field.required&&
+      const deferredRefs=coverage.currentFields(snapshot).filter(field=>(!field.required||!!userInput?.take)&&
         ['ambiguous','unavailable'].includes(field.status)&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
         (journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey&&
           ['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(row.reason))).map(field=>field.elementRef);
@@ -375,16 +553,78 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 저장할 승인 입력이 없다고 알린 뒤에는 임시저장 제어를 판단 후보에서 뺀다. 입력이 생기면 다시 보인다.
       const emptySaveUrl=session.page.url();
       const hideEmptySave=!!protocol?.nothingToSave?.()&&(journal.emptySaveNotices??[]).some(row=>row.pageUrl===emptySaveUrl);
-      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref)&&!derivedRefs.includes(e.ref)&&
+      // 사람이 직접 채운 칸은 다시 고르지 않는다.
+      const userFilledRefs=coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.elementRef);
+      // 지원서 밖으로 나가는 링크라 누르지 않은 것은 다시 보여 주지 않는다. 알려 줘도 모델이 같은 링크를 되풀이해 골라 작업이 멈췄다
+      // (2026-11-14 그리팅: 화면 아래 'Greeting' 링크를 세 번 고름). 입력 칸·단추는 숨기지 않는다.
+      const formStarted=coverage.currentFields(snapshot).some(field=>field.status==='confirmed');
+      const skippedLinks=new Set((journal.skippedControls??[]).filter(row=>row.reason==='PC_GENERIC_LINK_ORIGIN_CHANGED').map(row=>row.name));
+      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref)&&!derivedRefs.includes(e.ref)&&!userFilledRefs.includes(e.ref)&&
+        !(e.tag==='a'&&skippedLinks.has(String(e.name??'').slice(0,60)))&&
+        !(e.tag==='button'&&(journal.plainButtonRejections??[]).some(row=>row.name===String(e.name??'').slice(0,60)&&row.pageUrl===session.page.url()))&&
+        // 이 화면에서 승인 값을 하나라도 넣은 뒤에는 다른 화면으로 가는 링크(상단 메뉴·내려받기 등)를 보여 주지 않는다.
+        // 넣을 것이 떨어진 모델이 '채용 안내' 같은 메뉴 링크를 눌러 지원서를 벗어나려 했다(2026-11-14 그리팅). 저장·다음·이전 이름의 링크는 남긴다.
+        !(e.tag==='a'&&formStarted&&!GENERIC_DRAFT.test(e.name??'')&&!/^(?:다음|다음 단계|이전|next|continue|previous|back)$/i.test(String(e.name??'').trim()))&&
+        // 승인 값이 들어가 확인된 글 칸·선택 칸은 다시 보여 주지 않는다. 한 번 눌러 본 뒤에야 숨기면, 넣을 것이 떨어진 모델이 채운 칸을 하나씩
+        // 눌러 보느라 끝내지 못하고 거절 한도에서 작업이 끝났다(2026-11-16 그리팅 다우데이타: 56칸을 채운 뒤 178번째 판단에서 종료).
+        // 사이트 규약에 묶인 칸과 라디오·체크는 그대로 둔다(규약의 재확인·기존 선택 보존이 쓴다).
+        !(!!userInput?.take&&e.valuePresent===true&&!snapshot.targets.get(e.ref)?.protocolBinding&&
+          (['input','textarea','select'].includes(e.tag)||['combobox','textbox'].includes(e.role))&&!['radio','checkbox','file'].includes(e.type)&&
+          !['radio','checkbox','switch'].includes(e.role)&&coverage.field(snapshot,e.ref)?.status==='confirmed')&&
+        // 이미 채웠는데 누르기만 하려던 글 칸도 다시 보여 주지 않는다.
+        !((journal.textClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          // 채우지 않은 글 칸도 세 번 눌렀으면 보여 주지 않는다. 알려 줘도 넣기 대신 누르기만 되풀이해 작업 전체가 끝났다(2026-11-15 그리팅 GS ITM '지원 경로').
+          // 필수 칸이면 끝에서 사용자에게 묻는다.
+          return !!field&&journal.textClickRejections.some(row=>row.fieldKey===field.fieldKey)&&(field.status==='confirmed'||
+            journal.textClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3);})())&&
+        // 넣을 이력이 없는 묶음의 '추가' 단추는 처음부터 보여 주지 않는다. 고른 뒤에 거절하면 모델이 묶음마다 두 번씩 눌러 보느라 남은 판단을
+        // 다 쓰고 한도에서 끝났다(2026-11-16 그리팅 다우데이타: 칸을 다 채운 뒤 150~200번째 판단을 '항목 추가' 거절로 씀). 기준은 고른 뒤의 거절과 같다.
+        !((e.tag==='button'||e.role==='button')&&!protocol?.cappedRecordAdds&&/추가|^\+$|\badd\b/i.test(e.name??'')&&!/파일|첨부|file|attach/i.test(e.name??'')&&(()=>{
+          if(/^(?:전공|복수전공|부전공)\s*추가$/.test(String(e.name??'').trim()))return true;
+          const section=genericContextSection(String(e.context??'')+' '+String(e.name??''));
+          if(section==='UNSAVED')return true;
+          if(!section)return false;
+          const records=new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string'&&
+            item.label.startsWith(section+' · ')).map(item=>item.sourceRecordRef));
+          const key=String(e.context??'').replace(/\s+/g,' ').trim().slice(0,80)||'(이름 없음)';
+          return (journal.recordAddsAllowed??[]).filter(row=>row.pageUrl===session.page.url()&&row.key===key).length>=Math.max(0,records.size-1);})())&&
+        // 값을 넣기 시작한 뒤에는 최종 제출 단추를 보여 주지 않는다. 이 작업은 제출하지 않으며(제출 권한 없음), 보이면 넣을 것이 떨어진 모델이 고른다.
+        !(formStarted&&(e.tag==='button'||e.role==='button'||e.type==='submit')&&/^(?:최종\s*)?제출(?:하기)?$|^지원서\s*제출(?:하기)?$|^최종\s*지원(?:하기)?$/.test(String(e.name??'').trim()))&&
+        // 고르기 대신 누르기만 세 번 한 선택 칸도 다시 보여 주지 않는다(확인 필요로 남아 사용자에게 묻는다).
+        !((journal.comboboxClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=3;})())&&
+        // 두 번 눌러도 달라지지 않아 거절한 요소도 다시 보여 주지 않는다.
+        !((journal.noProgressClickRejections??[]).length&&journal.noProgressClickRejections.some(row=>row.targetSha256===genericDigest(e)))&&
+        // 더 넣을 이력이 없어 두 번 거절한 '추가' 단추도 다시 보여 주지 않는다(묶음 이름과 단추 이름으로 알아본다. 화면이 바뀌면 칸 번호가 달라진다).
+        // 알려 줘도 모델이 같은 단추를 되풀이해 골라 작업이 끝났다
+        // (2026-11-15 그리팅 AXA: 필수 답을 받은 뒤 '항목 추가'를 되풀이해 97번째 판단에서 종료).
+        !((journal.recordAddRejections??[]).length&&(e.tag==='button'||e.role==='button'||e.tag==='a')&&
+          journal.recordAddRejections.filter(row=>row.controlKey&&row.controlKey===genericAddControlKey(e)).length>=2)&&
+        // 자료가 맞지 않아 그대로 두기로 한 칸도 다시 보여 주지 않는다. 알려 줘도 모델이 같은 칸을 되풀이해 골라 작업이 끝났다
+        // (2026-11-14 그리팅 다우데이타 '발급기관': 자격증을 고르면 사이트가 채우는 값이 저장한 값과 달라 세 번 고른 뒤 종료).
+        !((journal.materialLeftAsIs??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.materialLeftAsIs.some(row=>row.key===field.fieldKey);})())&&
+        // 선택지를 두 번 찾지 못한 선택 칸도 다시 보여 주지 않는다. 사이트 검색 목록이 뜨지 않을 때 모델이 같은 칸만 되풀이해 고르다 한도에 걸려
+        // 작업이 끝났다(2026-11-15 그리팅 다우데이타 대학교 학교명 일곱 번). 그 칸은 확인 필요로 남아 사용자에게 묻는다.
+        !((journal.optionMismatchSkips??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
+          return !!field&&journal.optionMismatchSkips.filter(row=>row.fieldKey===field.fieldKey).length>=2;})())&&
         !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
-          (journal.saveRecoveries??[]).filter(row=>row.boundary!=='before_next_step'),deferredRefs,rejectedOptions);
+          (journal.saveRecoveries??[]).filter(row=>row.boundary!=='before_next_step'),deferredRefs,rejectedOptions,!!userInput?.take);
       const preservedChoices=await genericPreservedChoiceObservation(snapshot,availableObservation);
       const baseDecisionObservation=genericExistingChoiceFocus(genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot)),journal.pendingChoiceFocus,coverage.currentFields(snapshot));
       // 사이트 기본 선택이 승인 원본과 다르다고 확인된 직후 한 번은 같은 선택 묶음의 다른 옵션만 보여 준다(기존 선택 보존 때문에 평소에는 숨겨진다). 어느 옵션이 맞는지는 정하지 않는다.
       const optionFocus=journal.pendingOptionFocus?observation.elements.filter(e=>{const b=snapshot.targets.get(e.ref)?.protocolBinding;
-        return b?.name===journal.pendingOptionFocus.bindingName&&!!b.option&&e.checked!==true&&!e.disabled;}):[];
+        if(b?.name!==journal.pendingOptionFocus.bindingName||!(b.option||b.basic&&(e.role==='radio'||e.type==='radio'))||e.checked===true||e.disabled)return false;
+        // 이번 진행 판에서 이미 원문과 다르다고 거절된 선택지는 다시 보여 주지 않는다.
+        const key=coverage.field(snapshot,e.ref)?.fieldKey,version=genericProgressVersion(coverage);
+        return !(journal.optionReconsiderations??[]).some(row=>row.fieldKey===key&&row.progressVersion===version);}):[];
+      // 진단: 다른 선택지를 보여 주려 했는데 후보가 없으면, 같은 묶음 라디오의 상태만 작업 기록에 남긴다(선택지 이름·상태, 개인정보 없음).
+      if(journal.pendingOptionFocus&&!optionFocus.length)journal.optionFocusMiss={sequence,bindingName:journal.pendingOptionFocus.bindingName,
+        elements:observation.elements.filter(e=>e.role==='radio'||e.type==='radio').map(e=>{const b=snapshot.targets.get(e.ref)?.protocolBinding;
+          return {name:String(e.name??'').slice(0,20),binding:b?.name??null,basic:!!b?.basic,option:!!b?.option,checked:e.checked??null,disabled:!!e.disabled};}).slice(0,40),
+        targets:[...snapshot.targets.values()].filter(t=>t.protocolBinding?.name===journal.pendingOptionFocus.bindingName).map(t=>({name:String(t.meta?.name??'').slice(0,20),role:t.meta?.role??null,state:t.meta?.state??null})).slice(0,12)};
       // 사이트 로그인 만료가 가까우면 한 번은 연장 제어만 보여 준다. 누르는 동작은 일반 행동과 같은 허가·검사를 거친다.
       const extensionRef=optionFocus.length?null:await protocol?.sessionExtensionRef?.(snapshot)??null;
       const extensionFocus=extensionRef?baseDecisionObservation.elements.filter(e=>e.ref===extensionRef&&!e.disabled):[];
@@ -441,7 +681,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.latestObservationKey=observationKey;
       journal.suggestionHttpRequests=(journal.suggestionHttpRequests??0)+1;
       await persist('model_pending');
-      proposal=await transport.suggest(device,job,request,localSignal);
+      try{proposal=await transport.suggest(device,job,request,localSignal);}
+      catch(error){
+        // 모델 서버나 통신이 잠깐 응답하지 못했다고 작업 전체를 끝내지 않는다(2026-11-14 다우데이타: 46번째 판단 한 번의 502로 66칸을 남기고 종료).
+        // 아직 아무것도 쓰지 않은 판단 요청이므로, 기다렸다가 화면을 다시 읽고 새 순번으로 묻는다. 계속 실패하면 그때 멈춘다.
+        const code=error?.code??error?.message,retries=(journal.providerRetries??=[]);
+        if(!(['FORM_PROVIDER_UNAVAILABLE','PC_NETWORK_UNAVAILABLE'].includes(code)&&[0,502,503,504].includes(error?.status??0))||
+          localSignal?.aborted||retries.length>=5)throw error;
+        retries.push({sequence,code,writeDispatched:false});
+        await persist('provider_retry_wait');await snapshot?.close();snapshot=null;
+        await new Promise(resolve=>setTimeout(resolve,[5000,15000,30000,60000,60000][retries.length-1]));
+        continue;
+      }
       // 모델 응답을 기다리는 중 인계 요청이 왔다면 이전 ref/제안을 실행하지 않는다.
       if(await handoff()){step--;continue;}
       genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&
@@ -459,6 +710,36 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         response:{observationHash:proposal.observationHash,modelRef:proposal.modelRef,
           suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
+      // 필수 확인 항목이 남은 채 다음 단계·저장·완료로 가지 않는다. 사용자가 입력할 때까지 창을 그대로 두고 기다린다.
+      // 저장 전 미완료 검사(PC_GENERIC_INCOMPLETE_FORM)보다 먼저 판단해야 기다릴 수 있다(2026-11-13 윈스 지원분야).
+      // 파일 칸은 말풍선에서 줄 수 없으므로 기다리는 대상에서 뺀다(지원서 창에서 직접 올린다).
+      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required&&item.kind!=='file'):[];
+        const proposedTarget=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
+        const leaving=['done','needs_user_input'].includes(proposal.suggestion.action)||proposal.suggestion.action==='click'&&
+          (GENERIC_DRAFT.test(proposedTarget?.meta?.name??'')||/다음|next/i.test(proposedTarget?.meta?.name??''));
+        // 모델이 아직 보지 않은 빈 칸을 남기고 끝내려 하면 사용자를 기다리기 전에 남은 칸부터 이어가게 한다. 진행이 없는데 다시 끝내려 하면
+        // 그때 기다린다(2026-11-15 그리팅 다우데이타: 81번째 판단에서 41칸을 남기고 사용자 답을 기다림. 같은 양식이 다른 실행에서는 119번째까지 감).
+        if(pending.length&&leaving&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+          const remaining=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed'&&field.kind!=='file'&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
+            decisionObservation.elements.some(element=>element.ref===field.elementRef&&element.valuePresent===false&&element.type!=='file'));
+          const version=genericProgressVersion(coverage);journal.earlyFinishNudges??=[];
+          if(remaining.length&&journal.earlyFinishNudges.length<12&&!journal.earlyFinishNudges.some(row=>row.progressVersion===version)){
+            journal.earlyFinishNudges.push({sequence,progressVersion:version,remaining:remaining.length,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'unreviewed_fields_remain',refs:remaining.slice(0,12).map(field=>field.elementRef),write_dispatched:false,
+              instruction:'Do not finish yet. These empty fields have not been reviewed. Fill each one that has approved material, one at a time. The person will be asked for the others afterwards.'}));
+            await persist('early_finish_reconsideration');await snapshot.close();snapshot=null;continue;
+          }
+        }
+        if(pending.length&&leaving){
+          notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
+          await snapshot.close();snapshot=null;
+          {const waitStarted=Date.now();waitingForPerson=true;personWaitStarted=waitStarted;
+            try{while(!userInput.hasPending()){await check();
+              genericRequire(Date.now()-waitStarted<GENERIC_PERSON_WAIT_LIMIT_MS,'PC_INPUT_WAIT_TIMEOUT');
+              await new Promise(resolve=>setTimeout(resolve,2000));}}
+            finally{waitingForPerson=false;lastProgress=Date.now();}}
+          notify('applying','입력해 주신 값을 넣고 이어갑니다.');continue;
+        }}
       const recoveryOnly=protocol?.adapter==='mrs-step.v1'&&!!protocol.state.recovery;
       genericRequire(!recoveryOnly||protocol.recoveryActionAllowed(proposal.suggestion,chosen),'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
       const progressVersion=genericProgressVersion(coverage);
@@ -479,6 +760,59 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal.entryReconsiderations.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
         history.push(entryFeedback);await persist('entry_reconsideration_pending');
         await snapshot.close();snapshot=null;continue;
+      }
+      // 미처리 칸만 보여 줬는데도 모델이 판단하지 못하고 사용자 확인으로 끝내려 하면, 그 가운데 비어 있는 선택 칸은 채우지 않고
+      // '자료 없음'으로 넘긴다(다람쥐가 비워 둔 칸으로 알린다). 필수 칸은 그대로 두어 사용자에게 묻는다. 화면마다 한 번만 한다
+      // (2026-11-14 토스: 포트폴리오·지원 경로·증빙 서류 같은 선택 칸 때문에 나머지 진행 없이 끝남).
+      if(proposal.suggestion.action==='needs_user_input'&&reviewFocus.length&&!(journal.reviewFocusSkips??[]).includes(session.page.url())){
+        const skippedRefs=[];
+        for(const element of reviewFocus){const field=coverage.field(snapshot,element.ref);
+          // 파일 칸은 넘기지 않는다. 승인 파일이 있는데 고르지 못한 경우가 있어 아래의 파일 재검토가 맡는다.
+          if(!field||field.required||field.status!=='unprocessed'||element.valuePresent!==false||element.type==='file')continue;
+          coverage.resolution(snapshot,element.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
+          journal.optionalNoMaterial??=[];
+          if(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey))journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,
+            writeDispatched:false,reason:'WEB_ACTION_MATERIAL_MISSING',cause:'MODEL_NO_DECISION'});
+          skippedRefs.push(element.ref);}
+        if(skippedRefs.length){
+          journal.reviewFocusSkips??=[];journal.reviewFocusSkips.push(session.page.url());delete journal.pendingReviewFocus;
+          history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',refs:skippedRefs,write_dispatched:false,
+            instruction:'These empty optional fields were left unchanged because no approved material was chosen for them. Do not review them again. Continue with any other remaining field; if a draft-save control exists use it, otherwise finish.'}));
+          await persist('optional_fields_left_empty');await snapshot.close();snapshot=null;continue;
+        }
+      }
+      // 모델이 끝내려 하는데 손대지 않은 빈 필수 칸이 남아 있으면 '자료 없음'으로 표시해 말풍선으로 묻는다. 칸마다 한 번만 한다
+      // (2026-11-14 토스 '채용 공고를 접한 경로': 필수인데 미처리로 남은 채 작업이 끝남). 파일 칸은 아래의 파일 재검토가 맡는다.
+      if(!recoveryOnly&&!!userInput?.take&&['done','needs_user_input'].includes(proposal.suggestion.action)){
+        // 묻기 전에 한 번은 그 필수 칸부터 채우게 한다. 이력 묶음의 별표 칸처럼 저장한 값이 있는데 모델이 아직 손대지 않은 칸이 있다
+        // (2026-11-16 그리팅 다우데이타: 95번째 판단에서 끝내려 해 저장 값이 있는 '상훈명'·'교육기관'을 물음). 진행이 없는데 다시 끝내려 하면 그때 묻는다.
+        {const untouched=coverage.currentFields(snapshot).filter(field=>{const element=decisionObservation.elements.find(row=>row.ref===field.elementRef);
+            return field.required&&field.status==='unprocessed'&&field.kind!=='file'&&element&&element.type!=='file'&&element.valuePresent===false&&
+              !coverage.identityAmbiguous(snapshot,field.elementRef)&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey);});
+          const version=genericProgressVersion(coverage);journal.requiredFinishNudges??=[];
+          if(untouched.length&&journal.requiredFinishNudges.length<12&&!journal.requiredFinishNudges.some(row=>row.progressVersion===version)){
+            journal.requiredFinishNudges.push({sequence,progressVersion:version,remaining:untouched.length,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'required_fields_not_reviewed',refs:untouched.slice(0,12).map(field=>field.elementRef),write_dispatched:false,
+              instruction:'Do not finish yet. These empty required fields have not been reviewed. Fill each one that has approved material, one at a time. The person will be asked for the others afterwards.'}));
+            await persist('required_finish_reconsideration');await snapshot.close();snapshot=null;continue;
+          }}
+        const askRefs=[];
+        for(const field of coverage.currentFields(snapshot)){
+          // 이번 판단에서 모델에게 실제로 보여 준 칸만 '모델이 남긴 칸'으로 본다. 파일 칸만 보여 주는 단계에서 넘어가려 했을 때, 보여 주지도 않은
+          // 필수 칸(저장 값이 있는 상훈명·교육기관)을 자료 없음으로 물었다(2026-11-16 그리팅 다우데이타).
+          const element=decisionObservation.elements.find(row=>row.ref===field.elementRef);
+          if(!field.required||field.status!=='unprocessed'||field.kind==='file'||!element||element.type==='file'||element.valuePresent!==false||
+            coverage.identityAmbiguous(snapshot,field.elementRef)||(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey))continue;
+          coverage.resolution(snapshot,field.elementRef,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_MISSING',cause:'REQUIRED_LEFT_UNPROCESSED'});
+          askRefs.push(field.elementRef);}
+        if(askRefs.length){
+          history.push(JSON.stringify({event:'material_resolution',result:'required_field_needs_person',refs:askRefs,write_dispatched:false,
+            instruction:'These empty required fields have no approved material. The person will be asked for them. Do not fill or review them. Continue with any other remaining field; otherwise finish.'}));
+          await persist('required_fields_need_person');await snapshot.close();snapshot=null;continue;
+        }
       }
       if(!recoveryOnly&&['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
         const completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
@@ -516,6 +850,75 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           action:requiredAction,write_dispatched:false,instruction:'Use the indicated action for this observed field so the approved material is resolved and compared before selection. Do not click a raw option or invent a value.'}));
         await persist('action_reconsideration_pending');await snapshot.close();snapshot=null;continue;
       }
+      // 검색해서 고르는 입력 칸(role=combobox)에 글자만 넣으면 넣은 직후에는 값이 보여 확인됨으로 기록되지만, 사이트는 목록에서 고르지 않은
+      // 글자를 지운다(2026-11-14 그리팅 다우데이타 대학교 학교명·회사명·자격증명이 빈 채 남음). 넣지 않고 고르기(select) 동작을 쓰라고 알린다.
+      // 사이트 규약(MRS)이 검색 입력을 정한 칸과 이메일 칸은 그대로 둔다. 같은 칸에서 두 번 알려도 바뀌지 않으면 기존처럼 넣는다.
+      if(proposal.suggestion.action==='fill'&&chosen?.role==='combobox'&&chosen.tag==='input'&&chosen.type!=='email'&&!/e-?mail|이메일/i.test(chosen.name??'')&&
+        !snapshot.targets.get(chosen.ref)?.protocolBinding){
+        const field=coverage.field(snapshot,chosen.ref);journal.comboboxFillRejections??=[];
+        if(field&&journal.comboboxFillRejections.filter(row=>row.fieldKey===field.fieldKey).length<2){
+          journal.comboboxFillRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'search_selection_action_required',ref:chosen.ref,action:'select',write_dispatched:false,
+            instruction:'This is a search-and-pick field. Typed text alone is discarded by the site. Use the select action on this same field so the matching option is picked from its list.'}));
+          await persist('combobox_fill_rejected');await snapshot.close();snapshot=null;continue;
+        }
+      }
+      // 선택 칸(combobox)을 '누르기'로 열지 않는다. 열면 목록 창의 이름 없는 칸·선택지가 관찰에 섞이고, 승인 자료 대조 없이 선택지를
+      // 누르게 된다. 자료가 없다고 확인된 칸은 그대로 두라고 알리고, 그 밖에는 고르기(select) 동작을 쓰라고 알린다
+      // (2026-11-14 토스 '채용 공고를 접한 경로': 자료 없는 선택 칸을 눌러 연 뒤 중단).
+      if(proposal.suggestion.action==='click'&&!requiredAction&&chosen?.role==='combobox'&&!snapshot.targets.get(chosen.ref)?.protocolBinding){
+        const field=coverage.field(snapshot,chosen.ref);
+        if(field){
+          journal.comboboxClickRejections??=[];
+          // 이미 승인 값으로 고른 선택 칸을 다시 누르려는 것이면, 거절하고 다음부터 그 칸을 보여 주지 않는다(2026-11-14 그리팅 성별: 세 번 눌러 멈춤).
+          if(field.status==='confirmed'){journal.textClickRejections??=[];journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});}
+          // 세 번째에도 누르기만 하면 작업을 끝내지 않고 그 칸을 확인 필요로 남겨 사용자에게 묻는다. 다음부터는 후보에서 뺀다
+          // (2026-11-16 그리팅 동아쏘시오: 선택 칸을 네 번 눌러 61번째 판단에서 작업이 끝남).
+          else if(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length>=2&&!['unavailable','ambiguous','user_filled'].includes(field.status)){
+            coverage.resolution(snapshot,chosen.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+            journal.optionalNoMaterial??=[];
+            if(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey))journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,
+              writeDispatched:false,reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'SELECTION_ACTION_NOT_USED'});
+          }
+          genericRequire(journal.comboboxClickRejections.length<40,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
+          journal.comboboxClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+          const noMaterial=['unavailable','ambiguous'].includes(field.status);
+          history.push(JSON.stringify({event:'validation_feedback',result:noMaterial?'selection_field_left_unchanged':'material_selection_action_required',ref:chosen.ref,
+            ...(noMaterial?{}:{action:'select'}),write_dispatched:false,
+            instruction:noMaterial?'No approved material was chosen for this selection field. Leave it unchanged and do not open it. Continue with the other fields.'
+              :'Do not click this selection field open. Use the select action on it so the approved material is resolved and compared before choosing.'}));
+          await persist('combobox_click_rejected');await snapshot.close();snapshot=null;continue;
+        }
+      }
+      // 승인 값을 넣기 시작한 화면에서, 칸이 아니고 진행(저장·다음·추가·첨부·검색 등)과도 무관한 일반 단추는 누르지 않는다.
+      // 넣을 것이 떨어진 모델이 국가번호 단추 같은 것을 눌러 막힌 요청 하나로 작업이 끝났다(2026-11-14 그리팅 '🇰🇷 +82').
+      // 누르지 않고 알려 준 뒤 다음부터 보여 주지 않는다. 규약이 묶은 제어와 선택지·탭·라디오·체크는 해당하지 않는다.
+      if(proposal.suggestion.action==='click'&&!requiredAction&&chosen&&formStarted&&(chosen.tag==='button'&&(!chosen.role||chosen.role==='button'))&&
+        !snapshot.targets.get(chosen.ref)?.protocolBinding&&!coverage.field(snapshot,chosen.ref)&&!GENERIC_DRAFT.test(chosen.name??'')&&
+        // 주소 찾기 단추는 '찾기'가 들어 있어도 누르지 않는다. 외부 우편번호 서비스 창을 열어 이 작업이 다룰 수 없는 요청이 나가고, 막힌 요청 하나로
+        // 작업이 끝난다(2026-11-15 그리팅 다우데이타 '주소 찾기'). 주소는 사용자가 직접 찾는다.
+        (!GENERIC_PROGRESS_BUTTON.test(String(chosen.name??''))||GENERIC_ADDRESS_SEARCH.test(String(chosen.name??'')))){
+        journal.plainButtonRejections??=[];
+        genericRequire(journal.plainButtonRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+        journal.plainButtonRejections.push({name:String(chosen.name??'').slice(0,60),pageUrl:session.page.url(),sequence,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'control_not_usable',ref:chosen.ref,write_dispatched:false,
+          instruction:'This button is not a form field and does not save or advance the form. It was not clicked. Continue with remaining fields; if nothing remains that has approved material, respond with done or needs_user_input.'}));
+        await persist('plain_button_rejected');await snapshot.close();snapshot=null;continue;
+      }
+      // 글 입력 칸을 '누르기'만 하는 것은 아무 일도 하지 않는다. 누르지 않고 알려 준 뒤, 이미 채운 칸이면 다음부터 보여 주지 않는다
+      // (2026-11-14 그리팅 '지원 경로': 값을 넣은 글 칸을 되풀이해 눌러 진행 없음으로 멈춤).
+      if(proposal.suggestion.action==='click'&&!requiredAction&&chosen&&chosen.role!=='combobox'&&!snapshot.targets.get(chosen.ref)?.protocolBinding&&
+        (chosen.tag==='textarea'||chosen.tag==='input'&&!['checkbox','radio','file','button','submit','image','reset'].includes(chosen.type??'text'))){
+        const field=coverage.field(snapshot,chosen.ref);
+        if(field){
+          journal.textClickRejections??=[];
+          genericRequire(journal.textClickRejections.length<40,'PC_GENERIC_CLICK_NO_PROGRESS');
+          journal.textClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'text_field_click_not_needed',ref:chosen.ref,write_dispatched:false,
+            instruction:'Clicking a text field does nothing. It was not clicked. If it needs a value use the fill action; if it is already filled, continue with other fields or finish.'}));
+          await persist('text_click_rejected');await snapshot.close();snapshot=null;continue;
+        }
+      }
       const completed=await genericCompletedAction({snapshot,action:proposal.suggestion,coverage,receipts,
         expectations:journal.readbackExpectations,knownMaterials,approvedMaterials,acknowledged:journal.acknowledgedOperations});
       if(completed){
@@ -529,11 +932,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           ref:proposal.suggestion.element_ref,result:queryPending?'select_required':'already_verified',write_dispatched:false}));
         await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
       }
-      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알리며, 페이지마다 여덟 번을 넘으면 멈춘다.
+      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알린다. 같은 단추는 두 번 거절한 뒤 후보에서 빼며, 페이지마다 서른 번을 넘으면 멈춘다.
       if(proposal.suggestion.action==='click'&&protocol?.cappedRecordAdds?.(snapshot,approvedMaterials).includes(proposal.suggestion.element_ref)){
         const pageUrl=session.page.url();journal.recordAddRejections??=[];
-        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
-        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false});
+        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
+        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,controlKey:genericAddControlKey(chosen),writeDispatched:false});
         history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
           issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
           instruction:'Every approved record of this section already has a row. Do not add another row. Fill the existing rows or continue with other sections.'}));
@@ -549,6 +952,47 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           instruction:'Do not go back or use the step tabs. Stored steps need no revisit. Use the observed next button to move to the next step, or finish if everything is already stored.'}));
         journal.pendingNextFocus=true;
         await persist('step_tab_rejected');await snapshot.close();snapshot=null;continue;
+      }
+      // 사이트 규약이 없는 일반 양식: 방금 채운 이력 구분(경력 등)의 승인 이력을 이미 모두 쓴 뒤에는 '추가'를 누르지 않는다.
+      // 누르면 넣을 이력이 없는 빈 행이 생기고, 행이 둘이 되면서 먼저 채운 행의 칸 식별까지 바뀐다(2026-11-14 토스: 경력 한 건을 채운 직후 '추가').
+      if(proposal.suggestion.action==='click'&&!protocol?.cappedRecordAdds&&/추가|^\+$|\badd\b/i.test(chosen?.name??'')&&!/파일|첨부|file|attach/i.test(chosen?.name??'')){
+        const usedRefs=receipts.filter(row=>typeof row.materialRef==='string'&&row.materialRef.startsWith('profile:')&&row.status!=='needs_review')
+          .map(row=>row.materialRef.split(':').slice(0,2).join(':'));
+        const sectionOf=record=>approvedMaterials.find(item=>item.kind==='profile'&&item.sourceRecordRef===record&&typeof item.label==='string')?.label.split(' · ')[0]??null;
+        const lastSection=usedRefs.length?sectionOf(usedRefs.at(-1)):null;
+        const sectionRecords=lastSection?new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&
+          typeof item.label==='string'&&item.label.startsWith(lastSection+' · ')).map(item=>item.sourceRecordRef)):new Set();
+        const usedInSection=new Set(usedRefs.filter(record=>sectionRecords.has(record)));
+        // 단추 이름이나 문맥이 다른 구분을 가리키면(예: '학력 추가') 막지 않는다.
+        const namesOther=lastSection&&[...new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string')
+          .map(item=>item.label.split(' · ')[0]))].some(section=>section!==lastSection&&((chosen.name??'')+' '+(chosen.context??'')).includes(section));
+        // 학력 한 건 안의 '전공 추가'는 누르지 않는다. 저장한 학력에는 전공이 하나씩이라 더 넣을 전공이 없고, 누르면 빈 필수 행만 생긴다
+        // (2026-11-15 그리팅 넛지헬스케어: 전공을 채운 뒤 '전공 추가'를 눌러 요청 차단으로 작업이 끝남).
+        const singleSubItem=/^(?:전공|복수전공|부전공)\s*추가$/.test(String(chosen?.name??'').trim());
+        // 추가 단추가 속한 묶음의 이름으로 구분을 가린다. 저장 구분이 없는 묶음(프로젝트·봉사·해외경험·외국어활용능력)이나 승인 이력이 없는 구분에는
+        // 행을 만들지 않고, 승인 이력이 있는 구분도 이력 수보다 많은 행은 만들지 않는다(첫 행은 이미 있으므로 '추가'는 이력 수 - 1번까지).
+        // 방금 채운 구분만 보던 기준으로는 넣을 이력이 없는 묶음의 '항목 추가'를 막지 못해, 빈 행이 스무 개 넘게 생기고 판단 한도에서 끝났다
+        // (2026-11-15 그리팅 AXA: 칸 65개 → 183개, PC_INPUT_ACTION_LIMIT).
+        const addSection=genericContextSection(String(chosen?.context??'')+' '+String(chosen?.name??''));
+        const addRecords=addSection&&addSection!=='UNSAVED'?new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&
+          typeof item.label==='string'&&item.label.startsWith(addSection+' · ')).map(item=>item.sourceRecordRef)):new Set();
+        const addKey=String(chosen?.context??'').replace(/\s+/g,' ').trim().slice(0,80)||'(이름 없음)';
+        const addsDone=(journal.recordAddsAllowed??[]).filter(row=>row.pageUrl===session.page.url()&&row.key===addKey).length;
+        const noRoom=addSection==='UNSAVED'||addSection&&addsDone>=Math.max(0,addRecords.size-1)||!addSection&&addsDone>=3;
+        if(singleSubItem||noRoom||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
+          const pageUrl=session.page.url();journal.recordAddRejections??=[];
+          genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<30,'PC_GENERIC_ADD_CONTROL_REPEATED');
+          journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,controlKey:genericAddControlKey(chosen),writeDispatched:false,generic:true});
+          // 같은 '추가'를 되풀이하지 않도록, 다음 한 번은 아직 처리하지 않은 칸만 보여 준다(어느 칸에 무엇을 넣을지는 정하지 않는다).
+          {const refs=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed').map(field=>field.elementRef);
+            if(refs.length&&journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl&&row.generic).length>1)journal.pendingReviewFocus={pageUrl,refs};}
+          history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
+            issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
+            instruction:'Every approved record of this section already has a row. Do not add another row. Fill the remaining fields of the existing rows or continue with other sections.'}));
+          await persist('record_add_rejected');await snapshot.close();snapshot=null;continue;
+        }
+        // 막지 않은 '추가'는 묶음별로 세어 둔다. 다음에 같은 묶음의 '추가'를 고르면 이 횟수로 남은 자리를 가린다.
+        journal.recordAddsAllowed??=[];journal.recordAddsAllowed.push({sequence,pageUrl:session.page.url(),key:addKey,writeDispatched:false});
       }
       // 이 단계에 저장할 승인 입력이 없으면 임시저장을 보내지 않고 두 번까지 알려 준다. 다음 행동은 대신 정하지 않는다.
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)&&protocol?.nothingToSave?.()){
@@ -630,8 +1074,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericRequire(!journal.completion.blocked||optionalDraft||recoveryDraft,'PC_GENERIC_INCOMPLETE_FORM');
       }
       const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
-      if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,
-        'PC_GENERIC_CLICK_NO_PROGRESS');
+      // 두 번 눌러도 달라지지 않은 것을 또 고르면 누르지 않는다. 작업 전체를 끝내지 않고 그 요소를 모델에게 다시 보여 주지 않은 채 이어간다
+      // (2026-11-15 그리팅 다우데이타: 읽기 전용 우편번호·주소 칸을 번갈아 누르다 119번째 판단에서 20칸을 남기고 종료). 이런 거절이 쌓이면 그때 멈춘다.
+      if(clickTargetSha256&&journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length>=2){
+        journal.noProgressClickRejections??=[];
+        genericRequire(journal.noProgressClickRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
+        journal.noProgressClickRejections.push({targetSha256:clickTargetSha256,sequence,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'click_has_no_effect',ref:proposal.suggestion.element_ref,write_dispatched:false,
+          instruction:'Clicking this control twice changed nothing, so it was not clicked again. Do not choose it. Continue with the other fields; if nothing else remains, finish.'}));
+        await persist('click_no_progress_rejected');await snapshot.close();snapshot=null;continue;
+      }
       const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
@@ -651,21 +1103,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           bindings:journal.sourceBindings,acknowledged:journal.acknowledgedOperations,
           effects:journal.effectRechecks,accepted:journal.acceptedEffectRechecks});
         }catch(error){
-          // 같은 묶음의 다른 선택 항목을 이력 미확정으로 보류하면 남은 칸만으로는 묶음을 관찰할 수 없다.
-          // 그 묶음의 비어 있는 선택 항목도 같은 이유로 보류하고, 그 밖의 불완전 관찰은 그대로 멈춘다.
-          const optional=coverage.field(snapshot,materialTarget.element.ref);
-          const deferredSameScope=(journal.optionalNoMaterial??[]).some(row=>row.cause==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&row.sourceScopeKey===sourceScopeKey);
-          if((error?.code??error?.message)==='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'&&deferredSameScope&&!snapshot.used&&optional&&!optional.required&&
-            materialTarget.element.valuePresent===false&&!journal.optionalNoMaterial.some(row=>row.fieldKey===optional.fieldKey)){
-            coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_SOURCE_RECORD_UNCERTAIN'),{code:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN'}));
-            journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
-              reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
-            history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:optional.elementRef,write_dispatched:false,
-              instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
-            await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
-          }
-          throw error;
+          // 묶음의 다른 칸이 보존 대상(이미 값이 있는 칸)이라 관찰에서 빠지면 남은 칸 하나로는 묶음을 관찰할 수 없다. 아무것도 쓰지 않았으므로
+          // 작업을 끝내지 않고 이력 배정 없이 칸 이름과 묶음 이름으로 자료를 찾는다(2026-11-15 그리팅 긴트: 6번째 판단에서 9칸을 남기고 종료).
+          // 같은 묶음의 다른 칸을 이미 보류한 경우도 같다. 전에는 그 칸을 확인 필요로 남겨 사용자에게 물었다(다우데이타 어학 '만점기준').
+          if((error?.code??error?.message)!=='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'||snapshot.used)throw error;
+          journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE',writeDispatched:false});
+          group=null;
         }
+        // 칸이 한두 개뿐인 묶음(대상/비대상 라디오 한 쌍, 어학 묶음 안의 취득점수)은 그 칸만으로 어느 이력인지 가릴 수 없다. 이력 배정을 하지 않고
+        // 칸 이름과 묶음 이름으로 자료를 찾는다. 배정을 맡기면 엉뚱한 이력이 배정돼 저장 값이 있는 칸을 물었다(2026-11-16 그리팅 스타자동차 '장애여부').
+        // 사이트 규약에 묶인 칸은 규약의 배정을 그대로 쓴다.
+        if(group&&group.fieldRefs.length<=2&&!snapshot.targets.get(materialTarget.element.ref)?.protocolBinding){
+          journal.sourceGroupSkips??=[];journal.sourceGroupSkips.push({sequence,sourceScopeKey,reason:'SMALL_GROUP',writeDispatched:false});group=null;}
         if(group){
           const fieldHints=[...group.fieldRefs,...(group.otherOccupiedGroups??[]).flatMap(other=>other.fieldRefs)].flatMap(ref=>{
             const hint=protocol?.fieldHint?.(snapshot.targets.get(ref));return hint?[{ref,...hint}]:[];});
@@ -681,26 +1130,99 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             attempt.state=sourceAllocation?'allocated':'not_applicable';attempt.result=allocation;
             if(sourceAllocation){journal.sourceAllocations??={};journal.sourceAllocations[sourceScopeKey]=sourceAllocation;}
             await persist('source_group_checked');
-          }catch(error){attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
+          }catch(error){
+            // 칸이 한두 개뿐인 작은 묶음(어학 묶음 안의 '취득점수')은 그 칸만으로 어느 이력인지 가릴 수 없다. 이력 배정 없이 칸 이름과 묶음 이름으로
+            // 자료를 찾게 한다(2026-11-15 그리팅 다우데이타: 저장한 어학 점수가 있는데도 이력 미확정으로 물음).
+            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&group.fieldRefs.length<=2&&!snapshot.used){
+              attempt.state='not_applicable';attempt.fallback='SMALL_GROUP';await persist('source_group_checked');
+            }else{attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
             coverage.resolution(snapshot,materialTarget.element.ref,error);await persist('source_group_needs_review');
             // 저장된 칸은 보존 대상으로 관찰에서 빠져 중앙이 카드의 이력을 확정하지 못할 수 있다.
             // 비어 있는 선택 항목이면 입력하지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
             const optional=coverage.field(snapshot,materialTarget.element.ref);
-            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&!snapshot.used&&optional&&!optional.required&&
+            // 값이 하나도 없는 새 행(모델이 '추가'로 만든 빈 행)에 넣을 승인 이력을 정하지 못하면, 필수 칸이어도 작업을 끝내지 않는다.
+            // 그 행은 채우지 않고 확인 필요로 남긴 채 다른 항목을 이어간다(2026-11-14 토스: 경력 한 건을 채운 뒤 빈 경력 행에서 중단).
+            const emptyRow=group.fieldRefs.every(ref=>request.elements.find(element=>element.ref===ref)?.valuePresent!==true);
+            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&!snapshot.used&&optional&&(!optional.required||emptyRow)&&
               materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
               journal.optionalNoMaterial??=[];
               journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
                 reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
               history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:optional.elementRef,write_dispatched:false,
-                instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
+                instruction:optional.required?'No approved record could be assigned to this new empty row. Do not fill any field of this row and do not add more rows. Continue with fields of other rows and sections.'
+                  :'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
               await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
             }
-            throw error;}
+            // 양식 안내를 다 읽지 못해 이력 배정을 하지 못한 경우도 아무것도 쓰지 않았으므로 작업 전체를 끝내지 않는다. 그 칸을 확인 필요로 남기고
+            // 다른 칸을 이어간다. 같은 칸에서 세 번째면 그때 멈춘다(2026-11-15 그리팅 다우데이타: 76번째 판단에서 53칸을 남기고 종료).
+            if((error?.code??error?.message)==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'&&!snapshot.used&&optional&&userInput?.take){
+              journal.materialLeftAsIs??=[];
+              if(journal.materialLeftAsIs.filter(row=>row.key===optional.fieldKey).length<2){
+                coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+                journal.materialLeftAsIs.push({key:optional.fieldKey,sequence,writeDispatched:false,reason:'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'});
+                if(materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
+                  journal.optionalNoMaterial??=[];journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
+                    reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED',sourceScopeKey});}
+                history.push(JSON.stringify({event:'material_resolution',result:'left_unchanged',ref:optional.elementRef,write_dispatched:false,
+                  instruction:'The record for this field could not be assigned now. Leave it exactly as it is and do not choose it again. Continue with the other fields.'}));
+                await persist('source_instructions_unconfirmed');await snapshot.close();snapshot=null;continue;
+              }
+            }
+            throw error;}}
         }
       }
+      if(process.env.JOBIS_STEP_AUTOMATION==='1'&&await genericStepGate({snapshot,proposal,sequence,signal:localSignal,page:session.page})==='reobserve'){
+        await snapshot.close();snapshot=null;continue;}
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
         checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,sourceAllocation,
         resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,{...bound(),...(sourceFieldHint?{sourceFieldHint}:{})},localSignal);
+          // 여러 건이 있는 이력(학력·경력 등)의 한 값은 한 칸에만 쓴다. 사이트 규약이 없는 양식에서 같은 값이 이미 다른 칸에 확인돼 있으면
+          // 다른 묶음(예: 두 번째 학력 블록)에 같은 이력을 되풀이해 넣는 것이므로 넣지 않고 확인 필요로 남긴다
+          // (2026-11-14 그리팅: 대학교 전공이 학력 블록 두 곳에 들어감).
+          if(material&&!material.files&&!snapshot.targets.get(proposal.suggestion.element_ref)?.protocolBinding&&
+            approvedMaterials.some(item=>item.materialRef===material.materialRef&&item.sourceRecordRef)){
+            const mine=coverage.field(snapshot,proposal.suggestion.element_ref)?.fieldKey;
+            if(coverage.currentFields(snapshot).some(row=>row.status==='confirmed'&&row.materialRef===material.materialRef&&row.fieldKey!==mine)){
+              // 선택 칸이면 따로 넣을 값이 없는 것이므로 묻지 않고 자료 없음으로 넘긴다(2026-11-15 그리팅 다우데이타: 어학 점수를 넣은 뒤
+              // 옆의 '만점기준' 칸에 모델이 같은 점수를 골라 사용자에게 물음). 필수 칸은 지금처럼 확인 필요로 남긴다.
+              const code=coverage.field(snapshot,proposal.suggestion.element_ref)?.required?'WEB_ACTION_MATERIAL_UNCERTAIN':'WEB_ACTION_MATERIAL_MISSING';
+              throw Object.assign(new Error(code),{code});
+            }
+            // 이력이 여럿인 구분은 한 줄(이력 카드)에 한 이력의 값만 넣는다. 이 값의 이력이 이미 다른 줄에 쓰였거나, 이 줄에 같은 구분의 다른 이력 값이
+            // 확인돼 있으면 넣지 않는다(2026-11-16 그리팅 다우데이타: 자격증 둘째 줄의 등록번호를 먼저 채우면서 첫째 자격의 번호가 들어가 두 줄의 번호가 바뀜).
+            // 줄은 같은 모양의 형제가 있는 가장 가까운 묶음, 없으면 칸이 셋 이상 든 가장 가까운 묶음으로 본다. 안팎으로 겹친 묶음은 같은 줄이다.
+            const info=approvedMaterials.find(item=>item.materialRef===material.materialRef),section=typeof info?.label==='string'?info.label.split(' · ')[0]:null;
+            const target=snapshot.targets.get(proposal.suggestion.element_ref);
+            const sectionRecords=section?new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string'&&
+              item.label.startsWith(section+' · ')).map(item=>item.sourceRecordRef)):new Set();
+            if(target&&sectionRecords.size>1)for(const row of coverage.currentFields(snapshot)){
+              if(row.status!=='confirmed'||row.fieldKey===mine||typeof row.materialRef!=='string')continue;
+              const other=approvedMaterials.find(item=>item.materialRef===row.materialRef);
+              if(!other?.sourceRecordRef||typeof other.label!=='string'||other.label.split(' · ')[0]!==section)continue;
+              const peer=snapshot.targets.get(row.elementRef);if(!peer||peer.frame!==target.frame)continue;
+              const sameRow=await target.handle.evaluate((element,otherElement)=>{
+                const controls='input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"]';
+                const signature=box=>[...box.querySelectorAll(controls)].map(control=>(control.getAttribute('aria-label')||
+                  [...(control.labels??[])].map(label=>label.textContent).join(' ')||control.getAttribute('placeholder')||'').replace(/\s+/g,'')).sort().join('|');
+                const rowOf=node=>{for(let box=node.parentElement;box&&box!==node.ownerDocument.body&&box.tagName!=='FORM';box=box.parentElement){
+                  const count=box.querySelectorAll(controls).length;
+                  // 화면 배치용 줄(이름이 서로 다른 칸이 나란히 놓인 묶음)은 이력 줄이 아니다. 칸 이름이 똑같이 되풀이되는 형제가 있을 때만 이력 줄로 본다.
+                  if(count>=2&&count<=32&&[...(box.parentElement?.children??[])].some(sibling=>sibling!==box&&sibling.querySelectorAll(controls).length===count&&
+                    signature(sibling)===signature(box)))return box;
+                  if(count>=3&&box.matches('fieldset,[role="group"]'))return box;}
+                  return null;};
+                const mineRow=rowOf(element),otherRow=rowOf(otherElement);
+                if(!mineRow||!otherRow)return null;
+                return mineRow===otherRow||mineRow.contains(otherRow)||otherRow.contains(mineRow);
+              },peer.handle).catch(()=>null);
+              if(sameRow===null)continue;
+              const sameRecord=other.sourceRecordRef===info.sourceRecordRef;
+              if(sameRecord!==sameRow){
+                const code=coverage.field(snapshot,proposal.suggestion.element_ref)?.required?'WEB_ACTION_MATERIAL_UNCERTAIN':'WEB_ACTION_MATERIAL_MISSING';
+                throw Object.assign(new Error(code),{code});
+              }
+            }
+          }
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
           return material;}catch(error){coverage.resolution(snapshot,proposal.suggestion.element_ref,error);throw error;}},
@@ -710,16 +1232,33 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 스크롤/동적 로딩으로 오래된 관찰이 된 경우 새 판단을 받는다. 실행권 발급 뒤에는 재시도하지 않는다.
         if(['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error.code??error.message)&&!authorizationAttempted&&!snapshot.used){
           journal.staleObservationRetries??=[];
-          genericRequire(journal.staleObservationRetries.length<3,'PC_GENERIC_PAGE_UNSTABLE');
+          // 연달아 바뀔 때만 불안정한 화면으로 본다. 작업 전체의 누적 횟수로 세면 칸이 많은 양식은 띄엄띄엄 세 번 바뀐 것만으로
+          // 남은 칸을 두고 끝난다(2026-11-14 다우데이타 103칸: 6·31·37번째에 한 번씩 바뀐 뒤 63번째에서 종료).
+          genericRequire(journal.staleObservationRetries.filter(row=>row.sequence>=sequence-3).length<3,'PC_GENERIC_PAGE_UNSTABLE');
           journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
           history.push(JSON.stringify({event:'page_changed_before_authorization',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
           await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
+        }
+        // 모델이 지원서 밖으로 나가는 링크처럼 누르면 안 되는 것을 골랐다고 작업 전체를 멈추지 않는다(2026-11-13 토스 '보기' 링크).
+        // 누르지 않은 채 "그건 쓰지 말고 남은 칸을 이어가라"고 알려 주고 계속한다. 같은 것을 되풀이해 고르면 그때 멈춘다.
+        if(['PC_GENERIC_LINK_ORIGIN_CHANGED','PC_GENERIC_EXIT_REQUIRES_USER','PC_GENERIC_CONTROL_INTENT_UNKNOWN','PC_GENERIC_TYPED_VALUE_REQUIRED','PC_GENERIC_TYPED_UPLOAD_REQUIRED']
+          .includes(error?.code??error?.message)&&!authorizationAttempted&&proposal.suggestion.action==='click'){
+          const skipName=String(chosen?.name??'').slice(0,60);
+          journal.skippedControls??=[];
+          if(journal.skippedControls.filter(row=>row.name===skipName).length<2&&journal.skippedControls.length<8){
+            journal.skippedControls.push({name:skipName,sequence,reason:error.code??error.message,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'control_not_usable',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'Do not use this control: it leaves the application form or is not a form field. It was not clicked. Continue with the remaining form fields.'}));
+            await persist('control_skipped');await snapshot.close();snapshot=null;continue;
+          }
         }
         const field=coverage.field(snapshot,proposal.suggestion.element_ref);
         // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
         // 원본 값을 바꾸거나 선택지를 대신 확정하지 않는다.
         if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&
-          field&&(chosen.valuePresent===false||snapshot.targets.get(chosen.ref)?.protocolBinding?.siteDefault===true)&&
+          field&&(chosen.valuePresent===false||snapshot.targets.get(chosen.ref)?.protocolBinding?.siteDefault===true||
+            // 기본정보 라디오(윈스 병역구분 '비대상')처럼 실행기가 넣지 않았는데 사이트가 미리 골라 둔 선택도 같은 방식으로 재판단한다(2026-11-13).
+            field.status==='existing_unverified'&&!field.operationId)&&
           (chosen.role==='radio'||chosen.type==='radio')){
           // 사이트가 미리 고른 기본 선택이 승인 원본과 다르면 같은 묶음의 다른 옵션을 재판단한다.
           journal.optionReconsiderations??=[];
@@ -727,24 +1266,59 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             'PC_GENERIC_OPTION_REQUIRES_USER');
           journal.optionReconsiderations.push({fieldKey:field.fieldKey,sequence,progressVersion,stateSha256:chosen.stateSha256,writeDispatched:false});
           const rejectedBinding=snapshot.targets.get(chosen.ref)?.protocolBinding;
-          if(rejectedBinding?.siteDefault===true&&rejectedBinding.name)journal.pendingOptionFocus={bindingName:rejectedBinding.name};
+          // 모델은 승인 원문을 보지 못해 틀린 선택지를 고를 수 있다(윈스 병역구분: 비대상→미필→비대상). 기본정보 라디오 묶음은
+          // 거절될 때마다 이미 거절된 선택지를 뺀 나머지만 다시 보여 줘, 원문과 같은 선택지에 닿을 때까지 좁혀 간다.
+          if((rejectedBinding?.siteDefault===true||rejectedBinding?.basic||field.status==='existing_unverified'&&!field.operationId)&&rejectedBinding?.name)
+            journal.pendingOptionFocus={bindingName:rejectedBinding.name};
           history.push(JSON.stringify({event:'validation_feedback',result:'selected_option_does_not_match_approved_material',ref:chosen.ref,
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
         }
-        // 승인 자료로 확인되지 않은 선택 체크박스는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
-        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&
-          chosen.valuePresent===false&&(chosen.role==='checkbox'||chosen.type==='checkbox')){
+        // 승인 자료로 확인되지 않은 체크박스·라디오는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목도 작업을 끝내지 않고 사용자에게 묻는다
+        // (2026-11-16 그리팅 Andar: 50칸을 채운 뒤 필수 체크 칸 하나 때문에 작업이 끝남). 아무것도 쓰지 않은 경우에만 해당한다.
+        // 이미 골라져 있는 선택지를 다시 고르려던 경우도 같다(Andar '직전연봉 처우'의 '직접입력' 라디오).
+        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!authorizationAttempted&&!snapshot.used&&field&&(!field.required||!!userInput?.take)&&
+          (['checkbox','radio','switch'].includes(chosen.role)||['checkbox','radio'].includes(chosen.type))){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
           journal.optionalNoMaterial??=[];
-          genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
+          genericRequire(journal.optionalNoMaterial.filter(row=>row.fieldKey===field.fieldKey&&row.cause==='WEB_ACTION_BOOLEAN_UNCONFIRMED').length<3,'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
           journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
             reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
           history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
             instruction:'Leave this optional checkbox unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
-        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&chosen.valuePresent===false){
+        // 중앙이 고른 승인 파일의 용도·형식이 이 첨부 칸과 맞지 않으면(예: 사진 칸에 이력서) 넣지 않는다. 작업 전체를 끝내지 않고
+        // 그 칸만 확인 필요로 남긴 채 다른 칸을 이어간다(2026-11-14 그리팅 다우데이타 '사진': 승인 파일에 사진이 없음).
+        if(['PC_GENERIC_FILE_PURPOSE_UNCONFIRMED','PC_GENERIC_FILE_TYPE_MISMATCH'].includes(error?.code??error?.message)&&!authorizationAttempted&&!snapshot.used&&field&&
+          chosen.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:error.code??error.message});
+          history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
+            instruction:'No approved file fits this attachment field. Leave it empty. Continue with other fields. This field still requires review.'}));
+          await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        // 어느 칸의 목록인지 알 수 없는 선택지를 직접 누르려던 경우(앞선 검색이 목록을 열어 둔 채 남음)도 작업을 끝내지 않는다. 아무것도 쓰지 않았으므로
+        // 열린 목록을 닫고, 그 칸에 고르기(select) 동작을 쓰라고 알린 뒤 이어간다(2026-11-16 그리팅 다우데이타: 56칸을 채운 뒤 자격증명 목록의 선택지를 눌러 종료).
+        if((error?.code??error?.message)==='PC_GENERIC_OPTION_CONTROL_UNCONFIRMED'&&!authorizationAttempted&&!snapshot.used){
+          journal.optionControlRejections??=[];
+          if(journal.optionControlRejections.length<8){
+            journal.optionControlRejections.push({sequence,writeDispatched:false});
+            await session.page.keyboard.press('Escape').catch(()=>{});
+            history.push(JSON.stringify({event:'validation_feedback',result:'option_without_field',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'This option is not tied to an observed field, so it was not clicked and the open list was closed. Use the select action on the field itself. If nothing with approved material remains, respond with done.'}));
+            await persist('option_control_rejected');await snapshot.close();snapshot=null;continue;
+          }
+        }
+        // 중앙이 '사용자가 해야 하는 동작'으로 거절한 글·선택 칸도 작업을 끝내지 않는다. 그 칸만 확인 필요로 남겨 사용자에게 묻고 다른 칸을 이어간다
+        // (2026-11-16 그리팅 그린케미칼: 자소서 문항 글의 낱말 때문에 거절돼 41칸을 채운 뒤 작업이 끝남).
+        if(error?.code==='WEB_ACTION_REQUIRES_USER'&&!authorizationAttempted&&!snapshot.used&&field&&!!userInput?.take&&
+          ['fill','select'].includes(proposal.suggestion.action)&&chosen.valuePresent===false)
+          error=Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+        // 필수 칸도 자료가 없거나 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
+          (!field.required||!!userInput?.take)&&chosen.valuePresent===false){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
@@ -753,6 +1327,36 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           history.push(JSON.stringify({event:'material_resolution',result:uncertain?'optional_field_matching_deferred':'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false,
             ...(uncertain?{instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}:{})}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        // 사이트가 미리 골라 둔 선택(라디오·체크)을 승인 원본과 비교하려 했는데 비교할 자료가 없으면, 선택을 바꾸지 않고
+        // 확인 필요로 남긴 채 다른 항목을 이어간다. 작업 전체를 끝내지 않는다(2026-11-14 토스 '경력/신입': 대응하는 이력 칸이 없음).
+        // 이미 든 값이 승인 값과 다르다고 중앙이 거절한 경우(WEB_ACTION_EXISTING_VALUE_CONFLICT)도 바꾸지 않고 확인 필요로 남긴다
+        // (2026-11-14 그리팅 다우데이타: 사이트 기본 선택이 든 선택 목록 때문에 작업이 끝남).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN','WEB_ACTION_EXISTING_VALUE_CONFLICT'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
+          chosen.valuePresent===true&&!field.operationId&&
+          // 이미 값이 있는 선택 목록도 같다(2026-11-14 그리팅: 화면 언어 고르기 '한국어'에 맞는 자료가 없어 작업이 끝남).
+          (['radio','checkbox'].some(kind=>chosen.role===kind||chosen.type===kind)||chosen.role==='combobox'||chosen.tag==='select')&&
+          !(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,error.code==='WEB_ACTION_EXISTING_VALUE_CONFLICT'?
+            Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}):error);
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:error.code==='WEB_ACTION_EXISTING_VALUE_CONFLICT'?'WEB_ACTION_MATERIAL_UNCERTAIN':error.code,cause:error.code==='WEB_ACTION_EXISTING_VALUE_CONFLICT'?'EXISTING_VALUE_CONFLICT':'PRESELECTED_CHOICE'});
+          history.push(JSON.stringify({event:'material_resolution',result:'preselected_choice_left_unchanged',ref:field.elementRef,write_dispatched:false,
+            instruction:'No approved material matches this preselected option. Leave it unchanged and do not review it again. Continue with the other fields.'}));
+          await persist('preselected_choice_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        // 위 경우에 들지 않는 자료 없음·불확실(이미 채운 칸이나 이미 한 번 넘긴 칸을 모델이 다시 고른 경우)도 작업 전체를 끝내지 않는다.
+        // 허가 전이라 아무것도 쓰지 않았으므로 그대로 두고 다른 칸을 이어가게 한다. 같은 칸에서 세 번째면 그때 멈춘다
+        // (2026-11-14 그리팅 다우데이타: 57번째 판단의 자료 없음 한 번으로 62칸을 남기고 종료. 87번째에는 이미 든 값과 다르다는 거절로 종료).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN','WEB_ACTION_EXISTING_VALUE_CONFLICT'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&userInput?.take){
+          const leaveKey=field?.fieldKey??proposal.suggestion.element_ref;journal.materialLeftAsIs??=[];
+          if(journal.materialLeftAsIs.filter(row=>row.key===leaveKey).length<2){
+            journal.materialLeftAsIs.push({key:leaveKey,sequence,writeDispatched:false,reason:error.code});
+            history.push(JSON.stringify({event:'material_resolution',result:'left_unchanged',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'No approved material resolves for this control now. Leave it exactly as it is and do not choose it again. Continue with the other fields.'}));
+            await persist('material_left_unchanged');await snapshot.close();snapshot=null;continue;
+          }
         }
         // 비어 있는 선택 칸이 다른 요소에 가려져 누를 수 없으면(허가 전) 건드리지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
         if((error?.code??error?.message)==='PC_GENERIC_TARGET_OCCLUDED'&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false&&
@@ -774,6 +1378,49 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             journal.receiptReportFailure={errorCode:/^(?:PC|WEB|INPUT)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RECEIPT_UNCONFIRMED',
               status:Number.isSafeInteger(reportError?.status)?reportError.status:null};}
         }
+        // 실행권을 받은 직후 화면이 바뀌어 동작을 시작하지 않았으면 작업을 끝내지 않는다. 실패 영수증을 중앙이 받았을 때만 화면을 다시 읽어 이어간다.
+        // 연달아 세 번이면 불안정한 화면으로 보고 멈춘다.
+        if(['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error?.code??error?.message)&&!snapshot.used&&failedReceipt?.status==='needs_review'&&
+          failedReceipt.writeAttempted===false&&failedReceipt.pageRevision===observation.pageRevision&&failedReceipt.elementRef===proposal.suggestion.element_ref&&
+          (journal.acknowledgedOperations??[]).includes(failedReceipt.operationId)&&!journal.receiptReportFailure){
+          journal.staleObservationRetries??=[];
+          genericRequire(journal.staleObservationRetries.filter(row=>row.sequence>=sequence-3).length<3,'PC_GENERIC_PAGE_UNSTABLE');
+          journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false,afterAuthorization:true});
+          history.push(JSON.stringify({event:'page_changed_before_dispatch',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
+          await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
+        }
+        // 단추형 선택 칸에서 승인 값과 같은 선택지를 찾지 못했으면(아무것도 고르지 않았다) 작업을 끝내지 않는다. 열린 목록을 닫고
+        // 그 칸은 확인 필요로 남겨 다람쥐가 묻게 한 뒤 다른 칸을 이어간다(2026-11-14 토스 '채용 공고를 접한 경로').
+        if((error?.code??error?.message)==='PC_GENERIC_OPTION_REQUIRES_USER'&&proposal.suggestion.action==='select'&&failedReceipt?.status==='needs_review'&&
+          !journal.receiptReportFailure&&(journal.optionMismatchSkips??[]).length<40){
+          const field=coverage.field(snapshot,proposal.suggestion.element_ref);
+          if(field){
+            await session.page.keyboard.press('Escape').catch(()=>{});
+            // 검색형 입력 칸에는 넣었던 검색어가 남는다. 고른 것이 없으므로 검색어를 지워 빈 칸으로 되돌린다.
+            if(['input','textarea'].includes(chosen?.tag)){
+              const handle=snapshot.targets.get(proposal.suggestion.element_ref)?.handle;
+              await handle?.fill('',{timeout:5000}).catch(()=>{});await session.page.keyboard.press('Escape').catch(()=>{});
+            }
+            coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+            journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false,
+              ...(Array.isArray(error?.seenOptions)?{seenOptions:error.seenOptions.slice(0,12)}:{})});
+            history.push(JSON.stringify({event:'validation_feedback',result:'option_not_found_for_approved_value',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'No option equal to the approved value was found, so nothing was selected. Leave this field unchanged; the person will choose it. Continue with the other fields.'}));
+            await persist('option_mismatch_deferred');await snapshot.close();snapshot=null;continue;
+          }
+        }
+        // 승인 값의 형식이 칸과 맞지 않아 넣지 못한 빈 칸은 작업을 끝내지 않고 확인 필요로 남긴다. 사용자가 말풍선에서 값을 준다.
+        // (2026-11-14 토스 재직 기간: 지원 이력은 연-월까지만 있고 칸은 년·월·일을 받는다.) 허가 전에 거절된 것이라 사이트에 보낸 것은 없다.
+        if(['PC_GENERIC_DATE_REQUIRES_REVIEW','PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH'].includes(error?.code??error?.message)&&!authorizationAttempted&&
+          !!userInput?.take&&field&&chosen.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:error.code??error.message});
+          history.push(JSON.stringify({event:'material_resolution',result:'value_format_not_accepted',ref:field.elementRef,write_dispatched:false,
+            instruction:'The approved value does not fit this field format, so nothing was entered. Leave this field unchanged; the person will provide it. Continue with other fields.'}));
+          await persist('value_format_deferred');await snapshot.close();snapshot=null;continue;
+        }
         throw error;
       }
       if(receipt.materialRef){
@@ -791,7 +1438,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(receipt.saveRequested&&protocol?.state.recovery){
           journal.readbackExpectations??=[];journal.readbackExpectations.push(...protocol.recoveryExpectations(receipt.operationId));
         }
-        await context.protocol?.record(snapshot,receipt,knownMaterials.get(receipt.materialRef));
+        // 선택지 대응표로 고른 칸은 사이트에 저장될 선택지 글자로 기록한다(원문 해시는 그대로).
+        {const known=knownMaterials.get(receipt.materialRef),projected=genericOptionProjections.get(receipt);
+          await context.protocol?.record(snapshot,receipt,known&&projected?{...known,text:projected}:known);}
         await coverage.receipt(snapshot,receipt);
         const material=knownMaterials.get(receipt.materialRef);
         recordGenericSourceBinding(journal,receipt,material);
@@ -807,6 +1456,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
+      // 클릭으로 열린 새 창은 닫지 않고 작업 창으로 삼는다. 그 창이 닫히면 반복문 처음에서 이 창으로 돌아온다.
+      const opened=policy?.takePopup?.();
+      if(opened&&!opened.isClosed()){
+        pageStack.push(session.page);session.page=opened;await opened.bringToFront().catch(()=>{});
+        await installRuntime();
+        history.push(JSON.stringify({event:'new_window_opened',instruction:'The click opened a new window. Continue in this window. If it asks for login, identity verification or terms consent, the user completes it.'}));
+        await persist('observing');continue;
+      }
       if(receipt.readOnlyStepNavigation){
         await protocol.advanceReadOnly(receipt);await installRuntime();
         history.push(JSON.stringify({event:'saved_stage_opened_without_write',instruction:'The previous step was already saved and unchanged. Continue with the newly observed stage. Do not repeat previous inputs or uploads.'}));
@@ -819,6 +1476,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           openReadback:args=>openReadback({...args,signal:localSignal})});
         journal.stepReadbacks??=[];journal.stepReadbacks.push({operationId:receipt.operationId,pageUrl:observation.pageUrl,readback});
         await protocol.advance(readback,receipt);
+        // 승인 칸은 맞게 저장됐지만 나머지 양식의 비교값이 달랐던 단계는 멈추지 않고 알린다(ADR-0173).
+        for(const warning of (journal.readbackWarnings??[]).filter(row=>!row.notified)){warning.notified=true;
+          notify('applying',`${warning.step}단계는 저장했어요. 넣은 값은 맞지만 그 밖의 항목 표기가 저장 전과 달라 확인 필요로 남기고 이어갑니다.`);}
         // 새 단계의 기준 상태를 기존 읽기 정책 아래에서 받은 뒤 정책을 교체한다.
         await installRuntime();
         history.push(JSON.stringify({event:'step_draft_readback_verified',instruction:'The previous step was saved and read back. Keep its inputs and uploads. Continue only with the current step.'}));
@@ -853,8 +1513,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     // 결과 보고가 작업을 needs_review로 바꾼 뒤 늦게 도착한 heartbeat 응답은
     // 유효한 중단이다. 이를 실행 취소로 해석해 보관한 미저장 창을 닫지 않는다.
     stopHeartbeat();
+    // 시험 전용 진단: 단계 모드에서만 PC_ 코드가 아닌 실행기 오류의 앞부분을 남긴다.
+    if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisRunnerError=String(error?.stack??error).slice(0,1500);
     if(transportUnavailable(error))unavailableFailure=error;
-    const reason=genericActionFailureCode(error);
+    const reason=stalled?'PC_INPUT_STALLED':waitTimedOut?'PC_INPUT_WAIT_TIMEOUT':genericActionFailureCode(error);
     // 보고 API도 장애일 수 있으므로 원격 보고보다 먼저 쓰기 차단·숨김·로컬 보존을 끝낸다.
     if(transportUnavailable(error))await preserve(reason);
     if(journal&&coverage){
@@ -867,6 +1529,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     if(journal){journal.errorCode=reason;
       const cause=error?.cause?.message??error?.code??error?.message;
       if(/^(?:PC|WEB|INPUT|MATERIAL)_[A-Z_]{1,100}$/.test(cause??''))journal.failureCauseCode=cause;
+      // 코드가 없는 일반 오류는 원인을 알 수 없어 문구 첫 줄만 남긴다. 주소는 지우고 160자로 자른다(입력값·개인정보 없음).
+      else if(cause)journal.failureDetail=String(cause).split('\n')[0].replace(/https?:\/\/\S+/g,'<url>').replace(/[A-Za-z]:\\\S+/g,'<path>').slice(0,160);
+      // 코드 없는 오류는 어디서 났는지(파일 이름과 줄 번호만)도 남긴다. 경로·값은 남기지 않는다.
+      if(journal.failureDetail&&typeof error?.stack==='string')journal.failureWhere=error.stack.split('\n').slice(1,7)
+        .map(line=>line.trim().replace(/\(?(?:file:\/\/\/|[A-Za-z]:[\\/])[^)\s]*[\\/]/g,'').replace(/[()]/g,'').slice(0,70)).slice(0,6).join(' < ');
       await persist('needs_review').catch(()=>{});}
     let reported=false;
     if(journal?.completion&&!localSignal.aborted){
@@ -893,6 +1560,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       reason==='PC_INPUT_SOURCE_RECORD_UNCERTAIN'?'이 학력·경력 묶음에 어떤 승인 이력을 넣을지 확정하지 못했어요. 다른 이력과 섞거나 완료한 입력을 반복하지 않고 멈췄습니다.':
       reason==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'?'이력의 입력 순서와 양식 안내를 모두 확인하지 못해 멈췄어요. 순서를 추측하거나 완료한 입력을 반복하지 않습니다.':
       reason==='PC_GENERIC_CLICK_NO_PROGRESS'?'같은 항목을 눌러도 화면이나 선택 상태가 달라지지 않아 멈췄어요. 완료한 입력·첨부를 반복하거나 임시저장을 자동으로 진행하지 않습니다.':
+      reason==='PC_INPUT_WAIT_TIMEOUT'?'로그인이나 입력을 15분 동안 기다렸지만 진행되지 않아 멈췄어요. 지원서 화면은 보관했고, 이어가기로 다시 시작할 수 있습니다.':
+      reason==='PC_INPUT_STALLED'?'5분 동안 진행이 없어 멈췄어요. 완료한 입력을 반복하지 않습니다.':
       reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,

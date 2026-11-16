@@ -130,7 +130,8 @@ export function mrsComplexCatalog(config) {
         title: ['month','day'].includes(mode) ? placeholder+(sameDatePlaceholder?(part===0?' 시작':' 종료'):'') : i.title,
         maxLength: mode === 'text' && (multiline||i.textQuestion.maxLengthActiveStatus === 'ACTIVE') ? (multiline?.maxLength??i.textQuestion.maxLength) : null,
         // 공식 어학시험 컴포넌트는 설정에 directInputStatus가 있어도 임의 시험 등록을 허용하지 않는다.
-        direct: ['company','catalog'].includes(mode) && group.id!==165 && i.searchQuestion.directInputStatus === 'ACTIVE'}];
+        // 전공도 사이트가 직접 등록을 허용하면 목록에 없는 이름을 승인 원문 그대로 등록한다(2026-11-14 윈스: 학부 이름이 목록에 없어 중단).
+        direct: ['company','catalog','major'].includes(mode) && group.id!==165 && i.searchQuestion.directInputStatus === 'ACTIVE'}];
     });
     // 화면이 묶음을 상위 항목 번호의 영역에 그리는 경우(공인외국어시험)를 위해 상위 번호도 알려 준다. 화면 대조는 규약이 한다.
     const parents=all.filter(i=>(i.childrenItemList||[]).includes(matches[0]));
@@ -173,6 +174,8 @@ export function mrsDomValue(box, spec) {
       ? e.name.endsWith('.'+spec.path) : e.placeholder === spec.placeholder);
     const index=spec.sameDatePlaceholder?spec.part:0;
     if (inputs.length !== (spec.sameDatePlaceholder?2:1) || !inputs[index] || inputs[index].disabled || inputs[index].readOnly) return null;
+    // 숫자 칸은 넣은 값을 '1,600'처럼 세 자리마다 쉼표로 바꿔 보여 준다(2026-11-14 윈스 교육시간). 자리 구분이 정확한 표기만 같은 수로 읽는다.
+    if (spec.mode==='number' && /^[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(inputs[index].value)) return inputs[index].value.replaceAll(',', '');
     return ['text','number'].includes(spec.mode) ? inputs[index].value : inputs[index].value.replaceAll('.', '-');
   }
   if (spec.mode === 'tab') {
@@ -423,8 +426,10 @@ export function mrsComplexStored(value,spec) {
   }
   if(['school','company','major','catalog'].includes(spec.mode)) {
     if(value.code==null&&value.name==null)return '';
-    require(typeof value.code==='string'&&typeof value.name==='string'&&value.name.length>0&&
-      (!['school','major'].includes(spec.mode)||/^[1-9][0-9]*$/.test(value.code)), 'PC_DRAFT_SEARCH_SELECTION_INVALID');
+    // 직접 등록한 전공은 목록 번호가 없을 수 있다. 직접 등록을 허용한 칸에서만 번호 없는 값을 받는다.
+    const directMajor=spec.mode==='major'&&spec.direct===true;
+    require((typeof value.code==='string'||directMajor&&value.code==null)&&typeof value.name==='string'&&value.name.length>0&&
+      (!['school','major'].includes(spec.mode)||directMajor||/^[1-9][0-9]*$/.test(value.code)), 'PC_DRAFT_SEARCH_SELECTION_INVALID');
     require(value.collegeCode==null||value.collegeCode===value.code,'PC_DRAFT_SEARCH_SELECTION_INVALID');
     require(value.collegeName==null||value.collegeName===value.name,'PC_DRAFT_SEARCH_SELECTION_INVALID');
     return value.name;
@@ -462,8 +467,27 @@ const profileFields={
 export const MRS_PROFILE_SECTIONS=Object.values(profileFields).map(([section])=>section);
 /** 승인 이력의 공식 필드와 연결된 반복 묶음인지. 같은 구분의 다른 묶음(어학능력 등)에는 넣을 승인 값이 없다. */
 export const mrsProfileGroupMapped=path=>Object.hasOwn(profileFields,path);
+/** 학력 묶음에서 이름만으로는 가르기 어려운 칸(전체 평점·전공 평점, 전공 정보)의 공식 필드. 날짜·학교명은 기존 판단에 맡긴다. */
+const educationGrade={collegeGroupAnswers:'collegeGrade',graduateSchoolGroupAnswers:'graduateSchoolGrade'};
+const educationMajorFields={majorCodeName:'major',majorTypeCode:'majorType',majorCategoryCode:'majorCategory',
+  'majorGrade.score':'majorGpa','majorGrade.perfectScore':'majorGpaScale','rankingAndHeadCount.ranking':'majorRank','rankingAndHeadCount.headcount':'majorClassSize'};
+function mrsEducationFieldHint(name){
+  for(const [path,grade] of Object.entries(educationGrade)){
+    if(!name.startsWith(path+'.'))continue;
+    const [row,...rest]=name.slice(path.length+1).split('.');
+    if(!/^\d+$/.test(row))return null;
+    const key=rest.join('.');
+    if(key===grade+'.score')return {section:'학력',fieldKey:'gpa'};
+    if(key===grade+'.perfectScore')return {section:'학력',fieldKey:'gpaScale'};
+    if(key==='highSchoolAcademy.highschoolCategoryCode')return {section:'학력',fieldKey:'majorCategory'};
+    const major=/^(?:collegeMajorList|graduateSchoolMajorList)\.\d+\.(.+)$/.exec(key);
+    return major&&Object.hasOwn(educationMajorFields,major[1])?{section:'학력',fieldKey:educationMajorFields[major[1]]}:null;
+  }
+  return null;
+}
 export function mrsProfileFieldHint(name){
   if(typeof name!=='string')return null;
+  const education=mrsEducationFieldHint(name);if(education)return education;
   for(const [path,[section,fields]] of Object.entries(profileFields)){
     if(!name.startsWith(path+'.'))continue;
     const [row,...rest]=name.slice(path.length+1).split('.');

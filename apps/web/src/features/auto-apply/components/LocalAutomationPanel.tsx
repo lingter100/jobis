@@ -115,8 +115,9 @@ export function LocalAutomationPanel() {
         </p>
       )}
       <p className="text-xs leading-5 text-[#8a8c95]">
-        평소에는 백그라운드에서 작업해요. 로그인이 필요하거나 직접 수정하기를 선택하면 채용 사이트
-        창이 열려요. 연결 준비와 입력·저장 결과는 진행 상태에서 따로 확인할 수 있어요.
+        자동 입력이 시작되면 채용 사이트 창이 열리고, AI가 작업하는 동안에도 창을 숨기지 않아요.
+        멈춘 경우에도 창은 그대로 남아 있어 화면을 보고 이어갈 수 있어요. 입력·저장 결과는 진행
+        상태에서 따로 확인할 수 있어요.
       </p>
       <AutomationWorkPreview />
     </section>

@@ -3,6 +3,7 @@ import { AgentError } from './agent-client.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { genericNetworkProgress } from './generic-network-progress.mjs';
 import { createGenericRedirectGuard } from './generic-redirect-guard.mjs';
+import { contextRedirectGuard } from '../../../services/runner/src/redirect-guard.ts';
 import { createGenericEntryNavigation,genericEntryNavigationPending } from './generic-entry-navigation.mjs';
 
 export const genericHash = value => createHash('sha256').update(value).digest('hex');
@@ -29,7 +30,7 @@ const publicAssetTypes = new Set(['script','stylesheet','image','font','media','
 export function approvedPageAsset(request, allowedOrigin) {
   if(request.method()!=='GET'||request.isNavigationRequest())return false;
   try{
-    if(new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    if(genericFrameOrigin(request.frame())!==allowedOrigin)return false;
     if(publicAssetTypes.has(request.resourceType()))return true;
     // 로딩 애니메이션의 wasm은 fetch로 받는다. 외부 조회 API 전체를 허용하지 않는다.
     const url=new URL(request.url());
@@ -47,17 +48,30 @@ export async function genericWithin(promise,ms,fallback){
   finally{clearTimeout(timer);}
 }
 
+/** 시험 전용 진단(JOBIS_DEBUG_PAGE=1): 막은 쓰기 요청의 방법·출처·경로(숫자 가림)·본문 크기만 남긴다. 본문·쿼리·인증은 남기지 않는다. */
+function debugBlocked(reason,request,payload){
+  if(process.env.JOBIS_DEBUG_PAGE!=='1')return;
+  try{const url=new URL(request.url());
+    (globalThis.__jobisBlockedRequests??=[]).push({reason:String(reason).slice(0,80),method:request.method(),origin:url.origin,
+      path:url.pathname.replace(/[0-9]{3,}/g,'N').slice(0,90),bytes:payload?.length??0,type:request.resourceType(),at:Date.now()});
+    if(globalThis.__jobisBlockedRequests.length>60)globalThis.__jobisBlockedRequests.shift();
+  }catch{}
+}
+
 export function blockedGenericTelemetry(request,allowedOrigin){
   if(request.method()!=='POST'||request.isNavigationRequest()||request.redirectedFrom()||!['fetch','xhr','ping'].includes(request.resourceType()))return false;
   try{
     const url=new URL(request.url());
     if(url.protocol!=='https:'||url.port||url.username||url.password||url.origin===allowedOrigin||
-      new URL(request.frame().url()).origin!==allowedOrigin)return false;
+      genericFrameOrigin(request.frame())!==allowedOrigin)return false;
     return /^o[0-9]+\.ingest\.(?:us\.|de\.)?sentry\.io$/.test(url.hostname)&&/^\/api\/[0-9]+\/envelope\/$/.test(url.pathname)||
       ['www.google-analytics.com','www.google.com'].includes(url.hostname)&&url.pathname==='/g/collect'||
       // 채용 사이트가 화면 이동 때 보내는 광고·사용 측정(2026-11-12 토스 공고 화면에서 확인).
       ['api.amplitude.com','api2.amplitude.com'].includes(url.hostname)&&['/2/httpapi','/batch'].includes(url.pathname)||
       url.hostname==='px.ads.linkedin.com'||
+      // 그리팅 채용 양식의 사용 측정. 단추를 누를 때마다 나가며, 이것 하나로 '항목 추가'·'지원하기' 클릭이 실패로 끝났다
+      // (2026-11-15 오피앤 진입, 다우데이타 교육이수사항 '항목 추가').
+      url.hostname==='ingest.greetinghr.com'&&url.pathname==='/v1/track'||
       // 구글 광고 측정. 입력칸을 옮길 때마다 본문 없이 나간다.
       url.hostname==='www.google.com'&&/^\/(?:rmkt|ccm)\/collect(?:\/|$)/.test(url.pathname)||
       /^(?:[a-z0-9-]+\.)*doubleclick\.net$/.test(url.hostname);
@@ -69,7 +83,7 @@ export function blockedGenericPrefetch(request,allowedOrigin){
   if(request.method()!=='GET'||request.isNavigationRequest()||request.redirectedFrom()||request.resourceType()!=='other')return false;
   try{
     const url=new URL(request.url());
-    return url.protocol==='https:'&&url.origin!==allowedOrigin&&new URL(request.frame().url()).origin===allowedOrigin;
+    return url.protocol==='https:'&&url.origin!==allowedOrigin&&genericFrameOrigin(request.frame())===allowedOrigin;
   }catch{return false;}
 }
 
@@ -77,7 +91,7 @@ export function blockedGenericPrefetch(request,allowedOrigin){
 async function publicEntryRead(request, allowedOrigin) {
   if(request.method()!=='GET'||request.isNavigationRequest()||!['xhr','fetch'].includes(request.resourceType()))return false;
   try{
-    if(new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    if(genericFrameOrigin(request.frame())!==allowedOrigin)return false;
     const headers=await request.allHeaders();
     const publicHeaders=new Set(['accept','accept-encoding','accept-language','cache-control','connection','host',
       'origin','pragma','referer','user-agent','priority','dnt','upgrade-insecure-requests']);
@@ -124,6 +138,11 @@ export function assertGenericLease(lease, plan) {
  * JOBIS_REQUEST_GUARD=strict로 실행하면 모든 쓰기를 건별 허가로 검사하던 이전 동작으로 돌아간다.
  * 호출 시점에 읽으므로 같은 프로세스의 시험에서 두 동작을 모두 확인할 수 있다.
  */
+/**
+ * 요청을 보낸 프레임의 출처. 아직 주소가 없는 iframe(빈 주소)이나 해석할 수 없는 주소는 null로 돌려 '허용 출처 아님'으로 다룬다.
+ * 예외를 던지면 요청 검사 전체가 ERR_INVALID_URL로 끝난다(2026-11-14 그리팅 공고 '지원하기').
+ */
+const genericFrameOrigin=frame=>{try{return new URL(frame.url()).origin;}catch{return null;}};
 export const genericSubmitOnlyGuard=()=>process.env.JOBIS_REQUEST_GUARD!=='strict';
 
 /**
@@ -132,10 +151,11 @@ export const genericSubmitOnlyGuard=()=>process.env.JOBIS_REQUEST_GUARD!=='stric
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, allowRecoveryRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, protocolOwnsRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, allowRecoveryRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
   // 이동 중인 화면의 인증 확인이 끝나지 않으면 작업 전체가 멈춘다(2026-11-13 토스 지원하기, 10분 넘게 멈춤).
   // 10초 안에 확인하지 못하면 인증 화면이 아닌 것으로 보고, 이후의 요청 차단·검증은 그대로 판정한다.
-  const entryAuthenticationCheck=()=>genericWithin(entryAuthenticationRequired?.(),10000,false);
+  // target: 확인할 창. 기본은 작업 창이고, 입력 전 진입으로 연 새 창이면 그 창을 본다.
+  const entryAuthenticationCheck=(target)=>genericWithin(entryAuthenticationRequired?.(target),10000,false);
   const submitOnly=genericSubmitOnlyGuard();
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
@@ -144,12 +164,15 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   const networkProgress=await genericNetworkProgress(context,page,allowedOrigin);
   let active = null, closed = false;
   const blocked = [];
+  if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisBlocked=blocked;
   const entry=createGenericEntryNavigation({context,page,canOpen:allowEntryNavigation,assertCurrent,
+    adoptPopup:async opened=>{await contextRedirectGuard(context)?.waitForPage(opened);await redirectGuard.ensureFrame(opened.mainFrame());},
     validateDestination:async value=>{
       const url=new URL(value);genericOrigin(value,allowLoopbackForTest);
       genericRequire(url.origin===allowedOrigin&&!genericIrreversibleUrl(url),'PC_GENERIC_ENTRY_DESTINATION_BLOCKED');
       if(!allowLoopbackForTest)await assertPublicUrl(value);
     }});
+  await contextRedirectGuard(context)?.resume(page);
   const redirectGuard=await createGenericRedirectGuard({context,page,
     onBlocked:code=>{blocked.push(code);active?.blocked.push(code);},
     validateDestination:async value=>{
@@ -175,21 +198,29 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   context.on('request',requestStarted);context.on('requestfinished',requestFinished);context.on('requestfailed',requestFinished);
   const route = async route => {
     if(closed)return route.abort();
-    if(await entry.route(route))return;
+    const entered=await entry.route(route);
+    if(entered===true)return;
     const request = route.request();
     let url;
-    try { await redirectGuard.ensureFrame(request.frame());
+    // 'popup-document'는 진입 처리가 목적지를 확인한, 아직 창이 없는 새 창 첫 문서다. 창이 생기면 adoptPopup이 검사를 붙인다.
+    try { if(entered!=='popup-document')await redirectGuard.ensureFrame(request.frame());
       url = new URL(request.url()); genericOrigin(url.href, allowLoopbackForTest);
       if(allowLoopbackForTest) genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
       else await assertPublicUrl(url.href);
     }
-    catch { blocked.push('INVALID_ORIGIN'); return route.abort(); }
+    catch(error) {
+      // 시험 전용 진단: 단계 모드에서만 차단 이유를 남긴다.
+      if(process.env.JOBIS_STEP_AUTOMATION==='1')(globalThis.__jobisRouteErrors??=[]).push(String(error?.code??error?.message).slice(0,200));
+      blocked.push('INVALID_ORIGIN'); return route.abort(); }
     const method = request.method();
     const irreversible = genericIrreversibleUrl(url);
     const read = ['GET','HEAD','OPTIONS'].includes(method);
     // 제출만 막기(기본): 화면 이동 요청은 이 예외에 넣지 않는다(출처·제출 주소 검사를 그대로 거친다).
     // "누르기"가 일으킨 쓰기는 저장·제출일 수 있으므로 아래의 건별 허가를 그대로 거친다.
-    if(submitOnly&&!irreversible&&!request.isNavigationRequest()&&(read||!active||active.plan?.operation!=='click')){
+    // 사이트 규약이 직접 확인·기록하는 쓰기(윈스 첨부 업로드·임시저장)는 예외로 통과시키지 않는다. 통과시키면 업로드가 기록되지 않아
+    // PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED로 멈춘다(2026-11-13 윈스 증명사진).
+    if(submitOnly&&!irreversible&&!request.isNavigationRequest()&&(read||!active||active.plan?.operation!=='click')&&
+        (read||!protocolOwnsRequest?.(request))){
       if(!read&&active)active.relaxedWrites=(active.relaxedWrites??0)+1;
       return route.continue();
     }
@@ -205,7 +236,9 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         prior?.method()==='POST'&&active.sent.has(prior)&&(await prior.response())?.status()===303;
       if(!savedRedirect){active.blocked.push('PC_GENERIC_NATIVE_FORM_REQUEST_CHANGED');return route.abort();}
     }
-    if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
+    if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin))
+      return entered==='popup-document'&&contextRedirectGuard(context)?
+        contextRedirectGuard(context).continueRequest(route).catch(()=>route.abort().catch(()=>{})):route.continue();
     if(!irreversible&&['GET','OPTIONS'].includes(method)&&!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
       await allowProtocolRead?.(request))return route.continue();
     // 중앙이 수락한 복구 항목의 사전 조회만 별도 허용한다. 복구는 일반 입력 lease를 발급하지 않는다.
@@ -236,8 +269,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     if (!irreversible && !read && active?.entryOnly && allowEntryNavigation() &&
         !request.isNavigationRequest() && url.origin===allowedOrigin) {
       const entryState=active;
-      let samePage=false;try{samePage=request.frame().page()===page;}catch{}
-      if(samePage && await entryAuthenticationCheck() && active===entryState &&
+      let owner=null;try{owner=request.frame().page();}catch{}
+      // 이 작업 창이 입력 전 진입으로 연 새 창의 로그인 화면도 같은 규칙을 따른다(윈스 "지원하기 (새 창)").
+      const entryWindow=owner===page||!!owner&&await owner.opener().catch(()=>null)===page;
+      if(entryWindow && await entryAuthenticationCheck(owner) && active===entryState &&
           !closed && allowEntryNavigation()) {
         blocked.push('ENTRY_AUTH_REQUEST_BLOCKED');entryState.entryAuthBlocked++;
         return route.abort();
@@ -283,7 +318,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=outboundPayload.length&&permit.maxBytes<=82*1024*1024&&
           Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
         grant={...permit,remaining:1,verified};current.grants.push(grant);
-      }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
+      }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');debugBlocked(error.message,request,payload);return route.abort();}
       finally{current.authorizing.delete(requestKey);}
     }
     if (!irreversible && !read && grant && current && Date.now() < current.expiresAt&&!current.used.has(requestKey)) {
@@ -305,6 +340,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     }
     const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';
     blocked.push(reason);
+    debugBlocked(reason,request,payload);
     active?.blocked.push(reason);
     // 인증·본문·쿼리를 남기지 않고 다음 복구에서 차단 종류를 구별한다.
     if(active&&active.blockedResources.length<12)active.blockedResources.push({reason,method,
@@ -314,12 +350,15 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   };
   await context.route('**/*', route);
   await context.routeWebSocket('**/*', socket => socket.close());
+  let handedPopup = null;
   const popup = opened => { if (opened !== page && !genericEntryNavigationPending(context)) opened.close().catch(() => {}); };
   context.on('page', popup);
   const download = item => item.cancel().catch(() => {});
   page.on('download', download);
   return {
     blocked,
+    /** 직전 클릭에서 열려 작업 창으로 넘길 새 창. 한 번만 꺼낸다. */
+    takePopup() { const opened = handedPopup; handedPopup = null; return opened; },
     async checkAction(plan) {
       genericRequire(!closed && active === null, 'PC_GENERIC_LEASE_BUSY');
       await assertCurrent();
@@ -351,6 +390,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         },
         async verify() {
           const navigation=await entry.finish();
+          if(navigation?.popup){handedPopup=navigation.popup;}
           // 쓰기 허가를 하나도 받지 않은 동작(저장된 단계의 읽기 이동 등)은 허가 시간이 지나도 화면이 안정될 때까지 기다린다.
           // 실제 단계 문서가 20초 넘게 걸려 60초 허가를 0.4초 남기거나 넘긴 적이 있다(EXP-0173). 만료 뒤의 쓰기 요청은 계속 차단·기록된다.
           const withoutWrite=()=>state.grants.length===0&&state.writes.length===0;
@@ -366,19 +406,26 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           while(Date.now()<deadline && (browserPending||state.pending.size-staleReads()||Date.now()-state.lastActivity<120)){
             await wait(30);browserPending=await networkProgress.pending();
           }
+          // 기다림이 끝난 뒤(아래 확인을 하는 사이)에 페이지가 새로 시작한 조회는 이 동작의 결과가 아니다. 끝난 시점까지 시작된 요청만 센다
+          // (2026-11-14 윈스 전공 검색: 기다림이 끝난 직후 시작된 조회 하나 때문에 입력이 실패로 처리됨).
+          const settledAt=Date.now();
           await assertCurrent();
           const authenticationHandoff=!!navigation && state.entryOnly && allowEntryNavigation() &&
-            await entryAuthenticationCheck();
-          const unfinishedRequests=state.pending.size-staleReads();
+            await entryAuthenticationCheck(navigation.popup??page);
+          const lateReads=[...state.pending].filter(request=>!state.sent.has(request)&&!request.isNavigationRequest()&&
+            ['xhr','fetch'].includes(request.resourceType())&&(startedAt.get(request)??0)>settledAt).length;
+          const unfinishedRequests=Math.max(0,state.pending.size-staleReads()-lateReads);
           if(ended || Date.now()>=expiry&&!withoutWrite() || browserPending || unfinishedRequests || state.blocked.length ||
-            state.entryExternalBlocked&&!navigation || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
+            // 제출만 막기(기본)에서는 진입 클릭 중 페이지가 다른 출처로 보낸 부수 쓰기(통계 등)를 막기만 하고 클릭 실패로 세지 않는다.
+            // 같은 창에서 지원서로 넘어가는 사이트는 새 창 이동이 없어, 이런 요청 하나로 진입이 간헐적으로 실패했다(2026-11-14 토스 '지원하기').
+            state.entryExternalBlocked&&!navigation&&!submitOnly || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
               networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:unfinishedRequests,
                 blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked,
                 blockedAuthenticationRequests:state.entryAuthBlocked,
                 ...(state.blockedResources.length?{blockedResources:state.blockedResources}:{})}});
           return {writeRequests: state.writes.length, requestHashes: state.writes,
             ...(state.telemetryBlocked?{blockedTelemetryRequests:state.telemetryBlocked}:{}),
-            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true,
+            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:navigation.initialRequestBlocked,popupOpened:!!navigation.popup,
               blockedExternalRequests:state.entryExternalBlocked,
               ...(state.entryAuthBlocked?{blockedAuthenticationRequests:state.entryAuthBlocked}:{})}}:{})};
         },
@@ -395,5 +442,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       context.off('request',requestStarted);context.off('requestfinished',requestFinished);context.off('requestfailed',requestFinished);
       // 닫힌 정책을 읽기/쓰기 모두 거부하는 상태로 유지한다. 컨텍스트는 호출자가 닫는다.
     },
+    /** 닫은 뒤 이동 검사 세션도 해제한다. 호출자가 더 나중에 설치한 route가 요청을 맡을 때만 쓴다. */
+    async release() { await this.close(); await redirectGuard.release(); },
   };
 }

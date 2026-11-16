@@ -6,10 +6,10 @@
 """
 import sys
 import time
-import traceback
 
 from . import db, dedup, details, company_logos
 from .config import MissingKey
+from .diagnostics import error_summary
 from .sources import alio, work24, work24_api, demoday, ats, groups, rallit, careerlink, applyin
 
 SOURCES = {"alio": alio.run, "work24_api": work24_api.run, "work24": work24.run, "demoday": demoday.run,
@@ -34,14 +34,15 @@ def collect(con, names=None):
             for k, (f, n) in res.items():
                 print(f"[{k}] 받은 {f}건, 새 공고 {n}건", flush=True)
         except MissingKey as e:
-            print(f"[{name}] 건너뜀: {e}", flush=True)
-            db.log_run(con, name, db.now(), 0, 0, 1, note=str(e)[:300])
-            item.update(status="skipped", error=str(e)[:300])
+            error = error_summary(e)
+            print(f"[{name}] 건너뜀: {error}", flush=True)
+            db.log_run(con, name, db.now(), 0, 0, 1, note=error)
+            item.update(status="skipped", error=error)
         except Exception as e:
-            print(f"[{name}] 실패: {e}", flush=True)
-            traceback.print_exc()
-            db.log_run(con, name, db.now(), 0, 0, 1, note=str(e)[:300])
-            item.update(status="failed", error=str(e)[:300])
+            error = error_summary(e)
+            print(f"[{name}] 실패: {error}", flush=True)
+            db.log_run(con, name, db.now(), 0, 0, 1, note=error)
+            item.update(status="failed", error=error)
         item["sec"] = round(time.time() - t0, 1)
         results.append(item)
     return results
@@ -64,9 +65,9 @@ def main(args):
         try:
             details.run(con, workers=DETAIL_WORKERS, active_only=True)
         except Exception as e:  # 원문 수집이 실패해도 목록 수집 결과는 남긴다
-            print(f"[details] 실패: {e}", flush=True)
-            traceback.print_exc()
-            db.log_run(con, "details", db.now(), 0, 0, 1, note=str(e)[:300])
+            error = error_summary(e)
+            print(f"[details] 실패: {error}", flush=True)
+            db.log_run(con, "details", db.now(), 0, 0, 1, note=error)
 
 
 if __name__ == "__main__":

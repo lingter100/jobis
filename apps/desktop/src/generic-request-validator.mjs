@@ -19,7 +19,7 @@ function appendState(set,state){
 }
 
 /** 원문·숨김 토큰은 PC 메모리에서만 보존한다. 반환 객체를 서버나 로그에 직렬화하지 않는다. */
-export async function captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials=[],uploadMaterials}) {
+export async function captureGenericRequestEvidence({page,snapshot,target,material,optionText,knownMaterials=[],uploadMaterials}) {
   const baseline=new Set(),named=new Map(),fields=[];
   for(const [ref,item] of snapshot.targets){
     appendState(baseline,item.meta.state);
@@ -33,7 +33,8 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
   }
   for(const frame of page.frames()) {
     let parent=frame;while(['about:blank','about:srcdoc'].includes(parent.url())&&parent.parentFrame())parent=parent.parentFrame();
-    if(new URL(parent.url()).origin!==snapshot.context.allowedOrigin)continue;
+    // 아직 주소가 없는 iframe(빈 주소)은 출처를 알 수 없으므로 건너뛴다(2026-11-14 그리팅 공고: ERR_INVALID_URL로 중단).
+    if(!URL.canParse(parent.url())||new URL(parent.url()).origin!==snapshot.context.allowedOrigin)continue;
     const hidden=await frame.locator('input[type="hidden"]').evaluateAll(elements=>elements.map(element=>({name:element.name,value:element.value})).slice(0,513));
     genericRequire(hidden.length<=512,'PC_GENERIC_REQUEST_BASELINE_TOO_LARGE');
     for(const value of hidden){genericRequire(value.value.length<=16384,'PC_GENERIC_REQUEST_BASELINE_TOO_LARGE');add(baseline,value.value);
@@ -52,9 +53,12 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
     approved.set(original,value.sha256);
   }
   if(material && material.kind!=='file') {
+    // 선택지 대응표로 고른 사이트 선택지 글자(예: 원문 '어머니' → '모')도 이 원문에서 나온 값으로 허용한다.
+    const selected=typeof optionText==='string'?optionText:material.text;
+    if(typeof optionText==='string')approved.set(optionText,material.sha256);
     if(target.meta.tag==='select')for(const option of target.meta.options)
-      if(!option.disabled&&option.label===material.text)approved.set(option.value,material.sha256);
-    if(target.meta.type==='radio' && (material.text===target.meta.name||material.boolean===true))
+      if(!option.disabled&&option.label===selected)approved.set(option.value,material.sha256);
+    if(target.meta.type==='radio' && (selected===target.meta.name||material.boolean===true))
       approved.set(await target.handle.evaluate(element=>element.value),material.sha256);
   }
   const nativeForm=GENERIC_DRAFT.test(target.meta.name)?await captureNativeDraftForm(target):null;

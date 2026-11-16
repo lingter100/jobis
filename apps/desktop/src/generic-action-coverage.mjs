@@ -8,6 +8,9 @@ const excluded=new Set(['hidden','password','reset','button','submit','image']);
 const editable=meta=>!meta.disabled&&(!excluded.has(meta.type)||['combobox','checkbox','radio'].includes(meta.role))&&(
   meta.role==='combobox'||['checkbox','radio'].includes(meta.role)||meta.tag==='select'||meta.type==='file'||
   !meta.readonly&&(meta.editable||['input','textarea'].includes(meta.tag)||meta.role==='textbox'));
+// 사람이 채운 값이 실제로 보이는가. 칸 상태를 읽지 못한 경우(undefined)는 값이 있는 것으로 보지 않는다.
+const humanValue=target=>target.element?.valuePresent===true||typeof target.meta.state==='string'&&target.meta.state.trim()!==''||
+  Array.isArray(target.meta.state)&&target.meta.state.length>0||target.meta.state===true;
 const populated=meta=>Array.isArray(meta.state)?meta.state.length>0:meta.state&&typeof meta.state==='object'?
   meta.state.value!=='':meta.state!==''&&meta.state!==false&&meta.state!==null;
 
@@ -49,6 +52,8 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     field:(snapshot,ref)=>{const row=rowFor(snapshot,ref);return row?publicItem(row):null;},
     scope:(snapshot,ref)=>rowFor(snapshot,ref)?.scopeKey??null,
     identityAmbiguous:(snapshot,ref)=>rowFor(snapshot,ref)?.identityAmbiguous===true,
+    /** 사용자가 앱 입력창에서 준 값을 넣은 칸. 승인 원문 확인이 아니며 모델 후보에서 뺀다. */
+    markUserFilled(snapshot,ref){const row=rowFor(snapshot,ref);if(row&&!row.identityAmbiguous)row.status='user_filled';},
     currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
     // 선택 후 input이 제거돼도 원래 행의 DOM 신원은 그대로 남아 있어야 한다.
     async retainedScope(page,scopeKey){
@@ -65,7 +70,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         if(!page.frames().includes(frame))continue;
         let originFrame=frame;
         while(['about:blank','about:srcdoc'].includes(originFrame.url())&&originFrame.parentFrame())originFrame=originFrame.parentFrame();
-        if(new URL(originFrame.url()).origin!==origin)continue;
+        if(!URL.canParse(originFrame.url())||new URL(originFrame.url()).origin!==origin)continue;
         const matches=await frame.evaluateHandle(({map,keys})=>{
           const wanted=new Set(keys),found=[];
           const visit=root=>{for(const element of root.querySelectorAll('*')){
@@ -120,7 +125,28 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
           firstSeen:sequence,lastSeen:sequence};state.fields.push(row);}
         row.lastSeen=sequence;row.elementRef=ref;row.required=target.meta.required;
         if(row.status==='confirmed'&&row.stateSha256!==genericDigest(target.meta.state))row.status='existing_unverified';
+        // 실행기가 '확인 필요'로 남긴 칸에 값이 생겼다면 사람이 직접 채운 것이다(이어가기 전 직접 수정 등). 처리 전 칸은 기존처럼 재확인한다.
+        // 모델 후보에서 빼고 저장 전 검사를 막지 않는다. 승인 원문과 같다는 확인은 아니다(2026-11-13 윈스 '지원분야' 재선택).
+        else if(row.status==='ambiguous'&&!row.operationId&&!row.identityAmbiguous&&humanValue(target))row.status='user_filled';
         batch.push(row);
+      }
+      // 사이트가 입력 뒤 칸을 새로 그리면(같은 자리·같은 이름의 새 요소) 이전 요소는 화면에서 사라진다.
+      // 이번 관찰에 새로 나타난 칸이 하나이고, 같은 서명의 이전 칸도 하나이며 그 칸이 이번 관찰에 보이지 않으면 같은 칸으로 이어 본다
+      // (2026-11-14 토스 재직 기간: 시작일을 확정하면 종료일 칸을 다시 그려, 종료일이 '어느 칸인지 불명'으로 막혔다).
+      // 우리가 값을 넣은 칸은, 새 요소에 보이는 값이 우리가 넣고 확인한 값과 같을 때만 잇는다. 값이 다르면 잇지 않으므로
+      // 다른 칸이나 바뀐 값이 확인 상태를 물려받는 일은 없다.
+      for(const row of [...batch]){
+        if(row.firstSeen!==sequence)continue;
+        const fresh=batch.filter(item=>item.firstSeen===sequence&&item.signature===row.signature);
+        const gone=state.fields.filter(item=>item.signature===row.signature&&item.lastSeen<sequence&&item.fieldKey!==row.fieldKey);
+        if(fresh.length!==1||gone.length!==1||gone[0].identityAmbiguous)continue;
+        const [ref]=[...refs].find(([,key])=>key===row.fieldKey)??[],target=ref&&snapshot.targets.get(ref),prior=gone[0];
+        if(!target)continue;
+        if((prior.operationId||prior.status==='confirmed')&&!(prior.status==='confirmed'&&prior.stateSha256&&prior.stateSha256===genericDigest(target.meta.state)))continue;
+        await target.handle.evaluate((element,{map,key,signature})=>{map.set(element,{key,signature});},{map:frames.get(target.frame),key:prior.fieldKey,signature:row.signature});
+        refs.set(ref,prior.fieldKey);target.coverageIdentity={map:frames.get(target.frame),key:prior.fieldKey};
+        prior.lastSeen=sequence;prior.elementRef=ref;prior.required=target.meta.required;
+        state.fields.splice(state.fields.indexOf(row),1);batch.splice(batch.indexOf(row),1,prior);
       }
       // 같은 이름이라도 동일 DOM node를 증명하지 못하면 합치지 않는다.
       for(const row of batch){
@@ -155,8 +181,14 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       const meta=await readGenericTarget(snapshot.context,target);
       // 재렌더 후 공통 실행기가 유일한 제어를 재확인한 경우만 같은 확인 기록에 연결한다.
       const map=frames.get(target.frame);if(map)await target.handle.evaluate((element,{map,key,signature})=>map.set(element,{key,signature}),{map,key:row.fieldKey,signature:row.signature});
+      // 이메일 칸은 자동완성 목록이 달려 있어도 직접 입력한 주소가 곧 값이다. 목록에서 고른 증거를 요구하지 않는다
+      // (2026-11-14 그리팅 '이메일주소': 고를 선택지가 없는데 고르기를 시도하다 중단).
+      const freeText=target.meta.role==='combobox'&&receipt.action==='fill'&&await target.handle.evaluate(element=>element.tagName==='INPUT'&&
+        (element.type==='email'||element.inputMode==='email'||/email/i.test(element.autocomplete||'')||/e-?mail|이메일/i.test(
+          (element.getAttribute('aria-label')||'')+' '+(element.name||'')+' '+(element.placeholder||'')))).catch(()=>false)||
+        target.meta.role==='combobox'&&receipt.action==='fill'&&target.meta.tag==='input'&&/e-?mail|이메일/i.test(row.label??'');
       // 검색어가 원문과 같아도 연결된 선택지를 고른 증거가 없으면 선택 완료가 아니다.
-      row.status=row.identityAmbiguous?'ambiguous':receipt.afterStateSha256&&receipt.afterStateSha256!==genericDigest(meta.state)?'existing_unverified':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
+      row.status=row.identityAmbiguous?'ambiguous':receipt.afterStateSha256&&receipt.afterStateSha256!==genericDigest(meta.state)?'existing_unverified':target.meta.role==='combobox'&&!receipt.selection?.labelVerified&&!freeText?
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
       row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);
@@ -198,7 +230,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       return {schemaVersion:'generic-coverage.v1',pagesObserved:state.pages.length,observedFields:state.fields.length+omittedCount,
         confirmedFields:count('confirmed'),unprocessedFields:count('unprocessed')+omittedCount,ambiguousFields:count('ambiguous'),
         unavailableFields:count('unavailable'),existingUnverifiedFields:count('existing_unverified'),
-        inactiveFields:count('inactive'),
+        inactiveFields:count('inactive'),userFilledFields:count('user_filled'),
         overflow:state.fields.length>256||omittedCount>0,wholeFormComplete:false,items:state.fields.slice(0,256).map(publicItem)};
     },
     async close(){await Promise.all([...frames.values()].map(map=>map.dispose().catch(()=>{})));frames.clear();},
