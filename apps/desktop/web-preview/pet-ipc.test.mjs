@@ -22,7 +22,7 @@ function fixture() {
   const sent = [];
   const make = (name) => {
     const webContents = { send: (channel, state) => sent.push([name, channel, state]) };
-    return { isDestroyed: () => false, webContents };
+    return { isDestroyed: () => false, getBounds: () => ({ width: 280, height: 270 }), webContents };
   };
   const main = make("main");
   const pet = make("pet");
@@ -75,16 +75,19 @@ test("pet state reaches every living window", () => {
   assert.deepEqual(sent, [["main", PET_STATE_CHANNEL, state]]);
 });
 
-test("only the compact pet window can move and save its position", () => {
+test("only the visible pet window can move and save its position", () => {
   const { handlers, main, pet, calls, controller } = fixture();
   const fromPet = { sender: pet.webContents, senderFrame: { url: ORIGIN + "/pet/" } };
   const move = handlers.get(PET_MOVE_CHANNEL);
   const offset = { x: 22, y: 42 };
+  controller.state = () => ({ mode: "hidden", shown: "full" });
   move(fromPet, offset);
   controller.state = () => ({ mode: "mini", shown: "mini" });
   move({ ...fromPet, sender: main.webContents }, offset);
   move(fromPet, { x: -1, y: 42 });
   move(fromPet, offset);
   move(fromPet, null);
-  assert.deepEqual(calls, [["move", offset], ["remember"]]);
+  controller.state = () => ({ mode: "full", shown: "full" });
+  move(fromPet, { x: 220, y: 242 });
+  assert.deepEqual(calls, [["move", offset], ["remember"], ["move", { x: 220, y: 242 }]]);
 });

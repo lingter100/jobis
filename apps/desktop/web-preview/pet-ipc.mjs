@@ -33,9 +33,11 @@ export function registerPetIpc({ ipcMain, getWindows, controller, origin, moveMi
   });
   ipcMain.handle(PET_MOVE_CHANNEL, (event, offset) => {
     const [, pet] = getWindows();
-    if (!authorized(event, [pet], origin) || controller.state().mode !== "mini") return;
+    if (!authorized(event, [pet], origin) || controller.state().mode === "hidden") return;
     if (offset === null) return finishMiniMove();
-    if (![offset?.x, offset?.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 100)) return;
+    const { width, height } = pet.getBounds();
+    if (!Number.isFinite(offset?.x) || offset.x < 0 || offset.x >= width ||
+        !Number.isFinite(offset?.y) || offset.y < 0 || offset.y >= height) return;
     moveMini?.(offset);
   });
   return () => {

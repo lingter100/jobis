@@ -20,6 +20,7 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     pet: {
       get: () => ipcRenderer.invoke(PET_GET_CHANNEL),
       setInset: (inset) => ipcRenderer.invoke(PET_INSET_CHANNEL, inset),
+      movePet: (offset) => ipcRenderer.invoke(PET_MOVE_CHANNEL, offset),
       moveMini: (offset) => ipcRenderer.invoke(PET_MOVE_CHANNEL, offset),
       setMode: (mode) => ipcRenderer.invoke(PET_SET_MODE_CHANNEL, mode),
       resetPosition: () => ipcRenderer.invoke(PET_RESET_POSITION_CHANNEL),
