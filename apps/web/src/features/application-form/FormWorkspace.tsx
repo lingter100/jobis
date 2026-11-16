@@ -15,6 +15,7 @@ import {
   type Workspace,
   type LocalQuestionRequest,
 } from "./workspace-api";
+import { formatDateTime } from "@/lib/date";
 
 const button =
   "inline-flex min-h-9 items-center rounded-md border border-[#d8d8d4] px-3 py-1.5 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:opacity-40";
@@ -399,9 +400,7 @@ function OwnedWorkspace({
             같은 범위는 재사용하며, 5분이 지나거나 선택 조건이 바뀌면 새 확인이 필요합니다. 실제
             지원서 입력 전에는 현재 문항을 다시 대조합니다.
           </p>
-          <p className={meta}>
-            확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")}
-          </p>
+          <p className={meta}>확인 시각: {formatDateTime(collection.observedAt)}</p>
           <p className={body}>
             공식 모집 분야별 미리보기와 로그인 후 확보한 작성 양식입니다. 분량은 LG 응답에 명시된
             분야에만 표시합니다. 개인 조건에 따른 추가 문항·이후 단계·필수 여부는 미확인입니다.

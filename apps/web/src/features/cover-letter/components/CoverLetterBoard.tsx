@@ -17,6 +17,7 @@ import { ROUTES } from "@/constants/routes";
 import type { DraftSummary } from "../api";
 import { useCoverLetters } from "../use-cover-letters";
 import { cn } from "@/lib/utils";
+import { formatDate } from "@/lib/date";
 
 const SORT_OPTIONS = ["최근 수정순", "제목순", "생성일순"] as const;
 type SortOption = (typeof SORT_OPTIONS)[number];
@@ -180,7 +181,7 @@ export function CoverLetterBoard() {
               <section key={stage} aria-label={stage} className="min-w-0">
                 <h3 className="flex items-center justify-between gap-2 border-b border-[#d8dde5] px-2 pb-2 text-base font-bold">
                   {stage}{" "}
-                  <span className="rounded-full bg-[#eef2f5] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#475467]">
+                  <span className="rounded-full bg-[#eef2f5] px-2 py-0.5 text-xs font-semibold text-[#475467] tabular-nums">
                     {index === 0 ? letters.length : 0}
                   </span>
                 </h3>
@@ -212,7 +213,7 @@ export function CoverLetterBoard() {
                 {index === 0 && letters.length ? (
                   <DraftList letters={letters} />
                 ) : (
-                  <div className="flex min-h-40 lg:min-h-44 flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-3 py-5 text-center">
+                  <div className="flex min-h-40 flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-3 py-5 text-center lg:min-h-44">
                     <FileText
                       aria-hidden
                       strokeWidth={1.3}
@@ -283,8 +284,7 @@ function DraftList({ letters }: { letters: DraftSummary[] }) {
           >
             <p className="font-semibold break-words">{letter.title}</p>
             <p className="mt-2 text-xs text-[#667085]">
-              문항 {letter.itemCount}개 · {new Date(letter.updatedAt).toLocaleDateString("ko-KR")}{" "}
-              수정
+              문항 {letter.itemCount}개 · {formatDate(letter.updatedAt)} 수정
             </p>
           </Link>
         </li>

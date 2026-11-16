@@ -86,8 +86,8 @@ export function CalendarMonthView({
             >
               <ChevronLeft aria-hidden className="size-4" />
             </button>
-            <strong className="min-w-[4.5rem] text-center text-[16px] leading-none font-[650] text-[#1c1d22] tabular-nums">
-              {monthLabel}
+            <strong className="min-w-[6.5rem] text-center text-[16px] leading-none font-[650] text-[#1c1d22] tabular-nums">
+              {monthLabel.replace(/^(\d+)\.0?(\d+)$/, "$1년 $2월")}
             </strong>
             <button
               type="button"

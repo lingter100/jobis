@@ -15,7 +15,8 @@ import {
   type MembershipOrderConfirmed,
 } from "@/features/membership/api";
 import { TestPaymentNotice } from "@/features/membership/components/TestPaymentNotice";
-import { KST_DATE_TIME, WON } from "@/features/membership/format";
+import { WON } from "@/features/membership/format";
+import { formatDateTime } from "@/lib/date";
 
 const CARD = "w-full max-w-[480px] px-5 pt-6 pb-20";
 
@@ -127,9 +128,7 @@ export function PaymentSuccess() {
         {membership.plusEndsAt && (
           <>
             <dt className="text-[#5c5e68]">이용 기간</dt>
-            <dd className="text-[#1c1d22]">
-              {KST_DATE_TIME.format(new Date(membership.plusEndsAt))}까지
-            </dd>
+            <dd className="text-[#1c1d22]">{formatDateTime(membership.plusEndsAt)}까지</dd>
           </>
         )}
       </dl>

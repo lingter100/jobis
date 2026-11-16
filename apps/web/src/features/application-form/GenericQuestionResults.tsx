@@ -1,4 +1,5 @@
 import type { GenericQuestionCollection } from "./workspace-api";
+import { formatDateTime } from "@/lib/date";
 
 const reasons: Record<string, string> = {
   LOGIN_REQUIRED: "로그인이 필요한 화면이 남아 있습니다.",
@@ -44,8 +45,8 @@ export function GenericQuestionResults({
         선택 조건의 문항까지 모두 확인했다는 뜻은 아닙니다.
       </p>
       <p className="text-xs text-[#8a8c95]">
-        확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")} · 확인한 화면{" "}
-        {collection.pages.length}개 · 문항 {count}개
+        확인 시각: {formatDateTime(collection.observedAt)} · 확인한 화면 {collection.pages.length}개
+        · 문항 {count}개
       </p>
       {count === 0 && (
         <p className="text-[#5c5e68]">

@@ -13,7 +13,7 @@ import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { PositionContent } from "@/features/job-posting/components/PostingContent";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 import { toDateKey, WEEKDAY_NAMES_KO } from "@/features/recruit-calendar/calendar";
-import { formatDateTime, formatDday } from "@/lib/date";
+import { formatDateTime, formatDday, formatMonthDay } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 /** 직무 목록에서 처음에 보여 줄 줄 수 */
@@ -257,11 +257,6 @@ function formatDay(iso: string) {
   const [year, month, day] = key.split("-").map(Number);
   const weekday = WEEKDAY_NAMES_KO[new Date(`${key}T00:00:00Z`).getUTCDay()];
   return `${year}년 ${month}월 ${day}일(${weekday})`;
-}
-
-function formatMonthDay(iso: string) {
-  const [, month, day] = toDateKey(iso).split("-");
-  return `${month}.${day}`;
 }
 
 function NavArrow({

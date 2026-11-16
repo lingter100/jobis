@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { personalRequest } from "@/features/personal-api";
 import type { MaterialSelection, SelectedMaterial } from "../input-review";
+import { formatDateTime } from "@/lib/date";
 
 type Question = {
   key: string;
@@ -474,7 +475,7 @@ export function DraftSavePanel({
                     </p>
                     {row.recheckHistory.map((r) => (
                       <p key={r.id}>
-                        {r.checkedAt ? new Date(r.checkedAt).toLocaleString() : "대기 중"} ·{" "}
+                        {r.checkedAt ? formatDateTime(r.checkedAt) : "대기 중"} ·{" "}
                         {r.state.startsWith("readback_")
                           ? "승인 항목 일치"
                           : r.state === "needs_review"

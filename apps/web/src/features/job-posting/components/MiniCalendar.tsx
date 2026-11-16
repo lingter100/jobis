@@ -32,7 +32,7 @@ export function MiniCalendar({ date, highlight = [] }: MiniCalendarProps) {
   return (
     <div className="rounded-md border border-[#ececea] bg-white p-2 text-center">
       <p className="text-xs font-semibold text-[#1c1d22]">
-        {year}.{String(month + 1).padStart(2, "0")}
+        {year}년 {month + 1}월
       </p>
       <div className="mt-2 grid grid-cols-7 gap-y-1 text-[9px] text-[#8a8c95]">
         {WEEKDAYS.map((day) => (
