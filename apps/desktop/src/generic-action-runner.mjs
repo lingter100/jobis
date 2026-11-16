@@ -565,6 +565,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 이 화면에서 승인 값을 하나라도 넣은 뒤에는 다른 화면으로 가는 링크(상단 메뉴·내려받기 등)를 보여 주지 않는다.
         // 넣을 것이 떨어진 모델이 '채용 안내' 같은 메뉴 링크를 눌러 지원서를 벗어나려 했다(2026-11-14 그리팅). 저장·다음·이전 이름의 링크는 남긴다.
         !(e.tag==='a'&&formStarted&&!GENERIC_DRAFT.test(e.name??'')&&!/^(?:다음|다음 단계|이전|next|continue|previous|back)$/i.test(String(e.name??'').trim()))&&
+        // 승인 값이 들어가 확인된 글 칸·선택 칸은 다시 보여 주지 않는다. 한 번 눌러 본 뒤에야 숨기면, 넣을 것이 떨어진 모델이 채운 칸을 하나씩
+        // 눌러 보느라 끝내지 못하고 거절 한도에서 작업이 끝났다(2026-11-16 그리팅 다우데이타: 56칸을 채운 뒤 178번째 판단에서 종료).
+        // 사이트 규약에 묶인 칸과 라디오·체크는 그대로 둔다(규약의 재확인·기존 선택 보존이 쓴다).
+        !(!!userInput?.take&&e.valuePresent===true&&!snapshot.targets.get(e.ref)?.protocolBinding&&
+          (['input','textarea','select'].includes(e.tag)||['combobox','textbox'].includes(e.role))&&!['radio','checkbox','file'].includes(e.type)&&
+          !['radio','checkbox','switch'].includes(e.role)&&coverage.field(snapshot,e.ref)?.status==='confirmed')&&
         // 이미 채웠는데 누르기만 하려던 글 칸도 다시 보여 주지 않는다.
         !((journal.textClickRejections??[]).length&&(()=>{const field=coverage.field(snapshot,e.ref);
           // 채우지 않은 글 칸도 세 번 눌렀으면 보여 주지 않는다. 알려 줘도 넣기 대신 누르기만 되풀이해 작업 전체가 끝났다(2026-11-15 그리팅 GS ITM '지원 경로').
