@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { describeCalendarTrigger,pickCalendarTriggerDate } from '../src/generic-calendar-trigger.mjs';
-import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
+import { captureGenericActionPage,assertGenericSnapshot,readGenericTarget } from '../src/generic-action-observer.mjs';
 
 // 그리팅 달력을 본뜬 화면(2026-11-16 확인): 'Open calendar' 단추, role=application 달력, 날짜 칸 이름 'Choose 1990년 1월 8일 월요일',
 // 이전·다음 달 단추, 연-월 선택판은 달 단추 이름 '2026년 3월'과 이전·다음 연도 단추.
@@ -52,6 +52,11 @@ test('달력 단추를 날짜 칸으로 읽고 달력에서 승인 날짜를 고
     // 달력 단추가 날짜 칸으로 나오고, 필수 표시와 기간의 처음·끝이 이름에 들어간다.
     assert.deepEqual(snapshot.observation.elements.filter(row=>row.type==='date').map(row=>[row.name,row.role,row.required,row.valuePresent]),
       [['생년월일 *','textbox',true,false],['재학기간 시작일','textbox',false,false],['재학기간 종료일','textbox',false,false]]);
+    // 글 칸(input)으로 내놓아 모델이 넣기로 다루게 하고, 실행 직전 검사(원래 메타와 대조)와 다시 읽기를 통과한다.
+    const row=snapshot.observation.elements.find(item=>item.name==='생년월일 *'),target=snapshot.targets.get(row.ref);
+    assert.equal(row.tag,'input');
+    await assertGenericSnapshot(page,snapshot,target);
+    assert.equal((await readGenericTarget(snapshot.context,target)).state,'');
     await snapshot.close();snapshot=null;
     const birth=await page.$('#birth'),from=await page.$('#from'),to=await page.$('#to');
     // 일 단위 달력: 여러 해를 건너가 날짜를 고른다.

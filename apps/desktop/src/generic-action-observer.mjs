@@ -317,9 +317,11 @@ export async function captureGenericActionPage(page, context) {
           // 달력 격자 단추는 눌러도 넣을 날짜를 고를 수 없고, 누르면서 생긴 부수 요청이 막히면 작업이 끝난다
           // (2026-11-14 그리팅 생년월일 'Open calendar'). 화면 변화에는 포함하되 행동 후보로는 내놓지 않는다.
           // 이름표를 읽을 수 있는 달력 단추는 날짜 칸으로 내놓는다(2026-11-16: 생년월일·재학기간이 채워지지도 물어지지도 않음). 날짜는 달력에서 골라 넣는다.
+          let calendarRaw=null;
           if(rawMeta.calendarTrigger&&rawMeta.visible){
             const calendar=await handle.evaluate(describeCalendarTrigger).catch(()=>null);
-            if(calendar)rawMeta=calendarTriggerMeta(rawMeta,calendar);
+            // 실행 직전 검사는 원래 읽은 메타와 대조하므로 바꾸기 전 메타를 따로 둔다.
+            if(calendar){calendarRaw=rawMeta;rawMeta=calendarTriggerMeta(rawMeta,calendar);}
           }
           if(rawMeta.calendarTrigger){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           // 년·월·일 조각 칸은 묶음의 첫 조각만 하나의 날짜 칸으로 보여 주고, 나머지 조각은 행동 후보에서 뺀다.
@@ -370,7 +372,7 @@ export async function captureGenericActionPage(page, context) {
             selected:meta.tag==='select'?meta.state.labels:[],
             checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
-          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:segmentRaw??rawMeta,element:row,
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:segmentRaw??calendarRaw??rawMeta,element:row,
             ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
       }

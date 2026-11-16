@@ -43,7 +43,8 @@ export function describeCalendarTrigger(element){
 
 /** 관찰 메타를 날짜 칸으로 바꾼다. 달력 단추가 아니면 null. */
 export function calendarTriggerMeta(rawMeta,described){
-  return described?{...rawMeta,role:'textbox',type:'date',name:described.name,state:described.value,required:described.required,
+  // 단추로 내놓으면 모델이 넣기 대신 누르기를 고른다. 글 칸(input)으로 내놓아 넣기(fill)로 다루게 한다.
+  return described?{...rawMeta,tag:'input',role:'textbox',type:'date',name:described.name,state:described.value,required:described.required,
     description:[rawMeta.description,described.hint].filter(Boolean).join(' '),calendarTrigger:false,calendarDate:true}:null;
 }
 
