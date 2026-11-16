@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { PageHead, Ring } from "@/features/application-status/components/ApplicationBoard";
@@ -17,7 +18,19 @@ import { useApplicationStatus } from "@/features/application-status/status";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { useFavorites } from "@/features/favorites/FavoritesProvider";
 import { useJobPostings } from "@/features/job-posting/api";
+import { PostingFilterMenu } from "@/features/job-posting/components/PostingFilterMenu";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
+import {
+  parsePostingQuery,
+  postingSearchHref,
+  type PostingQuery,
+} from "@/features/job-posting/query";
+import {
+  INITIAL_POSTING_FILTERS,
+  POSTINGS_PER_PAGE,
+  searchPostings,
+} from "@/features/job-posting/search";
+import type { JobPosting } from "@/features/job-posting/types";
 import { RecruitCalendar } from "@/features/recruit-calendar/components/RecruitCalendar";
 import { formatDday, formatShortDeadline } from "@/lib/date";
 import { cn } from "@/lib/utils";
@@ -31,16 +44,27 @@ type Row = {
   due: string;
   career: string;
   kind: string;
-  /** 필터·정렬용. 예시 공고에는 없다. */
-  categories?: string[];
-  types?: string[];
-  startAt?: number;
 };
+
+const NO_POSTINGS: JobPosting[] = [];
+
+const toRow = (posting: JobPosting, now: Date): Row => ({
+  id: posting.id,
+  title: posting.title,
+  company: posting.companyName,
+  field: [posting.positions[0]?.category, posting.employmentTypes[0]].filter(Boolean).join(" "),
+  dday: posting.isRolling ? "상시" : formatDday(posting.endAt, now),
+  due: posting.isRolling ? "상시" : formatShortDeadline(posting.endAt),
+  career: posting.employmentTypes.join(", ") || "공고에서 확인",
+  kind: posting.companyType,
+});
 
 const tab = "rounded-[5px] px-2.5 py-1 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f4f4f2]";
 const tabOn = "bg-[#ececea] font-semibold text-[#1c1d22] hover:bg-[#ececea]";
 const pick =
   "h-7 cursor-pointer rounded-[5px] bg-transparent pr-1 text-[13px] text-[#5c5e68] outline-none hover:bg-[#f4f4f2] focus-visible:outline-2";
+const pageStep =
+  "grid size-8 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22] disabled:text-[#c4c5cb] disabled:hover:bg-transparent";
 const link =
   "font-semibold underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]";
 
@@ -80,21 +104,7 @@ function useJobs() {
           (a.isRolling ? Infinity : Date.parse(a.endAt)) -
           (b.isRolling ? Infinity : Date.parse(b.endAt)),
       )
-      .map((posting) => ({
-        id: posting.id,
-        title: posting.title,
-        company: posting.companyName,
-        field: [posting.positions[0]?.category, posting.employmentTypes[0]]
-          .filter(Boolean)
-          .join(" "),
-        dday: posting.isRolling ? "상시" : formatDday(posting.endAt, now),
-        due: posting.isRolling ? "상시" : formatShortDeadline(posting.endAt),
-        career: posting.employmentTypes.join(", ") || "공고에서 확인",
-        kind: posting.companyType,
-        categories: posting.positions.map((position) => position.category),
-        types: posting.employmentTypes,
-        startAt: Date.parse(posting.startAt),
-      }));
+      .map((posting) => toRow(posting, now));
   }, [postings]);
 
   if (demo && postings.status !== "ready")
@@ -102,6 +112,7 @@ function useJobs() {
       state: "ready" as const,
       demo,
       sample: true,
+      items: NO_POSTINGS,
       rows: DEMO_POSTINGS.map((p): Row => ({
         id: p.id,
         title: p.title,
@@ -121,6 +132,8 @@ function useJobs() {
     state: postings.status,
     demo,
     sample: false,
+    // 검색·필터는 화면에 보이는 줄이 아니라 공고 원본으로 한다 (직무 이름·태그·기업 표기까지 본다).
+    items: postings.status === "ready" ? postings.data.items : NO_POSTINGS,
     rows,
     saved: (id: string) => (demo ? local.includes(id) : favorites.ids.has(id)),
     toggle: (id: string) =>
@@ -139,32 +152,74 @@ export function JobsBoard() {
   const open = (id: string) => !jobs.sample && router.push(ROUTES.jobView(id));
   const auth = useAuth();
   const [picked, setPicked] = useState("");
-  // 홈 검색창(?q=)과 홈의 분야·마감 링크(?category=, ?sort=)로 들어온 조건을 처음 값으로 쓴다.
-  const params = useSearchParams();
-  const [category, setCategory] = useState(() => {
-    const wanted = params.get("category") ?? "";
-    return (JOB_CATEGORIES as readonly string[]).includes(wanted) ? wanted : "";
-  });
-  const [kind, setKind] = useState("");
-  const [type, setType] = useState("");
-  const [sort, setSort] = useState<"deadline" | "latest">(() =>
-    params.get("sort") === "latest" ? "latest" : "deadline",
+  // 검색어·필터·정렬·페이지는 주소가 원본이다. 공고를 보고 돌아오거나 새로 고쳐도 같은 목록이 나온다.
+  // 홈 검색창(?q=)과 홈의 분야·정렬 링크(?category=, ?sort=)도 같은 주소로 들어온다.
+  const queryString = useSearchParams().toString();
+  const search = useMemo(() => parsePostingQuery(new URLSearchParams(queryString)), [queryString]);
+  const sort = search.sort === "latest" ? "latest" : "deadline";
+  // 조건을 바꿀 때는 이동 기록을 쌓지 않고, 페이지를 넘길 때만 쌓는다. 주소만 바꾸므로 화면을 다시 받지 않는다.
+  const navigate = useCallback(
+    (patch: Partial<PostingQuery>, push = false) => {
+      const href = postingSearchHref({ ...search, ...patch });
+      if (push) window.history.pushState(null, "", href);
+      else window.history.replaceState(null, "", href);
+    },
+    [search],
   );
-  const [keyword, setKeyword] = useState(() => params.get("q")?.trim() ?? "");
+
+  // 검색 칸은 치는 대로 보이고, 주소에는 입력이 잠깐 멈췄을 때 싣는다.
+  const [draft, setDraft] = useState(search.keyword);
+  // 이 화면이 주소에 실은 검색어와, 뒤로 가기처럼 밖에서 바뀐 검색어를 가린다. 밖에서 바뀐 것만 칸에 다시 넣어
+  // 주소 반영이 늦을 때 치고 있던 글자를 덮어쓰지 않는다.
+  const [echo, setEcho] = useState<{ seen: string; sent: string[] }>({
+    seen: search.keyword,
+    sent: [],
+  });
+  if (echo.seen !== search.keyword) {
+    const at = echo.sent.indexOf(search.keyword);
+    setEcho({ seen: search.keyword, sent: at < 0 ? [] : echo.sent.slice(at + 1) });
+    if (at < 0) setDraft(search.keyword);
+  }
+  useEffect(() => {
+    const next = draft.trim().slice(0, 100);
+    if (next === search.keyword) return;
+    const timer = setTimeout(() => {
+      setEcho((current) => ({ ...current, sent: [...current.sent, next] }));
+      navigate({ keyword: next, page: 1 });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [draft, search.keyword, navigate]);
+
   const matched = useMemo(() => {
-    const words = keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = jobs.rows.filter(
-      (row) =>
-        // 띄어 쓴 낱말이 공고 제목이나 회사 이름에 모두 들어 있는 공고만 남긴다.
-        words.every((word) => `${row.title} ${row.company}`.toLowerCase().includes(word)) &&
-        (!category || row.categories?.includes(category)) &&
-        (!kind || row.kind === kind) &&
-        (!type || row.types?.includes(type)),
-    );
-    // 목록은 마감 가까운 순으로 온다. 최신 순은 접수 시작이 늦은 공고부터 보여 준다.
-    return sort === "latest" ? [...rows].sort((a, b) => (b.startAt ?? 0) - (a.startAt ?? 0)) : rows;
-  }, [jobs.rows, keyword, category, kind, type, sort]);
-  const filtered = matched.slice(0, 120);
+    if (jobs.sample) return jobs.rows;
+    const now = new Date();
+    // 마감된 공고는 이 화면에서 늘 뺀다.
+    return searchPostings(
+      jobs.items,
+      { ...search.filters, excludeClosed: true },
+      search.keyword,
+      sort,
+      now.getTime(),
+    ).map((posting) => toRow(posting, now));
+  }, [jobs.sample, jobs.rows, jobs.items, search.filters, search.keyword, sort]);
+  // 주소의 페이지가 결과보다 크면 마지막 페이지를 보여 준다. 공고를 받는 중에는 주소를 고치지 않는다.
+  const pages = Math.max(1, Math.ceil(matched.length / POSTINGS_PER_PAGE));
+  const page = Math.min(search.page, pages);
+  const start = (page - 1) * POSTINGS_PER_PAGE;
+  const filtered = matched.slice(start, start + POSTINGS_PER_PAGE);
+  const firstPage = Math.max(1, Math.min(page - 2, pages - 4));
+  const goToPage = (next: number) => {
+    if (next === page) return;
+    navigate({ page: next }, true);
+    window.scrollTo({ top: 0 });
+  };
+  const setFilter = (patch: Partial<PostingQuery["filters"]>) =>
+    navigate({ filters: { ...search.filters, ...patch }, page: 1 });
+  const narrowed =
+    Boolean(draft.trim()) ||
+    search.filters.categories.length > 0 ||
+    search.filters.companyTypes.length > 0 ||
+    search.filters.employmentTypes.length > 0;
   const selected = filtered.find((row) => row.id === picked) ?? filtered[0];
   const savedRows = jobs.rows.filter((row) => jobs.saved(row.id));
   const canSave = jobs.demo || auth.status === "authenticated";
@@ -182,60 +237,57 @@ export function JobsBoard() {
             <>
               <input
                 type="search"
-                value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                maxLength={100}
                 aria-label="공고 제목이나 회사 검색"
                 placeholder="공고 제목이나 회사 검색"
                 className="h-[30px] w-[200px] rounded-md border border-[#d8d8d4] px-2.5 text-[13px] text-[#1c1d22] outline-none focus:border-[#1c1d22]"
               />
-              <select
-                aria-label="직무"
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
-                className={cn(pick, category && "font-semibold text-[#1c1d22]")}
-              >
-                <option value="">직무 전체</option>
-                {JOB_CATEGORIES.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
-              <select
-                aria-label="기업 형태"
-                value={kind}
-                onChange={(event) => setKind(event.target.value)}
-                className={cn(pick, kind && "font-semibold text-[#1c1d22]")}
-              >
-                <option value="">기업 형태 전체</option>
-                {COMPANY_TYPES.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
-              <select
-                aria-label="고용 형태"
-                value={type}
-                onChange={(event) => setType(event.target.value)}
-                className={cn(pick, type && "font-semibold text-[#1c1d22]")}
-              >
-                <option value="">고용 형태 전체</option>
-                {EMPLOYMENT_TYPES.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
+              <PostingFilterMenu
+                label="직무"
+                options={JOB_CATEGORIES}
+                selected={search.filters.categories}
+                onChange={(categories) => setFilter({ categories })}
+              />
+              <PostingFilterMenu
+                label="기업 형태"
+                options={COMPANY_TYPES}
+                selected={search.filters.companyTypes}
+                onChange={(companyTypes) => setFilter({ companyTypes })}
+              />
+              <PostingFilterMenu
+                label="고용 형태"
+                options={EMPLOYMENT_TYPES}
+                selected={search.filters.employmentTypes}
+                onChange={(employmentTypes) => setFilter({ employmentTypes })}
+              />
               <select
                 aria-label="정렬"
                 value={sort}
-                onChange={(event) => setSort(event.target.value as "deadline" | "latest")}
-                className={cn(pick, false && "font-semibold text-[#1c1d22]")}
+                onChange={(event) =>
+                  navigate({ sort: event.target.value as "deadline" | "latest", page: 1 })
+                }
+                className={pick}
               >
                 <option value="deadline">마감 가까운 순</option>
                 <option value="latest">최신 순</option>
               </select>
+              {narrowed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft("");
+                    navigate({ keyword: "", filters: INITIAL_POSTING_FILTERS, page: 1 });
+                  }}
+                  className="h-7 rounded-[5px] px-1.5 text-[13px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
+                >
+                  조건 초기화
+                </button>
+              )}
             </>
           )}
-          <span className="ml-auto tabular-nums">
-            {matched.length.toLocaleString()}건
-            {matched.length > filtered.length && ` 중 ${filtered.length}건 표시`}
-          </span>
+          <span className="ml-auto tabular-nums">{matched.length.toLocaleString()}건</span>
         </div>
         <div className="px-5">
           <div
@@ -301,6 +353,73 @@ export function JobsBoard() {
           ))}
           {jobs.state === "ready" && filtered.length === 0 && (
             <p className="py-10 text-center text-[#6a6c76]">조건에 맞는 공고가 없습니다.</p>
+          )}
+          {filtered.length > 0 && (
+            <p className="pt-4 text-center text-[12.5px] text-[#8a8c95] tabular-nums">
+              {(start + 1).toLocaleString()}–{(start + filtered.length).toLocaleString()} /{" "}
+              {matched.length.toLocaleString()}건
+            </p>
+          )}
+          {pages > 1 && (
+            <nav
+              aria-label="공고 목록 페이지"
+              className="mt-2 flex items-center justify-center gap-1"
+            >
+              <button
+                type="button"
+                aria-label="첫 페이지"
+                disabled={page === 1}
+                onClick={() => goToPage(1)}
+                className={pageStep}
+              >
+                <ChevronsLeft aria-hidden className="size-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="이전 페이지"
+                disabled={page === 1}
+                onClick={() => goToPage(page - 1)}
+                className={pageStep}
+              >
+                <ChevronLeft aria-hidden className="size-4" />
+              </button>
+              {Array.from({ length: Math.min(5, pages) }, (_, index) => firstPage + index).map(
+                (number) => (
+                  <button
+                    key={number}
+                    type="button"
+                    aria-label={`${number}페이지`}
+                    aria-current={number === page ? "page" : undefined}
+                    onClick={() => goToPage(number)}
+                    className={cn(
+                      "h-8 min-w-8 rounded-[5px] px-1.5 text-[13px] text-[#5c5e68] tabular-nums hover:bg-[#f4f4f2]",
+                      number === page &&
+                        "bg-[#ececea] font-semibold text-[#1c1d22] hover:bg-[#ececea]",
+                    )}
+                  >
+                    {number}
+                  </button>
+                ),
+              )}
+              <button
+                type="button"
+                aria-label="다음 페이지"
+                disabled={page === pages}
+                onClick={() => goToPage(page + 1)}
+                className={pageStep}
+              >
+                <ChevronRight aria-hidden className="size-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="마지막 페이지"
+                disabled={page === pages}
+                onClick={() => goToPage(pages)}
+                className={pageStep}
+              >
+                <ChevronsRight aria-hidden className="size-4" />
+              </button>
+            </nav>
           )}
         </div>
       </section>
