@@ -318,3 +318,4 @@
 | [EXP-0183](experiments/0183-security-boundary-regressions.md) | 전체 서비스 보안 경계 회귀 검증 | project | 완료 |
 | [EXP-0184](experiments/0184-ci-retention-space-recovery.md) | 실행·롤백 이미지와 앱 보존 정리의 용량 회수 검증 | infra | 진행 중 |
 | [EXP-0185](experiments/0185-greeting-manual-login-request-boundary.md) | 그리팅 수동 로그인 요청 허용 경계 검증 | desktop | 완료 |
+| [EXP-0186](experiments/0186-cover-letter-gpt-6-1-sol.md) | 자소서 GPT-6.1 Sol Responses 전환 검증 | - | 계획 |
