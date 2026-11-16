@@ -1,0 +1,44 @@
+2026-11-16 KST / S15P31B103-409 / 개발·운영 사이트 차이 진단
+
+요청 범위
+- 최초 CI/CD 실패 진단 요청 후 사용자가 개발·운영 사이트 차이 원인 확인으로 구체화했다.
+- 사용자가 공식 개발·운영 사이트를 비교하고 있음을 확인했다.
+- master 병합·운영 신규 배포, DB 변경, 기존 미커밋 변경 수정은 수행하지 않았다.
+
+기존 실패와 수정 증거
+- 마지막 완료 실패 develop #281: errno=28 : No space left on device
+- ERROR: 데스크톱 앱 생성·게시 실패. 웹 배포는 완료됐습니다.
+- 원인: 과거 Docker 이미지·앱 파일 누적으로 저장 공간 소진.
+- 기존 수정 MR !328 / e6416ae6: 실행·직전 버전 보호, 오래된 이미지·앱 정리, 빌드 전 공간 검사.
+- 이후 develop #282, #283, #284, #285, #286 모두 SUCCESS.
+- #287 사전 보관 검사 freeBytesAfter 262728286208, protectedVerified true.
+
+실제 공개 배포 대조
+- 운영 release revision: 6b675fdbad62637f08de82f0002216534849542a / environment prod.
+- 개발 release revision: 74d352fd11b8076ecd944c8c2c0c4d2c5d67c6fc / environment dev.
+- 양 환경 web/API/AI health 합계 6개 HTTP 200.
+- 공개 다운로드 첫 화면 HTML의 script/style/comment/tag를 제외한 텍스트 68개 항목은 양쪽 동일.
+- HTML 텍스트 비교는 로그인 후 동작·브라우저 저장 상태·개인별 API 자료 비교를 대체하지 않는다.
+
+Git 병합·변경 대조
+- 15:52:43 운영 병합 6b675fdb는 당시 develop 2f26fc3f와 Git tree 동일.
+- 당시 공통 tree: 5113ac4055ff6aba2528112d7009b35bb3bc1791.
+- 16:43:01 MR !338 / 1c3ee360: PC 앱 연결 오류의 단계별 안내와 사라진 웹 승인 화면 안내 수정.
+- 16:54:02 MR !335 / 74d352fd: 자소서 GPT-6.1 Sol Responses 전환, 공고 항목·경험 선택 지시, 목표 분량 95%.
+- 기능 소스 차이는 웹 LocalAutomationPanel, PC pc-agent, AI cover_letter, API CoverLetterAiService 4개 파일이다.
+- 나머지 차이는 테스트·환경 예시·문서·기록이다. master에는 위 두 develop 병합이 포함되지 않는다.
+
+실행 상태 해석
+- #287: 1c3ee360 웹 배포 후 새 커밋 대기로 후속 시험·앱 게시 중단(superseded).
+- #287 최종 SUCCESS / 684689ms는 전체 시험·앱 게시 완료 근거로 사용하지 않는다.
+- #288: 74d352fd의 웹 배포·health 확인 완료, 확인 시점에는 서비스 시험·앱 게시 진행 중.
+- 배포 도중 개발 공개 경로 HTTP 502를 한 차례 관찰했으나 이후 release/health 정상 응답을 확인했다.
+- 현재 사이트 차이의 확인된 원인은 운영 병합 이후 개발에 추가된 변경과 서로 다른 실제 배포 revision이다.
+- 새 CI/CD 코드 수정은 필요하지 않아 수행하지 않았다. 현재 진행 빌드의 최종 성공을 주장하지 않는다.
+
+검증 방법
+- 원격 Git fetch, commit/tree/부모 이력 및 master..develop 기능 소스 diff.
+- GitLab MR !338·!335의 merged_at·merge_commit_sha 확인.
+- 보호된 Jenkins 자격증명으로 최근 빌드 API 및 #281·#287·#288 콘솔 조회.
+- 양 환경 공개 release JSON 및 web/API/AI health, 공개 첫 화면 HTML 텍스트 비교.
+- 비밀번호·토큰·접속 주소·회원 데이터·개인 자료 원문은 이 요약에 포함하지 않았다.
