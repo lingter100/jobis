@@ -1,0 +1,23 @@
+EXP-0194 결과 요약 (개인/공고/이력 원문·계정·토큰 제외)
+기준선 preview.427: 실제 작업 needs_review, errorCode PC_INPUT_FORM_NOT_READY, observation=false, approval=false, result없음
+기준선 UI 재클릭: GET /automation-input/jobs200만 전송, POST없음, 동일 중단 작업으로 이동
+기준선 새 읽기 시험 작업: POST200 queued -> PC 수신 -> needs_review PC_INPUT_FORM_NOT_READY
+공개 상세 읽기: 기본 정책 입력0·본문빈값 -> 확인된 조회 POST만 허용 후 본문·공식 지원 버튼 표시
+핵심 합성 기준선: desktop1pass2fail, web1pass2fail
+최종 desktop: hanwha-entry7 + input-authentication12 + input-surface-ready3 =22pass0fail
+최종 web: start18 + in-progress3 + navigation1 + static1 =23pass0fail
+총합45pass0fail skip0. 실제 정적 검사는 데스크톱/모바일에서 수행하며 API는 모두 합성 응답
+정적 하네스 최초 오류: 개발 API 출처 빌드와 루프백 전용 가정 불일치로 단추30000ms timeout; 출처별 합성 라우팅 수정 후 통과
+추가 UI 하네스 최초 오류: useRouter stub 없음, 브라우저 경로 없음; 계약 stub과 기존 JOBIS_TEST_BROWSER 설정 후4pass
+TypeScript: web/desktop exit0. 변경 웹4파일 ESLint/Prettier exit0
+preview.428/429 빌드: 각 최초 SecurityFatalError 뒤 동일 명령 재시도, 기존 Next 경고 유지, 정적61페이지·패키징 exit0
+preview.428 source9b802d18e2f5538087b9ee9360ac65b184f8cafe durationMs51939
+preview.429 sourcee9a146aed45c3a2bffa78f5d6b7b23089790b35e durationMs43783
+preview.429 FileVersion0.1.0.429 bytes249798144 SHA256e474949952ee97a87bde7447f785f4d4f3cb8804e23e9ffe142c4423bab81944
+실제 preview.428/429: 지정 계정 로그인 유지, 공고 상세 시작->지원중 직접 이동->PC 수신->waiting_auth errorCode없음
+사용자 보고: 로그인 버튼 반응 문제. 별도 공개 클라이언트에서 버튼활성/클릭수신 확인, 공식 대기열 POST 차단1->수정후0
+로그인 버튼 시험: 합성 인증값은 전송 차단, 인증 요청 생성1, 정상 대기열 응답은 대체하지 않음
+회귀: 인증/대기열 본문 접근0, 다른 출처/공고/쓰기API/자동입력 창에 로그인 예외 확장없음
+이번 관찰 전 시험 작업1개만 API로 cancel200 cancelled observation=false approval=false 후 새 실행본 전환
+실제 사용자 로그인 이후 문항 관찰/입력 승인/입력/저장/최종접수는 진행 중. 완료로 해석하지 않음
+서버 코드/설정/DB스키마/공개다운로드/develop/master/MR병합/배포 변경없음

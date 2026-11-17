@@ -1,0 +1,18 @@
+[
+  {
+    "sourceBranch": "feature/S15P31B103-399-latest-pc-app-launch",
+    "sourceCommit": "825cf5fb57c1876d24fd8e2edf85ff5ebeb5b58c",
+    "recordedOn": "2026-11-17",
+    "entries": [
+      "- 10:20 S15P31B103-399 후속 사용자 요청: 미커밋 변경 없음과 기존 작업 브랜치 보존을 확인하고 develop을 git pull --ff-only origin develop으로 e6416ae6에서 bfdcdc44까지 갱신했다. 공개 PC 앱 0.1.0-preview.405(소스 bfdcdc44)를 내려받아 311139171바이트와 manifest SHA-256 일치를 확인한 뒤 portable exe를 실행했다. Windows 실제 지원중 화면과 PC 앱에서 실행 중 표시를 확인했다. 이번 범위는 최신 코드 수신과 앱 실행이며 제품 코드 수정·지원서 작업 재개·입력·저장·최종 제출·MR 병합·배포는 수행하지 않았다. 기존 399 담당·Epic107·2SP·활성 6주차 스프린트·진행 중 상태를 유지한다."
+    ]
+  },
+  {
+    "sourceBranch": "feature/S15P31B103-399-live-service-verification",
+    "sourceCommit": "80b674430d4aca95ece863bc154bf4a3f86c63d8",
+    "recordedOn": "2026-11-17",
+    "entries": [
+      "- 11:02 S15P31B103-399 후속 사용자 명시 요청: 추가 테스트 계정 1개를 개발 전용 DB에 생성하고 정상 인증 API로 PC 앱 로그인·본인 조회 HTTP200을 확인했다. 일반 가입 API는 이메일 인증 필수로 HTTP400이어서 인증 설정 변경 없이 개발 DB·컨테이너·회원 미존재와 실제 스키마를 먼저 확인했다. app_member·member_credential 각1건을 단일 트랜잭션으로 추가하고 USER·ACTIVE·BCrypt 비용12·이메일 미인증을 유지했다. 운영 DB·기존 회원·서비스 코드·서버 설정·배포·MR 병합은 변경하지 않았다. 생성 직후 개발 웹·API가 잠깐 HTTP502였으며 서버 변경 없이 정상 응답 복구 후 로그인했다. 기존 앱 세션은 유지하고 격리한 별도 PC 앱 창의 로그인 표시·지원0건을 확인해 열어 두었다. 자격증명·계정 식별자·쿠키·해시·개인 자료 원문은 기록하지 않았다."
+    ]
+  }
+]

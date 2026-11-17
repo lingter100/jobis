@@ -1,0 +1,49 @@
+S15P31B103-425 / EXP-0191 / TS-0120
+통합 전 기준선: cbe11496
+통합한 develop: b3f260cf
+통합 커밋: 7b0bca76
+
+통합 전 브라우저 원본 집계:
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12387.266
+
+통합 후 동적 브라우저 원본 집계:
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16052.8788
+
+실제 정적 앱 원본 집계:
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5449.7719
+
+전체 TypeScript, 변경 TS/TSX 6개 ESLint·Prettier: exit0
+최종 Next 정적 빌드: exit0, 61/61
+기존 Next.js 보안 경고: SecurityFatalError로 첫 실행 exit1, 같은 명령 재실행 exit0, 경고 유지
+초기 통합 시험 13통과1실패: 이전 완료 문구 검사
+종료 회귀 17통과1실패: 3 !== 2 중복 POST, ref 잠금 후 통과
+초기 정적 시험: 모바일 접힌 메뉴 링크 대기 30000ms timeout, 메뉴 펼친 뒤 통과
+실제 정적 화면: 두 해상도, 페이지 오류0, 외부 요청0, 가로 넘침 없음
+
+완료 브랜치 정리: 로컬20, 원격11, 기존 worktree10개 detach
+모든 worktree의 HEAD·작업 파일 변경 상태 보존 검사 통과
+복구용 로컬 bundle 2240286바이트, git bundle verify 통과
+보존: 425, 진행 중399의 두 브랜치, 열린 MR340의412, develop/master, 다른 팀원 브랜치
+MR 설명 갱신: 최초 Content-Type 누락 HTTP415, JSON 헤더 명시 후 성공
+실제 API·DB·SSH·Jenkins·서버·MR 병합·배포 미실행

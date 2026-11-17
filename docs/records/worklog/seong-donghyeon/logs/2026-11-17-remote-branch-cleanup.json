@@ -1,0 +1,26 @@
+[
+  {
+    "branch": "feature/S15P31B103-412-server-resource-diagnosis",
+    "sha": "9167d8c0f270242ceee75c99dee03696ad4c66cd",
+    "remoteDeleted": true,
+    "localDelete": true,
+    "localDeleted": true,
+    "reason": "사용자 명시: 완료된 진단 MR을 닫고 로컬·원격 삭제"
+  },
+  {
+    "branch": "feature/S15P31B103-399-latest-pc-app-launch",
+    "sha": "825cf5fb57c1876d24fd8e2edf85ff5ebeb5b58c",
+    "remoteDeleted": true,
+    "localDelete": false,
+    "localDeleted": false,
+    "reason": "추가 구현 없이 완료 실행 일지 한 건만 남음. 기록 이관 후 원격 정리, 진행 업무의 로컬 이력 보존"
+  },
+  {
+    "branch": "feature/S15P31B103-399-live-service-verification",
+    "sha": "80b674430d4aca95ece863bc154bf4a3f86c63d8",
+    "remoteDeleted": true,
+    "localDelete": false,
+    "localDeleted": false,
+    "reason": "추가 구현 없이 완료 실행 일지 한 건만 남음. 기록 이관 후 원격 정리, 진행 업무의 로컬 이력 보존"
+  }
+]

@@ -35,6 +35,7 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
   });
   // SPA 이동 뒤에도 사용할 수 있게 등록한다. 매 호출의 현재 경로는 main에서 검사한다.
   contextBridge.exposeInMainWorld("jobisAutomation", {
+    currentDevice: () => ipcRenderer.invoke("jobis:automation:current-device"),
     status: () => ipcRenderer.invoke("jobis:automation:status"),
     connect: () => ipcRenderer.invoke("jobis:automation:connect"),
     disconnect: () => ipcRenderer.invoke("jobis:automation:disconnect"),
