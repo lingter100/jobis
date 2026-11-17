@@ -270,6 +270,8 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
         });
       let value;
       if (path.endsWith("/csrf")) value = { token: "synthetic", headerName: "X-Test-CSRF" };
+      // 이 공고로 쓰던 글이 없는 회원. 목록 조회가 실패하면 편집기가 새 글을 열지 않는다.
+      else if (request.method() === "GET" && path.endsWith("/cover-letters")) value = [];
       else if (path.endsWith("/cover-letter-ai/suggestions")) {
         aiRequests.push(request.postDataJSON());
         value = suggestion;
