@@ -3,6 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { inputSessionPolicy, captureInputState } from "./input-site-session.mjs";
 import { continueAuthenticatedMrsEntry, continueMrsLoginSuccess } from './mrs-auth-continuation.mjs';
+import { hanwhaProbeUrl } from './hanwha-entry.mjs';
 
 /** 인증 화면에서는 이메일 등 일반 자료처럼 보이는 칸도 관찰하지 않는다. 값을 읽지 않는다. */
 export async function inputAuthenticationRequired(page, allowedOrigin) {
@@ -118,16 +119,22 @@ export async function openAuthenticatedInput({
       if (await inputAuthenticationRequired(login.page, policy.origin)) continue;
       const state = await captureInputState(login.page, policy);
       const digest = createHash("sha256")
-        .update(JSON.stringify(state))
+        .update(JSON.stringify(policy.origin==='https://www.hanwhain.com'?{state,url:login.page.url()}:state))
         .digest("hex");
       if (digest === lastTried) continue;
       lastTried = digest;
       await checkNow();
       // 관찰한 MRS 공고의 기존 작성본은 신원을 새 연결에서 대조한 뒤 이어간다.
       // 다른 사이트는 인증 창을 직접 입력하지 않고 원래 승인 주소를 다시 연다.
-      session = await continueMrsLoginSuccess(login.page,loginUrl,policy.origin,checkNow,
-        openExistingReadback?url=>openExistingReadback(url,signal,state):undefined)
-        ?? await openPage(job.applicationUrl, signal, state);
+      try{
+        session = await continueMrsLoginSuccess(login.page,loginUrl,policy.origin,checkNow,
+          openExistingReadback?url=>openExistingReadback(url,signal,state):undefined)
+          ?? await openPage(hanwhaProbeUrl(job.applicationUrl,login.page.url()), signal, state);
+      }catch(error){
+        // 로그인만 끝나고 지원서 작성 화면을 아직 열지 못했으면 사용자 창을 보존한다.
+        if(policy.origin==='https://www.hanwhain.com'&&error.message==='PC_INPUT_FORM_NOT_READY')continue;
+        throw error;
+      }
       let snapshot;
       try {
         await checkNow();

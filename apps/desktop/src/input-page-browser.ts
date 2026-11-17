@@ -23,6 +23,7 @@ import {
   buildAutoeverDraftPlan,
 } from "./autoever-draft-state.mjs";
 import { waitForInputSurface } from "./input-surface-ready.mjs";
+import { enterHanwhaApplication } from './hanwha-entry.mjs';
 import { closeInputBrowserResources } from "./input-browser-cleanup.mjs";
 import {mrsTarget,prepareMrsSurface,readMrsStep,attachMrsTransfer,mrsFileBinding} from "./mrs-transfer.mjs";
 import {prepareMrsDraft} from "./mrs-draft-state.mjs";
@@ -188,6 +189,7 @@ async function openSurface(
     if (manualLogin) await page.bringToFront().catch(() => {});
     const mrs = !manualLogin && target.origin === "https://wins21.recruiter.co.kr" &&
       /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(target.pathname) && page.url()===target.href;
+    if(!readOnly&&!manualLogin)await enterHanwhaApplication(page,signal);
     if(!readOnly) await waitForInputSurface(page, signal);
     let authentication: {authenticationRequired:boolean;loginUrl?:string}|undefined;
     if(mrs && !readOnly && !await inputAuthenticationRequired(page,target.origin)) {
