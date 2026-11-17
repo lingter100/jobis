@@ -64,3 +64,17 @@ def test_keywords_skip_predicates_and_filler_words():
     assert nl_query.keywords_of("병원 원무과에서 접수 해 봤습니다 어떤 회사가 맞을까요") == ["병원", "원무", "접수"]
     assert nl_query.keywords_of("쉬다가 다시 일하려고요 예전에 호텔 프런트 운영해 봤어요 그래서 관련해서 추천해 주세요") == ["호텔", "프런트"]
     assert nl_query.keywords_of("전공은 다른데 조금 다뤄요 산업재해 대응해 본 경험") == ["산업재해"]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("서울에서 백엔드 신입 공고를 찾고 있어요", []),                    # "서울 백엔드 신입"과 같은 추천이 나와야 한다
+    ("부산 채용 공고 알려줘", []),
+    ("백엔드 포지션 추천해줘", []),
+    ("IT 채용정보 알려줘", []),
+    ("병원 구인 정보 보여줘", ["병원"]),
+    ("병원이 들어간 공고문 찾아줘", ["병원"]),
+    ("채용공고 중에 호텔 있는 거", ["호텔"]),
+])
+def test_job_search_words_are_not_keywords(text, expected):
+    """공고를 찾는다는 말(공고·채용·모집·포지션)과 '~줘' 서술어는 핵심어가 아니다(S15P31B103-417)."""
+    assert parse(text)["profile"]["keywords"] == expected
