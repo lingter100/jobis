@@ -335,3 +335,4 @@
 | [EXP-0192](experiments/0192-application-progress-accordion.md) | 지원중 7단계 펼침 화면 회귀 검증 | web | 완료 |
 | [EXP-0193](experiments/0193-local-preview-launch-recovery.md) | 로컬 시험 앱 단일 실행과 개발 API 연결 복구 | desktop | 완료 |
 | [EXP-0194](experiments/0194-live-start-progress-flow.md) | 실제 개발 API로 지원 시작과 중단 후속 흐름 재현 | web·desktop | 진행 중 |
+| [EXP-0195](experiments/0195-current-app-device-selection.md) | 현재 PC 앱 우선 선택과 기기 소유권 검증 | web·desktop | 완료 |
