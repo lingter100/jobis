@@ -146,6 +146,7 @@
 | [TS-0122](troubleshooting/0122-application-entry-read-retry.md) | 지원 시작 후 빈 양식 중단과 재시도 경로 누락 | web·desktop | 진행 중 |
 | [TS-0123](troubleshooting/0123-hanwha-login-session-loss.md) | 한화인 소셜 이동 차단과 API 인증 쿠키 유실 | desktop | 해결·실계정 후속 미검증 |
 | [TS-0124](troubleshooting/0124-naver-manual-captcha.md) | 네이버 수동 인증의 CAPTCHA 통신 차단 | desktop | 진행 중 |
+| [TS-0125](troubleshooting/0125-windows-deploy-ssh-key-permissions.md) | Windows SSH 키 권한으로 인한 배포 인증 거부 | infra | 완료 |
 
 ## 실험
 
@@ -341,3 +342,4 @@
 | [EXP-0196](experiments/0196-hanwha-login-context.md) | 한화인 로그인 팝업과 인증 세션 복귀 검증 | desktop | 완료·실계정 후속 미검증 |
 | [EXP-0197](experiments/0197-hanwha-naver-captcha.md) | 한화인 네이버 수동 보안 확인 통신 검증 | desktop | 기준선 확인·수정 미실행 |
 | [EXP-0198](experiments/0198-closed-position-exclusion-and-relay-fail-fast.md) | 마감 직무 추천 제외와 작업자 없는 중계 즉시 실패 전후 비교 | ai | 완료 |
+| [EXP-0199](experiments/0199-collector-sqlite-production-promotion.md) | 공고 SQLite와 공개 자료의 운영 전체 반영 검증 | infra | 완료 |

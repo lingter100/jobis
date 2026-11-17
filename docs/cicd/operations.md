@@ -112,6 +112,41 @@ bash infra/deploy/pull-public-data.sh prod
 
 종료 코드와 출력의 테이블별 동기화 건수·`local_postings`를 확인하고, 외부 공고 목록·상세 API와 실제 화면에서도 자료를 확인한다. 0건을 임의로 성공 자료 공급으로 보고하지 않는다. 실제 수행 시점·결과는 [검증 기록](verification.md)에 남긴다.
 
+### 명시 승인된 개발 공고 SQLite·공개 자료 전체 반영
+
+2026-11-17 사용자는 개발 공고·분석 SQLite까지 운영으로 옮기도록 명시 승인했다.
+`collector_promotion.py`는 이 경우에만 별도로 실행한다. MySQL·개인 첨부 승격이나
+공유 MySQL의 `collector_*`를 읽는 위 `pull-public-data.sh`와 실행 범위가 다르다.
+일반 배포에 자동으로 연결하지 않는다.
+
+```bash
+sudo python3 infra/deploy/collector_promotion.py \
+  --replace-prod-from-dev \
+  --source-revision <현재-개발-배포-40자리-SHA> \
+  --target-revision <현재-운영-배포-40자리-SHA>
+```
+
+- 실제 배포 SHA, Docker 전용 볼륨·컨테이너 소유 라벨, 모델 파일·내부 링크 동일성과
+  백업·복원 시험을 함께 보존할 공간을 먼저 확인한다. 수집·상태 점검 작업이 실행 중이면 중단한다.
+- 전역 배포 잠금을 잡고 원래 활성 수집 타이머와 양 환경 웹·AI를 잠시 멈춘다.
+  SQLite 쓰기 잠금 후 backup API로 WAL을 포함한 두 환경 DB를 보관한다.
+- `jobs.db` 전체와 존재하는 `image_cache`, `company_logos`, `posting_images`,
+  `recommend_central_facts.json`, `.application-links-revision`을 함께 반영한다.
+  `models`는 동일성을 검증해 유지하고 `collector_operations`의 소유·잠금·실행 상태는 복제하지 않는다.
+- 원본·기존 운영을 각각 독립 경로에 복원하고 SQLite `integrity_check`, 전체 스키마·행·BLOB의
+  논리 SQL SHA-256, 공개 파일별 해시를 비교한다. 공개 자료의 심볼릭 링크·특수 파일은 거부한다.
+- 운영의 기존 자료를 보호 경로로 옮겨 보관한 뒤 준비 자료를 설치한다. 공개 전에 운영 전체 내용과
+  개발 원본이 같은 스냅샷인지 확인하고, 기존 컨테이너를 재개해 release·health를 검증한다.
+  실패하면 기존 운영 DB·공개 파일을 함께 복구하고 실패한 새 자료도 보존한다.
+- journal과 백업·복원 사본은 `/var/lib/jobis/prod/collector-promotions/<실행>/`에 둔다.
+  `recovery_failed` 또는 `resume_failed` 기록은 후속 실행을 차단한다. DB·파일·타이머 상태를
+  확인하지 않고 기록을 지워서 통과시키지 않는다.
+
+재개 후 로고·공고 갱신 작업자가 다시 쓰므로 영구 동기화나 재개 이후 파일 해시의 고정을 뜻하지 않는다.
+백업과 원문은 서버 보호 경로에 보관하고 집계·해시·상태만 작업 기록에 남긴다.
+합성 회귀는 `python3 -m unittest discover -s infra/deploy -p 'test_collector_promotion.py'`,
+실제 실행 근거는 [EXP-0199](../records/experiments/0199-collector-sqlite-production-promotion.md)를 따른다.
+
 ## 실패와 이미지 롤백
 
 | 증상                              | 조치                                                                                                                                       |
