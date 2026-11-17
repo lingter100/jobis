@@ -5,6 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {staticFile} from '../../../desktop/web-preview/static-files.mjs';
+import {WEB_ORIGIN} from '../../../desktop/web-preview/settings.mjs';
 
 // 루프백 API 주소로 npm run build한 정적 결과에서 실제 Next 라우터와 화면을 검사한다.
 const require=createRequire(new URL('../../../desktop/package.json',import.meta.url));
@@ -35,9 +36,13 @@ test('실제 정적 앱의 목록·상세에서 시작하고 지원중의 선택
       let jobs=[{id:'old-job',ownerId:'1',postingId:'p2',positionId:'r2',deviceId:pc,state:'queued'}];
       await context.route('**/*',async route=>{
         const request=route.request(),url=new URL(request.url());
-        if(url.origin!==origin){external.push(request.url());return route.abort();}
+        const packagedApi=url.origin===WEB_ORIGIN&&url.pathname.startsWith('/api/v1/');
+        if(url.origin!==origin&&!packagedApi){external.push(request.url());return route.abort();}
         if(!url.pathname.startsWith('/api/'))return route.continue();
-        const reply=json=>route.fulfill({json});
+        const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true',
+          'Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'Content-Type,X-CSRF-TOKEN,X-XSRF-TOKEN'};
+        if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+        const reply=json=>route.fulfill({json,headers});
         if(url.pathname==='/api/v1/auth/me')return reply({id:1,nickname:'로컬검증',email:'local@example.test',role:'USER',passwordChangeRequired:false});
         if(url.pathname==='/api/v1/auth/csrf')return reply({token:'fixture',headerName:'X-CSRF-TOKEN'});
         if(url.pathname==='/api/v1/favorites')return reply({items:[],total:0});
