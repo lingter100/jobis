@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describeDateSegments,dateSegmentsMeta } from './generic-date-segments.mjs';
+import { describeCalendarTrigger,calendarTriggerMeta } from './generic-calendar-trigger.mjs';
+import { describeAddressSearch,addressSearchMeta,ADDRESS_SEARCH_PATTERN } from './generic-address-search.mjs';
 import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
 
 const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
@@ -315,6 +317,18 @@ export async function captureGenericActionPage(page, context) {
           if(rawMeta.filePickerAlias)continue;
           // 달력 격자 단추는 눌러도 넣을 날짜를 고를 수 없고, 누르면서 생긴 부수 요청이 막히면 작업이 끝난다
           // (2026-11-14 그리팅 생년월일 'Open calendar'). 화면 변화에는 포함하되 행동 후보로는 내놓지 않는다.
+          // 이름표를 읽을 수 있는 달력 단추는 날짜 칸으로 내놓는다(2026-11-16: 생년월일·재학기간이 채워지지도 물어지지도 않음). 날짜는 달력에서 골라 넣는다.
+          let calendarRaw=null;
+          // '주소 찾기'로만 채우는 읽기 전용 주소 칸은 넣을 수 있는 칸으로 내놓는다. 넣을 때 검색 창에서 승인한 주소와 같은 결과를 고른다.
+          if(rawMeta.tag==='input'&&rawMeta.readonly&&rawMeta.visible){
+            const address=await handle.evaluate(describeAddressSearch,ADDRESS_SEARCH_PATTERN).catch(()=>null);
+            if(address){calendarRaw=rawMeta;rawMeta=addressSearchMeta(rawMeta,address);}
+          }
+          if(rawMeta.calendarTrigger&&rawMeta.visible){
+            const calendar=await handle.evaluate(describeCalendarTrigger).catch(()=>null);
+            // 실행 직전 검사는 원래 읽은 메타와 대조하므로 바꾸기 전 메타를 따로 둔다.
+            if(calendar){calendarRaw=rawMeta;rawMeta=calendarTriggerMeta(rawMeta,calendar);}
+          }
           if(rawMeta.calendarTrigger){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           // 년·월·일 조각 칸은 묶음의 첫 조각만 하나의 날짜 칸으로 보여 주고, 나머지 조각은 행동 후보에서 뺀다.
           let segmentRaw=null;
@@ -352,6 +366,7 @@ export async function captureGenericActionPage(page, context) {
           if(!meta.name.trim()&&!meta.context.trim()&&!meta.required&&meta.tag==='select'){
             descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
           }
+          const addRow=(meta,rawForCheck,handle)=>{
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),
@@ -364,8 +379,23 @@ export async function captureGenericActionPage(page, context) {
             selected:meta.tag==='select'?meta.state.labels:[],
             checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
-          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:segmentRaw??rawMeta,element:row,
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:rawForCheck,element:row,
             ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
+          };
+          addRow(meta,segmentRaw??calendarRaw??rawMeta,handle);
+          // 기간을 단추 하나로 받는 칸은 종료일 칸을 하나 더 내놓는다(시작일 칸은 위에서 내놓았다). 칸의 신원이 섞이지 않게
+          // 단추만 감싼 바로 위 요소를 종료일 칸으로 쓴다. 그런 요소가 없으면 종료일 칸은 내놓지 않는다.
+          if(meta.calendarRange&&calendarRaw){
+            const wrapper=(await handle.evaluateHandle(element=>{const parent=element.parentElement;
+              return parent&&!parent.matches('[role="group"],fieldset,form,body')&&
+                parent.querySelectorAll('button,input,select,textarea,[role="button"],[role="combobox"]').length===1?parent:null;})).asElement();
+            if(wrapper){
+              acquired.add(wrapper);
+              const wrapperRaw=await wrapper.evaluate(describeGenericElement),end=await wrapper.evaluate(describeCalendarTrigger,'end').catch(()=>null);
+              if(end)addRow(calendarTriggerMeta(wrapperRaw,end),wrapperRaw,wrapper);
+              else{await wrapper.dispose();acquired.delete(wrapper);}
+            }
+          }
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
       }
     }
@@ -382,6 +412,16 @@ export async function readGenericTarget(context,target) {
   if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
   const raw=await target.handle.evaluate(describeGenericElement);
   // 날짜 조각 묶음은 관찰 때와 같은 형태(하나의 날짜 칸)로 읽는다.
+  if(target.meta?.addressSearch){
+    const address=await target.handle.evaluate(describeAddressSearch,ADDRESS_SEARCH_PATTERN);
+    genericRequire(address,'PC_GENERIC_ELEMENT_CHANGED');
+    return addressSearchMeta(raw,address);
+  }
+  if(target.meta?.calendarDate){
+    const calendar=await target.handle.evaluate(describeCalendarTrigger,target.meta.calendarPart);
+    genericRequire(calendar,'PC_GENERIC_ELEMENT_CHANGED');
+    return calendarTriggerMeta(raw,calendar);
+  }
   if(target.meta?.dateSegments){
     const segments=await target.handle.evaluate(describeDateSegments);
     genericRequire(segments?.first,'PC_GENERIC_ELEMENT_CHANGED');

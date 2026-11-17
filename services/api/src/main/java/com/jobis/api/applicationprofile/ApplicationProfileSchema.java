@@ -40,11 +40,15 @@ public final class ApplicationProfileSchema {
           month("endMonth","퇴사 연월"),longText("duties","담당 업무"),date("startDate","입사일"),date("endDate","퇴사일"),
           text("workingStatus","재직 상태"),text("retirementReason","퇴직 사유"))),
       new Section(Kind.CERTIFICATION,"자격",30,List.of(text("name","자격명"),text("issuer","발급기관"),
-          date("acquiredDate","취득일"),text("certificateNumber","자격번호"))),
+          date("acquiredDate","취득일"),text("certificateNumber","자격번호"),
+          // 등급을 따로 받는 지원서가 있다. 비워 두면 자격명에서 읽어 넣는다(ProfileDerivedValue).
+          text("grade","등급"))),
       new Section(Kind.LANGUAGE,"어학",30,List.of(text("testName","시험명"),text("score","점수·등급"),
           date("testDate","응시일"),text("registrationNumber","등록번호"),
           // 시험명과 별도로 어느 외국어인지 고르게 하는 지원서가 많다(2026-11-15 그리팅 다우데이타·AXA '외국어 *').
-          text("language","언어"))),
+          text("language","언어"),
+          // 만점을 따로 받는 지원서가 있다. 비워 두면 시험명으로 정해지는 만점을 넣는다(ProfileDerivedValue).
+          text("maxScore","만점"))),
       new Section(Kind.ACTIVITY,"활동",30,List.of(text("name","활동명"),text("organization","기관"),text("role","역할"),
           month("startMonth","시작 연월"),month("endMonth","종료 연월"),longText("description","활동 내용"),
           // 활동 종류(교내활동·동아리활동·인턴 등)를 고르게 하는 지원서가 많다(2026-11-16 그리팅 다우데이타·지평 '활동구분 *').

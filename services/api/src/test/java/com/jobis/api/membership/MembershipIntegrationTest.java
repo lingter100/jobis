@@ -54,7 +54,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @AutoConfigureMockMvc
 class MembershipIntegrationTest {
   private static final String SUGGEST = "/api/v1/cover-letter-ai/suggestions";
-  /** maxLength 700 문항의 최소(630)·목표(679) 분량 검증을 통과하는 합성 답변 (c886542b 자소서 목표 분량 검증). */
+  /** maxLength 700 문항의 최소(630)·목표(665) 분량 검증을 통과하는 합성 답변 (c886542b 자소서 목표 분량 검증). */
   private static final String ANSWER = "가".repeat(679);
   /** 2026-11-10 12:00 KST. 테스트마다 하루씩 미뤄 기존 1분 5건 제한의 메모리 상태가 다음 테스트로 넘어가지 않게 한다. */
   private static final Instant BASE = Instant.parse("2026-11-10T03:00:00Z");
@@ -219,11 +219,11 @@ class MembershipIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano",
+                "gpt-6.1-sol",
                 ANSWER,
                 ANSWER.length() + 1,
                 630,
-                679,
+                665,
                 700,
                 List.of("이유"),
                 List.of(),
@@ -316,11 +316,11 @@ class MembershipIntegrationTest {
 
   private static CoverLetterAiResult validResult() {
     return new CoverLetterAiResult(
-        "gpt-5.4-nano",
+        "gpt-6.1-sol",
         ANSWER,
         ANSWER.length(),
         630,
-        679,
+        665,
         700,
         List.of("경험과 질문을 연결했습니다."),
         List.of(),
