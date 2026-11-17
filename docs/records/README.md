@@ -321,3 +321,4 @@
 | [EXP-0186](experiments/0186-in-progress-monitor-regression.md) | 지원중 기본 진입과 기업별 진행 조회 회귀 | web | 완료 |
 | [EXP-0187](experiments/0187-cover-letter-gpt-6-1-sol.md) | 자소서 GPT-6.1 Sol Responses 전환 검증 | ai | 완료 |
 | [EXP-0188](experiments/0188-cover-letter-requirement-selection.md) | 자소서 AI 공고 항목·경험 선택 지시·목표 분량 95%와 1차 계약 충족 | ai | 계획 |
+| [EXP-0189](experiments/0189-jobs-start-progress-regression.md) | 공고 자동지원 시작과 지원중 연결 회귀 검증 | web | 완료 |
