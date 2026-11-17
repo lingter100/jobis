@@ -51,6 +51,39 @@ async function setup(browser,options={}){
   return{page,state};
 }
 
+test('문항 관찰 전 양식 열기 실패는 새 확인 작업으로 다시 시작한다',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const{page,state}=await setup(browser,{jobs:[{...job('stopped','p1','r1'),state:'needs_review',errorCode:'PC_INPUT_FORM_NOT_READY'}]});
+    await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();
+    await page.waitForURL('**/today/in-progress/**');
+    assert.equal(state.posts.length,1);
+    assert.equal(state.jobs.find(j=>j.id==='stopped').state,'needs_review');
+    assert.equal(state.closes.length,0);
+  }finally{await browser.close();}
+});
+
+test('문항 확인 전 중단 사유와 다시 시작을 지원중에서 바로 제공한다',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const{page,state}=await setup(browser,{jobs:[{...job('stopped','p1','r1'),state:'needs_review',errorCode:'PC_INPUT_FORM_NOT_READY'}]});
+    await page.evaluate(()=>{history.pushState({},'','/today/in-progress/?jobId=p1&positionId=r1');window.dispatchEvent(new PopStateEvent('popstate'));});
+    const retry=page.getByRole('button',{name:'문항 확인 다시 시작',exact:true});await retry.waitFor();
+    assert.match(await page.getByRole('complementary',{name:'진행 기록'}).innerText(),/지원서 화면을 열지 못했습니다/);
+    await retry.click();await page.getByRole('complementary',{name:'진행 기록'}).getByText('PC 대기 중',{exact:true}).waitFor();
+    assert.equal(state.posts.length,1);assert.equal(state.closes.length,0);
+  }finally{await browser.close();}
+});
+
+test('이미 문항·입력 승인 기록이 있는 중단은 재입력하지 않고 기존 지원으로 이동한다',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const{page,state}=await setup(browser,{jobs:[{...job('stopped','p1','r1'),state:'needs_review',errorCode:'PC_INPUT_FORM_NOT_READY',observationId:'observed',approvalId:'approved'}]});
+    await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();await page.waitForURL('**/today/in-progress/**');
+    assert.equal(state.posts.length,0);assert.equal(await page.getByRole('button',{name:'문항 확인 다시 시작',exact:true}).count(),0);
+  }finally{await browser.close();}
+});
+
 test('단일 직무 시작은 작업을 한 번 생성하고 지원중에서 새 공고를 선택하며 재조회 후에도 유지한다',async()=>{
   const browser=await chromium.launch({headless:true});
   try{

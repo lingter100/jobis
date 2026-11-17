@@ -9,12 +9,14 @@ import type { PcDevice } from "@/features/application-form/pc-api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import type { JobPosition } from "@/features/job-posting/types";
 import { PersonalApiError, personalErrorMessage, personalRequest } from "@/features/personal-api";
-import { currentProgressJobs, type ProgressJob } from "../progress";
+import { canRetryObservation, currentProgressJobs, type ProgressJob } from "../progress";
 
 type Props = {
   postingId: string;
   positions: JobPosition[];
   className?: string;
+  label?: string;
+  onStarted?: () => void;
 };
 type StartRequest = {
   id: string;
@@ -54,7 +56,14 @@ export function StartApplicationButton(props: Props) {
   );
 }
 
-function OwnedStart({ postingId, positions, className, ownerId }: Props & { ownerId: string }) {
+function OwnedStart({
+  postingId,
+  positions,
+  className,
+  ownerId,
+  label = "자동 지원 시작",
+  onStarted,
+}: Props & { ownerId: string }) {
   const router = useRouter();
   const [pickedPosition, setPosition] = useState("");
   const positionId = positions.length === 1 ? positions[0].id : pickedPosition;
@@ -99,6 +108,7 @@ function OwnedStart({ postingId, positions, className, ownerId }: Props & { owne
             (job) =>
               job.postingId === postingId &&
               job.positionId === positionId &&
+              !canRetryObservation(job) &&
               reusable.has(job.state),
           )
         ) {
@@ -151,6 +161,7 @@ function OwnedStart({ postingId, positions, className, ownerId }: Props & { owne
       request.current = null;
       setPending(false);
       open();
+      onStarted?.();
     } catch (reason) {
       if (!signal.aborted) {
         if (reason instanceof PersonalApiError && reason.status >= 400 && reason.status < 500) {
@@ -216,7 +227,7 @@ function OwnedStart({ postingId, positions, className, ownerId }: Props & { owne
         onClick={() => void start()}
         className={`${className ?? ""} disabled:cursor-not-allowed disabled:opacity-50`}
       >
-        {busy ? "시작 확인 중…" : pending ? "같은 시작 요청 다시 확인" : "자동 지원 시작"}
+        {busy ? "시작 확인 중…" : pending ? "같은 시작 요청 다시 확인" : label}
       </button>
       {error && (
         <p role="alert" className="mt-2 text-[13px] text-[#b0452f]">

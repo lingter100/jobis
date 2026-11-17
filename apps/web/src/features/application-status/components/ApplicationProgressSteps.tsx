@@ -5,7 +5,13 @@ import type { ReactNode } from "react";
 
 import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
-import { progressCoverage, progressState, progressSummary, type ProgressJob } from "../progress";
+import {
+  canRetryObservation,
+  progressCoverage,
+  progressState,
+  progressSummary,
+  type ProgressJob,
+} from "../progress";
 import type { RingKind } from "../status";
 import { Ring } from "./ApplicationBoard";
 
@@ -64,9 +70,9 @@ export function ApplicationProgressSteps({ job }: { job: ProgressJob }) {
   const summary = progressSummary(job);
   const coverage = progressCoverage(job);
   const state = progressState(job);
-  const beforeInput = ["queued", "observing", "waiting_auth", "awaiting_approval"].includes(
-    job.state,
-  );
+  const beforeInput =
+    canRetryObservation(job) ||
+    ["queued", "observing", "waiting_auth", "awaiting_approval"].includes(job.state);
   const observed = !!job.observationId;
   const received =
     observed ||
@@ -104,20 +110,24 @@ export function ApplicationProgressSteps({ job }: { job: ProgressJob }) {
           label={
             observed
               ? "확인 기록 있음"
-              : job.state === "observing"
-                ? "확인 중"
-                : job.state === "waiting_auth"
-                  ? "로그인 필요"
-                  : "대기"
+              : canRetryObservation(job)
+                ? "확인 중단"
+                : job.state === "observing"
+                  ? "확인 중"
+                  : job.state === "waiting_auth"
+                    ? "로그인 필요"
+                    : "대기"
           }
           ring={
             observed
               ? "done"
-              : job.state === "observing"
-                ? "run"
-                : job.state === "waiting_auth"
-                  ? "warn"
-                  : "idle"
+              : canRetryObservation(job)
+                ? "warn"
+                : job.state === "observing"
+                  ? "run"
+                  : job.state === "waiting_auth"
+                    ? "warn"
+                    : "idle"
           }
         >
           <p>

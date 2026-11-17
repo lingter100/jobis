@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { personalErrorMessage, personalRequest } from "@/features/personal-api";
 import {
   progressCoverage,
+  canRetryObservation,
   progressState,
   progressSummary,
   RUNNING_STATES,
@@ -20,6 +21,7 @@ import {
 import { useInputProgress } from "../use-input-progress";
 import { Ring } from "./ApplicationBoard";
 import { ApplicationProgressSteps } from "./ApplicationProgressSteps";
+import { StartApplicationButton } from "./StartApplicationButton";
 
 function Message({ children }: { children: React.ReactNode }) {
   return (
@@ -126,6 +128,12 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
   const info = selected ? describe(selected) : null;
   const summary = selected ? progressSummary(selected) : null;
   const state = selected ? progressState(selected) : null;
+  const retryPosition =
+    selected && postings.status === "ready"
+      ? postings.data.items
+          .find((p) => p.id === selected.postingId)
+          ?.positions.find((p) => p.id === selected.positionId)
+      : undefined;
 
   return (
     <div
@@ -287,6 +295,17 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
               </li>
             ))}
           </ol>
+          {canRetryObservation(selected) && retryPosition && (
+            <div className="mt-5">
+              <StartApplicationButton
+                postingId={selected.postingId}
+                positions={[retryPosition]}
+                label="문항 확인 다시 시작"
+                onStarted={refresh}
+                className="flex min-h-9 w-full items-center justify-center rounded-md bg-[#1c1d22] px-3 py-2 text-[13px] font-semibold text-white"
+              />
+            </div>
+          )}
           <Link
             href={`${ROUTES.autoApply}/?jobId=${encodeURIComponent(selected.postingId)}&positionId=${encodeURIComponent(selected.positionId)}`}
             className="mt-7 flex min-h-9 items-center justify-center rounded-md border border-[#dededb] px-3 py-2 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4]"

@@ -8,6 +8,7 @@ export type ProgressJob = {
   postingId: string;
   positionId: string;
   state: string;
+  errorCode?: string | null;
   observationId?: string | null;
   approvalId?: string | null;
   result?: {
@@ -71,12 +72,27 @@ export const PROGRESS_STATES: Record<string, { label: string; ring: RingKind; no
     note: "작업을 이어가지 못했습니다. 입력 내용을 확인해 주세요.",
   },
 };
+/** 관찰·승인·입력 증거가 전혀 없는 양식 열기 실패만 새 읽기 작업으로 재시도한다. */
+export const canRetryObservation = (job: ProgressJob) =>
+  ["needs_review", "failed", "expired"].includes(job.state) &&
+  job.errorCode === "PC_INPUT_FORM_NOT_READY" &&
+  !job.observationId &&
+  !job.approvalId &&
+  !job.rounds?.length &&
+  !job.result?.receipts?.length;
+
 export const progressState = (job: ProgressJob) =>
-  PROGRESS_STATES[job.state] ?? {
-    label: "상태 확인 필요",
-    ring: "warn" as const,
-    note: "최신 작업 상태를 확인해 주세요.",
-  };
+  canRetryObservation(job)
+    ? {
+        label: "문항 확인 중단",
+        ring: "warn" as const,
+        note: "지원서 화면을 열지 못했습니다. 아직 문항 확인과 입력 승인을 진행하지 않았습니다. 문항 확인을 다시 시작해 주세요.",
+      }
+    : (PROGRESS_STATES[job.state] ?? {
+        label: "상태 확인 필요",
+        ring: "warn" as const,
+        note: "최신 작업 상태를 확인해 주세요.",
+      });
 
 /** 실행 중인 작업 상태. 이 상태의 작업은 닫지 못하고 먼저 취소해야 한다(서버 InputJobService.ACTIVE와 같다). */
 export const RUNNING_STATES = new Set([
