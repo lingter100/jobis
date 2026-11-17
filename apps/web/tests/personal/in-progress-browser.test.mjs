@@ -7,6 +7,7 @@ const {chromium}=require('playwright'),{build}=require('esbuild');
 const web=fileURLToPath(new URL('../..',import.meta.url));
 const browserPath=process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../../../desktop/browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url));
 const stubs={
+  'next/navigation':`export function useSearchParams(){return new URLSearchParams(location.search)}`,
   'next/link':`export default function Link({children,...props}){return <a {...props}>{children}</a>}`,
   '@/features/auth/components/AuthProvider':`export function useAuth(){return window.auth}`,
   '@/features/job-posting/api':`const data={status:'ready',data:{items:[{id:'p1',companyName:'한빛전자',title:'개발자',positions:[{id:'j1',name:'SW개발'}]},{id:'p2',companyName:'새봄소프트',title:'개발자',positions:[{id:'j2',name:'백엔드'}]}]}};export function useJobPostings(){return window.metadataError?{status:'error'}:data}`,

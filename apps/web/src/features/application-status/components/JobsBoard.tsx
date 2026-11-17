@@ -14,9 +14,11 @@ import {
   demoHref,
 } from "@/features/application-status/demo";
 import { useApplicationStatus } from "@/features/application-status/status";
+import { StartApplicationButton } from "@/features/application-status/components/StartApplicationButton";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { useFavorites } from "@/features/favorites/FavoritesProvider";
 import { useJobPostings } from "@/features/job-posting/api";
+import type { JobPosition } from "@/features/job-posting/types";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
 import { RecruitCalendar } from "@/features/recruit-calendar/components/RecruitCalendar";
 import { formatDday, formatShortDeadline } from "@/lib/date";
@@ -35,6 +37,7 @@ type Row = {
   categories?: string[];
   types?: string[];
   startAt?: number;
+  positions?: JobPosition[];
 };
 
 const tab = "rounded-[5px] px-2.5 py-1 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f4f4f2]";
@@ -94,6 +97,7 @@ function useJobs() {
         categories: posting.positions.map((position) => position.category),
         types: posting.employmentTypes,
         startAt: Date.parse(posting.startAt),
+        positions: posting.positions,
       }));
   }, [postings]);
 
@@ -341,12 +345,11 @@ export function JobsBoard() {
               </Link>
             )}
             {!jobs.sample && (
-              <Link
-                href={`${ROUTES.applyRun}/?jobId=${encodeURIComponent(selected.id)}`}
+              <StartApplicationButton
+                postingId={selected.id}
+                positions={selected.positions ?? []}
                 className="mt-2 inline-flex h-9 w-full items-center justify-center rounded-md border border-[#d8d8d4] font-semibold hover:bg-[#f6f6f4]"
-              >
-                자동 지원 시작
-              </Link>
+              />
             )}
             {!jobs.sample && (
               <Link

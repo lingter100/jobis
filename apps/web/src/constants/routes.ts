@@ -24,6 +24,7 @@ export const ROUTES = {
   coverLetterNew: "/cover-letters/write",
   experiences: "/cover-letters/new",
   autoApply: "/auto-apply",
+  pcConnect: "/pc-connect",
   careerProfile: "/career-profile",
   companies: "/companies",
   recommend: "/recommend",

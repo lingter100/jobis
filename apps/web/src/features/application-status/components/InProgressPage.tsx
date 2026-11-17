@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { PageHead } from "@/components/layout/PageHead";
@@ -52,11 +53,22 @@ export function InProgressPage() {
 }
 
 function OwnedProgress({ ownerId }: { ownerId: string }) {
+  const params = useSearchParams();
+  const requestedPosting = params.get("jobId");
+  const requestedPosition = params.get("positionId");
   const { jobs, checkedAt, error } = useInputProgress(ownerId);
   const postings = useJobPostings();
-  const [picked, setPicked] = useState("");
+  const scope = JSON.stringify([requestedPosting, requestedPosition]);
+  const [picked, setPicked] = useState({ scope: "", key: "" });
   const selectionKey = (job: ProgressJob) => JSON.stringify([job.postingId, job.positionId]);
-  const selected = jobs.find((job) => selectionKey(job) === picked) ?? jobs[0];
+  const selected =
+    jobs.find((job) => picked.scope === scope && selectionKey(job) === picked.key) ??
+    jobs.find(
+      (job) =>
+        job.postingId === requestedPosting &&
+        (!requestedPosition || job.positionId === requestedPosition),
+    ) ??
+    jobs[0];
   const describe = (job: ProgressJob) => {
     const posting =
       postings.status === "ready"
@@ -146,7 +158,7 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
                     key={job.id}
                     type="button"
                     aria-pressed={job.id === selected.id}
-                    onClick={() => setPicked(selectionKey(job))}
+                    onClick={() => setPicked({ scope, key: selectionKey(job) })}
                     className={cn(
                       "flex shrink-0 items-center gap-2.5 border-b-2 border-transparent px-4 py-3 text-left first:pl-0",
                       job.id === selected.id
