@@ -1,6 +1,7 @@
 // 화면에는 제한된 연결·복구·기록 조회만 노출한다. 경로/스크립트/쿠키를 받지 않는다.
 const PATHS = new Set(["/pc-connect", "/auto-apply"]);
 const PREVIEW_PATHS = new Set([...PATHS, "/application-forms", "/jobs/view", "/cover-letters/write"]);
+const CURRENT_DEVICE_PATHS = new Set([...PATHS, "/jobs", "/jobs/view", "/today/in-progress"]);
 export function assertAutomationCaller(event, window, origin, args, paths = PATHS) {
   if (!window || event.sender !== window.webContents ||
       event.senderFrame !== window.webContents.mainFrame || args.length) {
@@ -21,6 +22,16 @@ export function publicAutomationState(agent, failure = null) {
 }
 
 export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFailure, requireLogin,readInputJob}) {
+  ipcMain.handle('jobis:automation:current-device',async(event,...args)=>{
+    assertAutomationCaller(event,window,origin,args,CURRENT_DEVICE_PATHS);
+    if(!getAgent()||getFailure())throw Error('PC_AUTOMATION_UNAVAILABLE');
+    const owner=await requireLogin();
+    if(typeof owner!=='string'||!/^\d+$/.test(owner))throw Error('PC_APP_SESSION_UNAVAILABLE');
+    const identity=getAgent().currentDevice(owner);
+    if(!identity)return null;
+    if(identity.ownerId!==owner||typeof identity.deviceId!=='string'||!/^[a-f0-9-]{36}$/i.test(identity.deviceId))throw Error('PC_APP_SESSION_UNAVAILABLE');
+    return {deviceId:identity.deviceId,ownerId:owner};
+  });
   const handlers = {
     status: () => publicAutomationState(getAgent(), getFailure()),
     connect: async () => {await requireLogin(); await getAgent().connect(); return publicAutomationState(getAgent());},
@@ -91,5 +102,5 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
       return agent[method](...args);
     });
   }
-  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic','close-generic','preview-status','preview-capture','interaction-status','take-control','return-control'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  return () => [...Object.keys(handlers),'current-device','resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic','close-generic','preview-status','preview-capture','interaction-status','take-control','return-control'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }

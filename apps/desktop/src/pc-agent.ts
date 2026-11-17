@@ -74,6 +74,10 @@ export class PcAgent {
     if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
   }
   status(){return {...this.statusValue};}
+  currentDevice(ownerId:string){
+    if(this.stopped||!this.device?.ownerId||this.device.ownerId!==ownerId||!(Date.now()<Date.parse(this.device.expiresAt)))return null;
+    return {deviceId:this.device.deviceId,ownerId:this.device.ownerId};
+  }
   needsInput(){const value=this.needsInputValue;return value?{jobId:value.jobId,items:value.items.map((item:any)=>({...item})),
     ...(value.recalled?{recalled:{labels:[...value.recalled.labels],at:value.recalled.at}}:{}),
     ...(value.skipped?{skipped:{labels:[...value.skipped.labels],at:value.skipped.at}}:{})}:null;}

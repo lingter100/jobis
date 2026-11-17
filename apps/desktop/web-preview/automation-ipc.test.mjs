@@ -7,6 +7,23 @@ function fixture() {
   const window = {webContents: {mainFrame: frame}};
   return {window, event: {sender: window.webContents, senderFrame: frame}};
 }
+
+test('현재 앱 식별은 본인 로그인과 허용된 최상위 화면만 허용하고 식별자만 반환한다',async()=>{
+  const {window,event}=fixture(),handlers=new Map(),id='22222222-2222-4222-8222-222222222222';let signedIn=false,owner='1',reads=0,stale=false;
+  const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+    requireLogin:async()=>{if(!signedIn)throw Error('LOGIN_REQUIRED');return owner;},
+    getAgent:()=>({currentDevice:expected=>{reads++;return expected==='1'||stale?{deviceId:id,ownerId:'1',credential:'private'}:null;}})});
+  const read=handlers.get('jobis:automation:current-device');assert.equal(typeof read,'function');
+  await assert.rejects(()=>read(event));assert.equal(reads,0);signedIn=true;
+  for(const path of ['/auto-apply/','/jobs/','/jobs/view/','/today/in-progress/']){
+    event.senderFrame.url=origin+path;assert.deepEqual(await read(event),{deviceId:id,ownerId:'1'});
+  }
+  const before=reads;
+  for(const invalid of [{...event,senderFrame:{...event.senderFrame}},{...event,sender:{}}])await assert.rejects(()=>read(invalid));
+  await assert.rejects(()=>read(event,'extra'));event.senderFrame.url=origin+'/cover-letters/';await assert.rejects(()=>read(event));assert.equal(reads,before);
+  event.senderFrame.url=origin+'/jobs/';await assert.rejects(()=>handlers.get('jobis:automation:connect')(event));
+  owner='2';assert.equal(await read(event),null);stale=true;await assert.rejects(()=>read(event));stop();assert.equal(handlers.size,0);
+});
 test("허용된 앱 최상위 화면의 인자 없는 요청만 허용", () => {
   const {window, event} = fixture();
   assert.doesNotThrow(() => assertAutomationCaller(event, window, origin, []));
