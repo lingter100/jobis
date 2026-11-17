@@ -15,7 +15,7 @@ export type ProgressJob = {
     receipts?: Receipt[];
     completion?:
       | (Pick<GenericCompletion, "schemaVersion" | "coverage"> &
-          Partial<Pick<GenericCompletion, "missingRequired">>)
+          Partial<Pick<GenericCompletion, "missingRequired" | "blocked">>)
       | null;
   } | null;
   rounds?: { sequence: number; state: string; result?: { receipts?: Receipt[] } | null }[];
@@ -111,7 +111,8 @@ export function progressReview(
   const missing = result.completion.missingRequired;
   // 목록이 없는 응답을 "남은 칸 없음"으로 읽으면 제출을 잘못 권하게 된다.
   if (!Array.isArray(missing)) return null;
-  if (!missing.length) return { kind: "submit_only" };
+  // 필수 칸은 다 찼어도 첨부 연결이나 승인 값 불일치가 남아 있으면(blocked) 제출을 권하지 않는다.
+  if (!missing.length) return result.completion.blocked === true ? null : { kind: "submit_only" };
   return {
     kind: "remaining",
     count: missing.length,

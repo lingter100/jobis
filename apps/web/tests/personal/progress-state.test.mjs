@@ -44,6 +44,13 @@ test("남은 필수 칸이 없으면 제출만 남은 것으로 표시한다", (
   }
 });
 
+test("필수 칸이 다 찼어도 다른 문제가 남아 있으면 제출을 권하지 않는다", () => {
+  const blocked = job({ errorCode: "WEB_ACTION_READBACK_REQUIRED" }, { blocked: true });
+  assert.equal(progressReview(blocked), null);
+  assert.equal(progressState(blocked).label, "확인 필요");
+  assert.equal(progressState(job({}, { blocked: false })).label, "입력 끝 · 제출만 남음");
+});
+
 test("남은 필수 칸은 개수와 이름을 10개까지 보여 주고 끝의 별표를 뗀다", () => {
   const two = job({ errorCode: "WEB_ACTION_READBACK_REQUIRED" }, { missingRequired: missing(2) });
   assert.equal(progressState(two).label, "입력 끝 · 남은 칸 2개");
