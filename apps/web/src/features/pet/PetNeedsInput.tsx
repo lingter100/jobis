@@ -50,10 +50,10 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
     return (
       <div className="pet-bubble pet-ask" role="status">
         <b>
-          <i className="pet-dot" data-s="filling" />
-          넣는 중이에요
+          <i className="pet-dot" data-s="filling" />곧 넣을게요
         </b>
-        <span>입력해 주신 값을 지원서 칸에 넣고 있어요</span>
+        {/* 답은 진행 중인 칸 작업이 끝난 뒤에 가져간다. 멈춘 것처럼 보이지 않게 기다리는 이유를 알린다(2026-11-17). */}
+        <span>지금 채우던 칸을 마치는 대로 입력해 주신 값을 넣을게요. 잠시만 기다려 주세요</span>
       </div>
     );
   }
