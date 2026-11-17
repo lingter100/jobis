@@ -22,6 +22,7 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
   @Autowired PcQuestionService pc;
   Map<String,Object> device;
   @Override @BeforeEach void setup() {
+    PcDeviceWorkTables.ensure(jdbc);
     for(var table:List.of("automation_input_approval","automation_input_observation","pc_question_job","pc_question_device"))jdbc.update("DELETE FROM "+table);
     super.setup();device=pc.begin("시험 PC","127.0.0.1");pc.approve(1,(String)device.get("connectionCode"));
   }

@@ -94,7 +94,30 @@ public class PcQuestionService {
     if(work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? FOR UPDATE",id,owner).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
     work.jdbc.update("UPDATE pc_question_device SET state='revoked' WHERE device_id=?",id);
     work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_DEVICE_REVOKED',updated_at=? WHERE device_id=? AND expires_at>? AND state IN ('queued','running','waiting_auth')",stamp(now()),id,stamp(now()));
+    endDeviceWork(owner,id);
   });}
+  /**
+   * 해제한 PC는 다시 연결해도 새 기기가 되므로, 그 PC에 걸린 끝나지 않은 작업은 이어질 수 없다. 그대로 두면 지원 목록에 입력 작업이
+   * 기한(최대 60분)까지 '대기 중'으로, 승인한 초안이 '승인됨'으로 남아 같은 트랜잭션에서 함께 끝낸다(S15P31B103-433).
+   * 종료 상태는 각 서비스의 기존 종료 경로를 따른다. 이미 끝난 작업(입력 확인·저장 확인·사용자가 닫은 지원 등)은 바꾸지 않는다.
+   * 회원→기기 잠금을 잡은 뒤에만 호출한다. 다른 경로도 회원 행을 먼저 잠그므로 잠금 순서가 같다.
+   */
+  private void endDeviceWork(long owner,String id){
+    Timestamp t=stamp(now());
+    // InputJobService.expire와 같다. 입력 승인을 철회하고, 쓰는 중이던 작업은 실제로 입력됐는지 알 수 없어 확인 필요로 둔다.
+    // 그 밖은 만료다. cancelled는 사용자가 지원을 닫아 목록에서 내린 상태라 쓰지 않는다.
+    work.jdbc.update("UPDATE automation_input_approval SET state='revoked',revoked_at=? WHERE member_id=? AND state='active' AND observation_id IN (SELECT id FROM automation_input_observation WHERE device_id=? AND member_id=?)",t,owner,id,owner);
+    work.jdbc.update("UPDATE automation_input_job SET state='needs_review',error_code='PC_DEVICE_REVOKED',updated_at=? WHERE device_id=? AND member_id=? AND state IN ('input_queued','applying')",t,id,owner);
+    work.jdbc.update("UPDATE automation_input_job SET state='expired',error_code='PC_DEVICE_REVOKED',updated_at=? WHERE device_id=? AND member_id=? AND state IN ('queued','observing','waiting_auth','awaiting_approval')",t,id,owner);
+    // WebActionProgramService.revoke와 같다. 결과를 이미 남긴 needs_review 프로그램은 그대로 둔다.
+    work.jdbc.update("UPDATE automation_action_program SET state='revoked',revoked_at=? WHERE device_id=? AND member_id=? AND state='active'",t,id,owner);
+    // DraftApprovalService.revoke와 같다. 실행권을 이미 내준 초안은 저장됐는지 알 수 없어 확인 필요로 둔다.
+    work.jdbc.update("UPDATE automation_draft_preparation SET state='needs_review',updated_at=? WHERE device_id=? AND member_id=? AND state='consumed'",t,id,owner);
+    work.jdbc.update("UPDATE automation_draft_preparation SET state='revoked',updated_at=? WHERE device_id=? AND member_id=? AND state IN ('awaiting_approval','approved')",t,id,owner);
+    // 읽기 전용 재조회는 각 서비스의 cancel과 같다.
+    work.jdbc.update("UPDATE automation_draft_recheck SET state='cancelled',completed_at=? WHERE device_id=? AND member_id=? AND state IN ('queued','running')",t,id,owner);
+    work.jdbc.update("UPDATE automation_action_recheck SET state='cancelled',completed_at=? WHERE device_id=? AND member_id=? AND state IN ('queued','running')",t,id,owner);
+  }
   public void disconnect(String id,String credential){var d=device(id,credential,false,false);revoke(d.owner,id);}
   public Map<String,Object> enqueue(long owner,String app,String id,boolean authenticated){
     return enqueue(owner,app,id,authenticated,false);

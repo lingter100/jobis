@@ -1511,4 +1511,17 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     request.put("url","https://careers.example.com/finalize");pcAction(prepared,"request-authorize",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SUBMISSION_FORBIDDEN"));
     proof.put("finalSubmission",true);pcAction(prepared,"request-authorize",input).andExpect(status().isUnprocessableContent());
   }
+  @Test void revokingDeviceRevokesActiveProgramAndCancelsRecheck() throws Exception {
+    var stopped=readyProgram();var proposal=proposal(stopped,1);var material=resolve(stopped,proposal);
+    pcAction(stopped,"authorize",authorization(stopped,proposal,material)).andExpect(status().isOk());jobs.cancel(1,(String)stopped.job.get("id"),"1");
+    var recheck=requestRecheck(stopped);var running=readyProgram();
+    pc.revoke(1,(String)device.get("deviceId"));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_action_recheck WHERE id=?",String.class,recheck.get("id"))).isEqualTo("cancelled");
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_job WHERE id=?",String.class,running.job.get("id"))).isEqualTo("expired");
+    // 해제 뒤에는 자동 입력 승인이 살아 있는 것으로 보이지 않는다.
+    mvc.perform(get("/api/v1/automation-input/jobs/"+running.job.get("id")+"/action-program").with(owner(1))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("revoked")).andExpect(jsonPath("$.inputAuthorized").value(false));
+    pcAction(running,"authorize",authorization(running,proposal,material)).andExpect(status().isUnauthorized());
+    agent(device,"action-rechecks/claim",Map.of()).andExpect(status().isUnauthorized());
+  }
 }
