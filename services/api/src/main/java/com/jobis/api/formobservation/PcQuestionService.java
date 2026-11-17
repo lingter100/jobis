@@ -81,6 +81,14 @@ public class PcQuestionService {
       var seen=r.getTimestamp("last_seen_at");out.put("online",seen!=null&&seen.toInstant().isAfter(now().minusSeconds(45)));out.put("lastSeenAt",seen==null?null:seen.toInstant().toString());out.put("expiresAt",r.getTimestamp("expires_at").toInstant().toString());return out;
     },owner,stamp(now()));
   }
+  /** 연결된 PC가 모두 같은 이름이라 어느 PC인지 가릴 수 없었다(2026-11-17). 본인 계정에 연결된 PC의 이름만 바꾼다. */
+  public Map<String,Object> rename(long owner,String id,String label){
+    String value=label==null?"":label.strip();
+    if(value.isEmpty()||value.length()>64||value.chars().anyMatch(Character::isISOControl))throw fail(400,"PC_DEVICE_LABEL_INVALID");
+    int changed=work.jdbc.update("UPDATE pc_question_device SET label=? WHERE device_id=? AND member_id=? AND state='active'",value,id,owner);
+    if(changed!=1)throw fail(404,"PC_DEVICE_NOT_FOUND");
+    return Map.of("deviceId",id,"label",value);
+  }
   public void revoke(long owner,String id){work.tx.executeWithoutResult(tx->{
     ownerLock(owner);
     if(work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? FOR UPDATE",id,owner).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
