@@ -10,7 +10,6 @@ import {
   Download,
   Eye,
   Info,
-  Upload,
   Plus,
   Save,
   Search,
@@ -217,36 +216,6 @@ function ExperienceEditor({
       if (alive.current) setBusy(false);
     }
   }
-  function importDraft() {
-    if (!canLeave()) return;
-    try {
-      const draft = JSON.parse(localStorage.getItem("b103.coverLetterDraft.new:") || "null");
-      const items = Array.isArray(draft?.items) ? draft.items : [];
-      const content = items
-        .filter(
-          (item: unknown): item is { question?: string; answer?: string } =>
-            Boolean(item) && typeof item === "object",
-        )
-        .map((item: { question?: string; answer?: string }) =>
-          [item.question, item.answer].filter((value) => typeof value === "string").join("\n"),
-        )
-        .filter(Boolean)
-        .join("\n\n");
-      if (!content.trim()) {
-        setError("이 브라우저에 가져올 기존 초안이 없습니다.");
-        return;
-      }
-      select(empty, false);
-      setForm({
-        ...empty,
-        title: typeof draft.title === "string" ? draft.title.slice(0, 300) : "가져온 경험",
-        content: content.slice(0, 50000),
-      });
-      setNotice("기존 초안을 가져왔습니다. 내용을 확인한 후 저장해 주세요.");
-    } catch {
-      setError("기존 초안을 읽을 수 없습니다.");
-    }
-  }
   function experienceText() {
     return [
       form.title,
@@ -450,15 +419,6 @@ function ExperienceEditor({
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                disabled={locked}
-                onClick={importDraft}
-                className="mt-3 inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#e2e2de] text-[13px] font-medium text-[#3c3e47] hover:bg-[#f6f6f4]"
-              >
-                <Upload aria-hidden className="size-4" />
-                기존 초안 가져오기
-              </button>
             </div>
           </aside>
           <form onSubmit={save} className="flex min-w-0 flex-col" aria-busy={locked}>

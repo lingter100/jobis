@@ -112,7 +112,14 @@ type Loaded =
   | { status: "loading" }
   | { status: "guest" }
   | { status: "error"; message: string }
-  | { status: "ready"; data: Record<TabKey, Entry[]> };
+  | {
+      status: "ready";
+      /** 이 결과를 읽은 요청 차수. 다시 불러오는 중인지 가린다. */
+      version: number;
+      data: Record<TabKey, Entry[]>;
+      /** 읽지 못한 종류. 빈 목록과 구분해 "없음"으로 보이지 않게 한다. */
+      failed: TabKey[];
+    };
 
 /** 자기소개서, 경험, 이력, 첨부를 한꺼번에 읽는다. 하나가 실패해도 나머지는 보여 준다. */
 function useMaterials(version: number): Loaded {
@@ -123,17 +130,24 @@ function useMaterials(version: number): Loaded {
     if (auth.status !== "authenticated" || !ownerId) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    const safe = <T,>(promise: Promise<T>, fallback: T) => promise.catch(() => fallback);
+    const failed: TabKey[] = [];
+    const safe = <T,>(key: TabKey, promise: Promise<T>, fallback: T) =>
+      promise.catch(() => {
+        failed.push(key);
+        return fallback;
+      });
     Promise.all([
-      safe(coverLetterApi.list(signal), []),
-      safe(experienceApi.list(), []),
-      safe(applicationProfileApi.get(ownerId, signal), null),
-      safe(materialApi.list(signal), []),
+      safe("letters", coverLetterApi.list(signal), []),
+      safe("experiences", experienceApi.list(), []),
+      safe("profile", applicationProfileApi.get(ownerId, signal), null),
+      safe("files", materialApi.list(signal), []),
     ])
       .then(([letters, experiences, profile, files]) => {
         if (signal.aborted) return;
         setState({
           status: "ready",
+          version,
+          failed,
           data: {
             letters: letters.map((item) => ({
               key: item.id,
@@ -192,7 +206,7 @@ function useMaterials(version: number): Loaded {
   }, [auth.status, ownerId, version]);
   if (auth.status === "loading") return { status: "loading" };
   if (auth.status !== "authenticated")
-    return DEMO ? { status: "ready", data: demoEntries } : { status: "guest" };
+    return DEMO ? { status: "ready", version, data: demoEntries, failed: [] } : { status: "guest" };
   return state;
 }
 
@@ -210,6 +224,8 @@ export function MaterialsBoard() {
   const [query, setQuery] = useState("");
   const tab = TABS.find((item) => item.key === tabKey)!;
   const all = state.status === "ready" ? state.data[tabKey] : [];
+  const failed = state.status === "ready" ? state.failed : [];
+  const reloading = state.status === "ready" && state.version !== version;
   const q = query.trim().toLowerCase();
   const entries = q ? all.filter((entry) => entry.cells.join(" ").toLowerCase().includes(q)) : all;
   const selected = entries.find((entry) => entry.key === picked) ?? entries[0];
@@ -260,7 +276,10 @@ export function MaterialsBoard() {
                     "bg-[#ececea] font-semibold text-[#1c1d22] hover:bg-[#ececea]",
                 )}
               >
-                {item.label} {state.status === "ready" ? state.data[item.key].length : ""}
+                {item.label}{" "}
+                {state.status === "ready" && !failed.includes(item.key)
+                  ? state.data[item.key].length
+                  : ""}
               </button>
             ))}
           </div>
@@ -323,7 +342,20 @@ export function MaterialsBoard() {
               ))}
             </button>
           ))}
-          {state.status === "ready" && entries.length === 0 && (
+          {failed.includes(tabKey) && (
+            <p role="alert" className="py-10 text-center text-[#6a6c76]">
+              {tab.label} 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.{" "}
+              <button
+                type="button"
+                disabled={reloading}
+                onClick={() => setVersion((value) => value + 1)}
+                className="font-semibold text-[#1c1d22] underline underline-offset-[3px] disabled:opacity-50"
+              >
+                {reloading ? "다시 불러오는 중" : "다시 불러오기"}
+              </button>
+            </p>
+          )}
+          {state.status === "ready" && !failed.includes(tabKey) && entries.length === 0 && (
             <p className="py-10 text-center text-[#6a6c76]">
               {q ? "검색 결과가 없습니다." : tab.empty}
             </p>

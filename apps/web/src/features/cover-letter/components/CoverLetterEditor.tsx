@@ -87,7 +87,11 @@ export function CoverLetterEditor() {
     setFresh({ id: letterId === null ? crypto.randomUUID() : fresh.id, seen: letterId });
   // 공고에서 넘어왔고 그 공고·직무로 쓰던 글이 있으면 새로 만들지 않고 이어서 쓴다.
   const lookup = !letterId && jobId && positionId ? `${user?.id ?? ""}:${jobId}:${positionId}` : "";
-  const [found, setFound] = useState<{ key: string; id: string | null } | null>(null);
+  // 조회에 실패하면(failed) 글이 없다고 보지 않는다. 새 글로 열면 입력이 중복 문서로 자동 저장된다.
+  const [found, setFound] = useState<{ key: string; id: string | null; failed?: boolean } | null>(
+    null,
+  );
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   useEffect(() => {
     if (!lookup || status !== "authenticated") return;
     const controller = new AbortController();
@@ -100,10 +104,10 @@ export function CoverLetterEditor() {
         if (!controller.signal.aborted) setFound({ key: lookup, id: latest?.id ?? null });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFound({ key: lookup, id: null });
+        if (!controller.signal.aborted) setFound({ key: lookup, id: null, failed: true });
       });
     return () => controller.abort();
-  }, [lookup, status, jobId, positionId]);
+  }, [lookup, status, jobId, positionId, lookupAttempt]);
   const searching = !!lookup && status === "authenticated" && found?.key !== lookup;
 
   if (status === "loading" || (jobId && fetched.status === "loading") || searching) {
@@ -118,6 +122,25 @@ export function CoverLetterEditor() {
       <LoginGate title="자기소개서 쓰기" demo="apply-check">
         지원 문항에 맞춰 초안을 쓰고 첨삭받을 수 있습니다. 로그인하면 쓴 글이 내 자료에 저장돼요.
       </LoginGate>
+    );
+  if (lookup && found?.key === lookup && found.failed)
+    return (
+      <div className="p-8 text-[13px]">
+        <p role="alert" className="text-[#b0452f]">
+          이 공고로 쓰던 자기소개서가 있는지 확인하지 못했습니다. 같은 글이 두 개 생기지 않도록 새
+          글을 열지 않았습니다.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setFound(null);
+            setLookupAttempt((value) => value + 1);
+          }}
+          className="mt-3 font-semibold underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
+        >
+          다시 확인하기
+        </button>
+      </div>
     );
   if (letterId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(letterId))
     return <p className="p-8 text-[13px] text-[#5c5e68]">올바른 자기소개서 주소가 아닙니다.</p>;

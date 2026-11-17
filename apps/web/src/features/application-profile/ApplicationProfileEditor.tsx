@@ -46,8 +46,21 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
+    // 같은 앱의 링크 이동도 입력 손실 전에 확인한다. 새 창으로 여는 링크는 이 화면이 남으므로 묻지 않는다.
+    const guard = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link || link.getAttribute("target") === "_blank") return;
+      if (!window.confirm("저장하지 않은 내용이 있습니다. 페이지를 이동할까요?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    document.addEventListener("click", guard, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guard, true);
+    };
   }, [state.dirty]);
   // 평점은 글자로 받는다. 둘 다 숫자로 읽힐 때만 평점이 만점보다 큰지 본다.
   const gradeError = (() => {
