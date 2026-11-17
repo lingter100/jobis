@@ -11,7 +11,9 @@ import { cn } from "@/lib/utils";
 import { personalErrorMessage, personalRequest } from "@/features/personal-api";
 import {
   progressCoverage,
+  progressReview,
   progressState,
+  progressStateOf,
   progressSummary,
   RUNNING_STATES,
   type ProgressJob,
@@ -109,6 +111,7 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
   const info = selected ? describe(selected) : null;
   const summary = selected ? progressSummary(selected) : null;
   const state = selected ? progressState(selected) : null;
+  const review = selected ? progressReview(selected) : null;
 
   return (
     <div
@@ -317,10 +320,23 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
             )}
             {[...(selected.rounds ?? [])].reverse().map((round) => (
               <li key={round.sequence}>
-                {round.sequence}차 작업 · {progressState({ ...selected, state: round.state }).label}
+                {round.sequence}차 작업 · {progressStateOf(round.state).label}
               </li>
             ))}
           </ol>
+          {review?.kind === "remaining" && (
+            <div className="mt-5 text-[13px]">
+              <p className="font-medium text-[#a36d23]">직접 채울 칸</p>
+              <ul aria-label="남은 칸" className="mt-2 space-y-1 text-[#5c5e68]">
+                {review.names.map((name, index) => (
+                  <li key={index} className="break-words">
+                    {name}
+                  </li>
+                ))}
+                {review.more > 0 && <li className="text-[#8a8c94]">외 {review.more}개</li>}
+              </ul>
+            </div>
+          )}
           <Link
             href={`${ROUTES.autoApply}/?jobId=${encodeURIComponent(selected.postingId)}&positionId=${encodeURIComponent(selected.positionId)}`}
             className="mt-7 flex min-h-9 items-center justify-center rounded-md border border-[#dededb] px-3 py-2 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4]"
