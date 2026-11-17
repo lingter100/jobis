@@ -26,6 +26,17 @@ node apps/desktop/web-preview/smoke.mjs
 
 ## 실행과 범위
 
+격리된 시험 프로필을 사람이 직접 확인할 때는 `--jobis-local-preview`를 함께 전달한다.
+창이 첫 실행부터 표시되며, 같은 프로필의 로그인·PC 연결 정보를 이어서 사용한다.
+프로필은 임시 폴더 아래 `jobis-native-174-`가 포함된 경로만 허용한다.
+
+```powershell
+& ".\Jobis Web Preview.exe" --jobis-local-preview "--jobis-test-user-data=$env:TEMP\jobis-native-174-local-preview"
+```
+
+이 선택은 API 출처·인증·연결 승인·자동화 권한을 바꾸지 않는다. 인터넷 연결과 개발 API의
+정상 응답이 필요하다. `--jobis-web-smoke`와 Google OAuth 단독 점검은 계속 숨김으로 시작한다.
+
 Google OAuth의 시스템 브라우저 인증과 PC 앱 복귀만 배포 전에 확인하려면 빌드한 exe에
 `--jobis-google-oauth-check`를 전달한다.
 
