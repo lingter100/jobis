@@ -40,6 +40,8 @@ function Connection() {
   const [thisPc, setThisPc] = useState("");
   // 이름을 바꾸는 중인 PC와 입력 중인 이름.
   const [renaming, setRenaming] = useState<{ deviceId: string; label: string } | null>(null);
+  // 연결 해제는 되돌릴 수 없어 한 번 더 확인한 뒤에만 보낸다. 확인을 기다리는 PC.
+  const [revoking, setRevoking] = useState("");
   const online = (devices ?? []).filter((d) => d.online);
   const offline = (devices ?? []).filter((d) => !d.online);
   const refresh = useCallback(
@@ -74,7 +76,7 @@ function Connection() {
   const deviceRow = (d: PcDevice) => (
     <div
       key={d.deviceId}
-      className="flex items-center justify-between gap-3 border-t border-[#f0f0ee] py-2.5"
+      className="flex flex-wrap items-center justify-between gap-3 border-t border-[#f0f0ee] py-2.5"
     >
       {renaming?.deviceId === d.deviceId ? (
         <form
@@ -130,18 +132,46 @@ function Connection() {
           이름 바꾸기
         </button>
       )}
-      <button
-        disabled={busy}
-        className="inline-flex h-8 shrink-0 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-medium text-[#3c3e47] hover:bg-[#f6f6f4] disabled:opacity-40"
-        onClick={() =>
-          void action(
-            () => pcCall(`pc-question-devices/${d.deviceId}/revoke`, {}),
-            "PC 연결을 해제했습니다. 진행 중인 요청도 취소됩니다.",
-          )
-        }
-      >
-        연결 해제
-      </button>
+      {revoking !== d.deviceId && (
+        <button
+          disabled={busy}
+          className="inline-flex h-8 shrink-0 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-medium text-[#3c3e47] hover:bg-[#f6f6f4] disabled:opacity-40"
+          onClick={() => setRevoking(d.deviceId)}
+        >
+          연결 해제
+        </button>
+      )}
+      {revoking === d.deviceId && (
+        <div className="w-full rounded-[7px] border border-[#ecd2c9] bg-[#fbeeea] p-3">
+          <p className="text-[#7a2f1f]">
+            이 PC의 연결을 해제합니다. 이 PC에서 진행 중인 문항 확인·자동 입력·임시 저장 작업도 함께
+            끝나며 되돌릴 수 없습니다. 다시 쓰려면 PC 앱에서 새로 연결해야 합니다.
+          </p>
+          <div className="mt-2.5 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void action(
+                  () => pcCall(`pc-question-devices/${d.deviceId}/revoke`, {}),
+                  "PC 연결을 해제했습니다. 이 PC에서 진행 중이던 작업도 함께 끝냈습니다.",
+                ).then(() => setRevoking(""))
+              }
+              className="inline-flex h-8 flex-1 items-center justify-center rounded-md bg-[#b0452f] font-semibold text-white hover:bg-[#963a27] disabled:opacity-50"
+            >
+              {busy ? "해제하는 중" : "연결 해제"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRevoking("")}
+              className="inline-flex h-8 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] bg-white font-semibold hover:bg-[#f6f6f4] disabled:opacity-50"
+            >
+              취소
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
   return (
