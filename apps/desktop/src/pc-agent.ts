@@ -1,4 +1,5 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { hostname } from "node:os";
 import { questionAdapter, runQuestionTask } from "../../../services/runner/src/question-adapters.ts";
 import { AgentClient } from "./agent-client.mjs";
 import { clearRevokedConnection } from "./connection-revocation.mjs";
@@ -34,6 +35,11 @@ import { createAutomationPreview } from './automation-preview.mjs';
 import { createAutomationInteraction } from './automation-interaction.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
+/** 연결할 때 등록하는 PC 이름. 컴퓨터 이름에서 제어 문자를 빼고 64자로 자른다. 읽지 못하면 예전 이름을 쓴다. */
+export function pcDeviceLabel(name:string=hostname()){
+  const value=[...String(name??"")].filter(ch=>ch.charCodeAt(0)>=32&&ch.charCodeAt(0)!==127).join("").trim().slice(0,64);
+  return value||"Windows PC";
+}
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
 type Job={jobId:string;applicationId:string;requestId:string;applicationUrl:string;adapterId:string;includeAuthenticated:boolean;
   generation:number;leaseToken:string;expiresAt:string;ownerId:string};
@@ -73,7 +79,8 @@ export class PcAgent {
     if(!owner)throw new Error("PC_APP_SIGNIN_REQUIRED");
     if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
   }
-  status(){return {...this.statusValue};}
+  // 기기 번호는 화면이 PC 목록에서 "이 PC"를 가려 기본으로 고르는 데만 쓴다. 자격 증명은 내보내지 않는다.
+  status(){return {...this.statusValue,deviceId:this.device?.deviceId??""};}
   needsInput(){const value=this.needsInputValue;return value?{jobId:value.jobId,items:value.items.map((item:any)=>({...item})),
     ...(value.recalled?{recalled:{labels:[...value.recalled.labels],at:value.recalled.at}}:{}),
     ...(value.skipped?{skipped:{labels:[...value.skipped.labels],at:value.skipped.at}}:{})}:null;}
@@ -109,7 +116,8 @@ export class PcAgent {
     // 5초마다 도는 상태 확인과 겹치면 실패시키지 않고 그 확인이 끝나기를 기다린다.
     if(this.cycling&&this.cycleIdle)await this.cycleIdle;
     if(this.device||this.cycling)throw new Error("PC_CONNECTION_EXISTS");
-    this.device=await this.client.begin("Windows PC");
+    // 연결된 PC가 모두 "Windows PC"로 보여 구분할 수 없었다. 컴퓨터 이름을 기본 이름으로 쓰고, 사용자는 화면에서 바꿀 수 있다.
+    this.device=await this.client.begin(pcDeviceLabel());
     try{await this.store.write("device",this.device);}catch{this.device=null;throw new Error("PC_SESSION_STORAGE_FAILED");}
     this.statusValue.connectionCode=this.device!.connectionCode;
     this.publish("pairing","연결 코드를 만들었어요. 계정 승인을 기다리고 있어요.");this.schedule(0);

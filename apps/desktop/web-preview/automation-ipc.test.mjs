@@ -23,7 +23,7 @@ test("같은 출처라도 iframe·다른 창·추가 인자는 거부", () => {
 });
 test("내부 자격과 세션은 공개 상태에서 제외", () => {
   const result = publicAutomationState({status: () => ({state: "ready", credential: "secret", storageState: {cookies: ["private"]}})});
-  assert.deepEqual(Object.keys(result), ["state", "message", "connectionCode", "ownerId", "lastJob"]);
+  assert.deepEqual(Object.keys(result), ["state", "message", "connectionCode", "ownerId", "lastJob", "deviceId"]);
   assert.equal(JSON.stringify(result).includes("secret"), false);
 });
 test("기기 연결은 서버 로그인 확인 뒤에만 실행하고 종료 시 처리기 해제", async () => {
