@@ -330,3 +330,4 @@
 | [EXP-0189 · cicd-web-cache](experiments/0189-cicd-web-cache-and-docs-skip.md) | CI 웹 SHA 계층 분리와 문서 변경 배포 생략 | infra | 완료 |
 | [EXP-0190](experiments/0190-cicd-four-improvements.md) | CI CD 네 가지 개선의 격리 검증 | infra | 완료 |
 | [EXP-0191](experiments/0191-start-progress-develop-integration.md) | 지원 시작과 최신 develop 통합 회귀 검증 | web | 완료 |
+| [EXP-0192](experiments/0192-application-progress-accordion.md) | 지원중 7단계 펼침 화면 회귀 검증 | web | 완료 |
