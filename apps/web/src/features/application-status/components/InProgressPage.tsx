@@ -77,6 +77,8 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
         "POST",
         { expectedOwnerId: ownerId, outcome },
       );
+      // 이 PC 앱이 그 지원서 창을 보관하고 있으면 함께 닫아 다음 작업을 받을 수 있게 한다. 실패해도 닫기는 끝난 것이다.
+      await window.jobisAutomation?.closeGeneric?.(job.id).catch(() => {});
       setClosing(null);
       refresh();
     } catch (reason) {

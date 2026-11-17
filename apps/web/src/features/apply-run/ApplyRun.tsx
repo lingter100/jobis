@@ -25,6 +25,7 @@ import { coverLetterApi, type StoredDraft } from "@/features/cover-letter/api";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
 import { useJobPostings } from "@/features/job-posting/api";
 import { personalRequest } from "@/features/personal-api";
+import { desktopHoldsUnsavedForm, HELD_FORM_MESSAGE } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 
 /**
@@ -191,6 +192,11 @@ function Run({ ownerId }: { ownerId: string }) {
           "check",
           "/pc-connect/",
         );
+        return;
+      }
+      // 앱이 미저장 지원서 화면을 보관하는 동안에는 새 작업을 받지 않는다. 문항 확인이 대기만 하다 끝나지 않게 먼저 알린다.
+      if (await desktopHoldsUnsavedForm()) {
+        say("pc", "wait", HELD_FORM_MESSAGE, "check", `${ROUTES.inProgress}/`);
         return;
       }
       mark("pc", "done", `${device.label} · 온라인`);
