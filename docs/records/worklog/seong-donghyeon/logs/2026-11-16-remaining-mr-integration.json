@@ -1,0 +1,43 @@
+{
+  "issue": "S15P31B103-411",
+  "authorization": "최신 사용자 지시: 남은 MR 변경을 통합한 새 MR만 생성, develop/master 병합 및 자동 병합 금지",
+  "baseRevision": "8cb038beb96c5b868925da2318c425002af5e5d0",
+  "alreadyMergedBeforeScopeChange": {
+    "mr": 329,
+    "mergedAtKst": "2026-11-16T17:24:39+09:00",
+    "mergeRevision": "8cb038beb96c5b868925da2318c425002af5e5d0"
+  },
+  "integratedSources": [
+    {"mr": 337, "revision": "f8618f707210ad224aced5376a3b84a1b361e3ae"},
+    {"mr": 331, "revision": "3930896463c15d268a39eed4219437c3b261da3f"},
+    {"mr": 339, "revision": "2b39c20abccef35832a0367cb73846447110b63a"}
+  ],
+  "sourceHistoryIncluded": true,
+  "codePreservation": {
+    "comparisonRevision": "f8618f707210ad224aced5376a3b84a1b361e3ae",
+    "newChangesUnderAppsServicesInfra": [],
+    "note": "기존 MR337의 이관 도구·테스트는 develop 대비 새 파일로 포함되지만 이번 통합에서 실행 코드를 수정하지 않았다."
+  },
+  "documents": {
+    "resolvedPaths": ["docs/records/README.md", "docs/records/worklog/seong-donghyeon/2026-11-16.md"],
+    "databaseExperiment": "EXP-0189",
+    "preservedAiExperiments": ["EXP-0187", "EXP-0188"],
+    "relativeLinksChecked": 318,
+    "uniqueRecordIds": 272,
+    "conflictMarkers": 0,
+    "preservedOriginalWorklogEntries": 27
+  },
+  "regressions": {
+    "environment": "로컬 Docker Linux, Python 3.12.16, cryptography 41.0.7, 저장소 읽기 전용 바인드, --rm 임시 컨테이너",
+    "imageDigest": "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b",
+    "careerCommand": "python -m unittest discover -s infra/deploy -p 'test_career_*.py'",
+    "careerTests": 58,
+    "databaseCommand": "python -m unittest discover -s infra/deploy -p 'test_database_*.py'",
+    "databaseTests": 20,
+    "totalPassed": 78,
+    "initialAttempt": "임시 /tmp의 실행 권한으로 cryptography native module이 failed to map segment from shared object 오류를 냈다. 코드 변경 없이 테스트 컨테이너 tmpfs에 exec를 명시한 뒤 동일 코드의 78건이 통과했다.",
+    "limit": "합성 단위 회귀이며 실제 개발/운영 DB 변경·복원이나 외부 지원서 입력·저장·접수 검증이 아니다."
+  },
+  "pendingRealVerification": "Jira399의 전체 지원 입력·저장 검증은 진행 중으로 유지하며 MR331의 실패·미확인 기록을 완료 기능으로 바꾸지 않는다.",
+  "delivery": "검토 브랜치 push와 새 develop 대상 MR 생성만 수행. 기존 MR 상태 변경·Draft 해제·종료·병합, 자동 병합 설정, 배포·DB 이관은 수행하지 않는다."
+}

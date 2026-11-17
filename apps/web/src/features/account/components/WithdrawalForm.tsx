@@ -130,7 +130,7 @@ export function WithdrawalForm() {
     <AccountSecurityCard title="회원 탈퇴">
       <div className="space-y-1.5 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-3 text-[13px] leading-6 text-[#b0452f]">
         <p>
-          경험·자소서·지원용 이력·자동 입력 기록·즐겨찾기·알림·지원 양식·첨부 원본과 로그인 연결을
+          경험·자소서·지원용 이력·자동 입력 기록·관심 공고·알림·지원 양식·첨부 원본과 로그인 연결을
           삭제합니다.
         </p>
         <p>문의는 바로 삭제하지 않고 ‘회원 탈퇴’로 종료한 뒤 30일 뒤 삭제합니다.</p>

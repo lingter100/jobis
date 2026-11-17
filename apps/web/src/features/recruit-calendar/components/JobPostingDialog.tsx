@@ -13,7 +13,7 @@ import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { PositionContent } from "@/features/job-posting/components/PostingContent";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 import { toDateKey, WEEKDAY_NAMES_KO } from "@/features/recruit-calendar/calendar";
-import { formatDateTime, formatDday } from "@/lib/date";
+import { formatDateTime, formatDday, formatMonthDay } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 /** 직무 목록에서 처음에 보여 줄 줄 수 */
@@ -252,14 +252,11 @@ function formatPeriod(posting: JobPosting) {
 }
 
 function formatDay(iso: string) {
+  // 마감 시각(formatDateTime)과 같은 "2026년 11월 16일" 꼴로 맞춘다.
   const key = toDateKey(iso);
+  const [year, month, day] = key.split("-").map(Number);
   const weekday = WEEKDAY_NAMES_KO[new Date(`${key}T00:00:00Z`).getUTCDay()];
-  return `${key.replaceAll("-", ".")}(${weekday})`;
-}
-
-function formatMonthDay(iso: string) {
-  const [, month, day] = toDateKey(iso).split("-");
-  return `${month}.${day}`;
+  return `${year}년 ${month}월 ${day}일(${weekday})`;
 }
 
 function NavArrow({

@@ -20,8 +20,16 @@ import { CompanyInsights } from "@/features/company/components/CompanyInsights";
 import { CompanyBrand } from "@/features/company/components/CompanyBrand";
 import { useCompanies, type Company } from "@/features/company/api";
 import { useJobPostings } from "@/features/job-posting/api";
+import { formatDateTime } from "@/lib/date";
 
-const suggestions = ["삼성전자", "현대자동차", "네이버", "카카오", "엘지전자"];
+// keyword: 기업 자료의 법인명으로 찾는다. label: 화면에는 아래 목록과 같은 이름으로 보인다.
+const suggestions = [
+  { label: "삼성전자", keyword: "삼성전자" },
+  { label: "현대자동차", keyword: "현대자동차" },
+  { label: "네이버", keyword: "네이버" },
+  { label: "카카오", keyword: "카카오" },
+  { label: "LG전자", keyword: "엘지전자" },
+];
 const tones = ["bg-[#f1f1ee] text-[#1c1d22]", "bg-[#f6f6f4] text-[#5c5e68]"];
 
 function dateLabel(value: string | null) {
@@ -42,6 +50,12 @@ export function CompanyExplorer() {
   const [searchPage, setSearchPage] = useState(1);
   const searchState = useCompanies(keyword || null, searchPage, revision);
   const previewState = keyword ? searchState : state;
+  // "기업 바로 찾아보기"에 이미 나온 기업은 아래 목록에서 다시 보이지 않게 뺀다.
+  const quickIds = new Set(
+    state.status === "ready" ? state.data.quickItems?.map((company) => company.id) : [],
+  );
+  const moreItems =
+    state.status === "ready" ? state.data.items.filter((company) => !quickIds.has(company.id)) : [];
   function search(value: string) {
     const next = value.trim();
     if (next.length < 2) {
@@ -97,13 +111,13 @@ export function CompanyExplorer() {
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
             <span className="mr-1 text-[#8a8c95]">바로 검색</span>
-            {suggestions.map((name) => (
+            {suggestions.map(({ label, keyword: name }) => (
               <button
                 key={name}
                 onClick={() => search(name)}
                 className="rounded-full border border-[#e2e2de] px-3 py-1 text-[#5c5e68] hover:border-[#c9c9c4] hover:bg-[#f6f6f4] hover:text-[#1c1d22]"
               >
-                {name}
+                {label}
               </button>
             ))}
           </div>
@@ -292,7 +306,7 @@ export function CompanyExplorer() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-3 gap-0 overflow-hidden rounded border border-[#ececea] bg-white sm:grid-cols-4 md:grid-cols-8">
-                    {state.data.items.map((company, index) => (
+                    {moreItems.map((company, index) => (
                       <CompanyCard
                         key={`${company.id}:${company.updatedAt}`}
                         company={company}
@@ -461,7 +475,7 @@ function CompanyJobs({ company }: { company: Company }) {
             const schedule = posting.isRolling
               ? "수시채용 · 원문에서 마감 확인"
               : Number.isFinite(ends)
-                ? new Date(ends).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + " 마감"
+                ? `${formatDateTime(posting.endAt)} 마감`
                 : "마감일 확인 필요";
             return (
               <li key={posting.id} className="py-3">

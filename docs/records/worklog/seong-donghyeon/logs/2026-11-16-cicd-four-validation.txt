@@ -1,0 +1,20 @@
+2026-11-16 S15P31B103-416 네 가지 CI/CD 개선 검증 요약
+기준:develop8cb038be,413검증2ccbd043재사용
+웹:EXP0189동일소스SHA변경21.9928404→2.4539096s,88.84%(이전로컬측정)
+API38개 기준:벽시계31.3366658s,Maven22.544s,컨텍스트4개,실패0
+API38개 변경:벽시계27.2789969s,Maven18.259s,컨텍스트1개,실패0
+Maven19.01%,벽시계12.95% 감소;전체949개개선율로확대하지않음
+최초전체949개:6실패,0오류,0skip
+원본develop멤버십22개:같은6실패재현
+합성목표metadata679→665정정후전체949개:실패0,오류0,skip0,jar repackage통과
+최종전체벽시계236.3847329s,Maven03:46min
+Linux인프라33개:0.870s,OK
+Linux앱19개:0.393s,OK
+기존모의배포/백업/복원과Bash문법검사통과
+Jenkinsfile/Jenkinsfile.verify:Jenkinsfile successfully validated.
+동일Jenkinsclasspath:알림·중단·문서·검증기준·비동기예약·EXE재사용분기통과
+등록스크립트parse통과,실행안함;pipeline-build-step active읽기확인
+상태API:mock전송과리디렉션차단검사만수행
+원격job등록·빌드예약·실제알림/상태전송·병합·배포·DB변경없음
+Docker읽기전용target오류는소스를/source로읽기전용,/work로복사하는동일조건으로수정
+초기CP949편집호출·PowerShellglob오류는파일변경전에중단하고명시UTF8·개별경로로수정

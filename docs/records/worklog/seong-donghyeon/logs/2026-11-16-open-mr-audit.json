@@ -1,0 +1,72 @@
+{
+  "issue": "S15P31B103-410",
+  "checkedAtKst": "2026-11-16T17:10:31+09:00",
+  "developRevision": "74d352fd11b8076ecd944c8c2c0c4d2c5d67c6fc",
+  "scope": "현재 사용자 명의의 열린 MR 4개 원인 점검과 해결 방법 안내",
+  "method": "원격 fetch, GitLab MR 메타데이터·본문·프로젝트 설정 및 읽기 전용 git merge-tree --write-tree --name-only 대조",
+  "projectSettings": {
+    "onlyAllowMergeIfPipelineSucceeds": false,
+    "onlyAllowMergeIfAllDiscussionsAreResolved": false,
+    "mergeMethod": "merge"
+  },
+  "mergeRequests": [
+    {
+      "iid": 339,
+      "revision": "459eb17ce74d496b8b4d3fb2f8e2829c082a972f",
+      "state": "mergeable",
+      "draft": false,
+      "mergeTreeExitCode": 0,
+      "conflicts": [],
+      "cause": "기술적 차단 없음. 문서만 병합해 새 개발 배포가 시작되는 일을 줄이려는 작성 당시 판단으로 열어둠. 필수 규칙은 아님.",
+      "solution": "실행 코드 변경이 없는 기록 MR로서 본문과 변경 내용을 확인해 병합할 수 있음. 이번 점검 결과는 같은 MR에 후속 기록으로 추가함."
+    },
+    {
+      "iid": 337,
+      "revision": "09c764cf1b637722a027e7e4ac6339080486f633",
+      "state": "conflict",
+      "draft": false,
+      "mergeTreeExitCode": 1,
+      "conflicts": ["docs/records/README.md"],
+      "cause": "DB 동반 이관 기록과 이미 develop에 들어간 AI 전환 기록이 모두 EXP-0187을 사용함. 현재 develop에는 EXP-0188까지 존재함.",
+      "solution": "최신 develop을 작업 브랜치에 merge하고 DB 이관 실험을 반영 시점의 다음 빈 번호로 재배정한다. 파일명·제목·목록·저장/복구 문서·TS-0117·작업 일지·MR 본문 참조를 함께 갱신하고 두 실험을 모두 보존한다. 관련 첨부/DB 승격 회귀와 문서 참조를 검증한 뒤 push하여 충돌 해소를 확인한다.",
+      "limit": "실제 운영 이관 및 Jira405 완료와 도구 코드의 develop 병합은 별개다. 병합 검증을 이유로 운영 DB 교체를 다시 실행하지 않는다."
+    },
+    {
+      "iid": 329,
+      "revision": "1506dbb726550b0f873f37d8ac6198bc65c37ca9",
+      "state": "conflict",
+      "draft": false,
+      "mergeTreeExitCode": 1,
+      "conflicts": [
+        "docs/records/README.md",
+        "docs/records/worklog/seong-donghyeon/2026-11-16.md"
+      ],
+      "cause": "문서 MR을 의도적으로 열어둔 뒤 develop에 새 TS/EXP 목록과 같은 날짜 일지가 추가됐다. 기존 TS-0114 해결·EXP-0184 완료 갱신과 같은 위치에서 겹침.",
+      "solution": "최신 develop을 merge하고 TS-0114 해결·EXP-0184 완료 상태 갱신과 후속 TS/EXP 항목을 모두 보존한다. 날짜 일지 양쪽 항목을 빠짐없이 합쳐 시각순으로 정리하고 JSON·상대 링크·diff를 검증한 뒤 push한다.",
+      "limit": "실제 보관 정책 코드는 MR328에서 이미 병합됐다. 이 MR의 충돌은 해당 기능 미구현이나 현재 CI 실패를 뜻하지 않는다."
+    },
+    {
+      "iid": 331,
+      "revision": "3930896463c15d268a39eed4219437c3b261da3f",
+      "state": "draft_status",
+      "draft": true,
+      "mergeTreeExitCode": 1,
+      "conflicts": [
+        "docs/records/README.md",
+        "docs/records/worklog/seong-donghyeon/2026-11-16.md"
+      ],
+      "cause": "실제 지원 입력·저장 등 후속 검증이 미완료여서 Draft이며 같은 기록 목록·일지 충돌도 존재함. Jira399는 진행 중.",
+      "solution": "최신 develop을 merge해 TS-0115와 기존 TS-0116 및 양쪽 일지를 보존한다. 로그인 수정 MR332 병합과 확인된 결과를 본문에 반영한다. 확인된 실패·미확인 범위를 남기는 기록 MR로 범위를 확정하면 Draft를 해제해 문서부터 병합할 수 있고, 남은 실검증은 Jira399에서 계속한다. 전체 검증 완료를 이 MR의 조건으로 유지한다면 그 증거가 확보될 때까지 Draft를 유지한다.",
+      "limit": "로그인 수정 MR332는 2026-11-16 14:09:43에 f185da17로 병합됐으며 Jira400은 완료다. 이를 전체 입력·저장·최종 접수 성공으로 해석하지 않는다. 최종 제출을 새로 실행하는 일은 이 점검 범위에 포함하지 않는다."
+    }
+  ],
+  "sharedFinding": "4개 모두 차단 논의는 해결된 상태이고 MR head_pipeline은 null이다. 조회한 직접 차단 사유는 conflict·draft_status이며 MR339는 mergeable이다. 이를 CI 실패나 팀원 승인 부족으로 분류하지 않는다.",
+  "recommendedOrder": [
+    "MR329의 문서 충돌과 완료 기록을 먼저 정리",
+    "MR337의 실험 번호 중복을 해결하고 도구 회귀 검증 후 반영",
+    "최신 develop을 반영해 MR339의 진단 기록 반영",
+    "MR331은 기록 공유와 남은 실검증의 범위를 정한 뒤 처리"
+  ],
+  "actionsNotPerformed": ["타 MR 충돌 수정", "Draft 해제", "타 MR 병합", "개발·운영 신규 배포", "DB 변경"],
+  "recordPolicy": "새 미병합 기록 MR을 만들지 않고 기존 진단 기록 MR339에 점검 결과를 추가한다."
+}

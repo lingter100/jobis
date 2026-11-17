@@ -12,25 +12,18 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { CommunityApiError, communityApi } from "@/features/community/api";
 import { TopicInput } from "@/features/community/components/TopicInput";
 import { COMMUNITY_LIMITS } from "@/features/community/constants";
-import type { CommunityPostType } from "@/features/community/types";
 import { cn } from "@/lib/utils";
 
 type FieldErrors = Partial<Record<"title" | "body" | "options" | "topicName", string>>;
 
 type PollOption = { key: number; value: string };
 
-const TYPE_OPTIONS: { value: CommunityPostType; label: string }[] = [
-  { value: "NORMAL", label: "글" },
-  { value: "POLL", label: "투표" },
-];
-
-/** 서버와 같은 기준으로 먼저 확인한다. 서버 검사가 최종 기준이다. */
-function validate(type: CommunityPostType, title: string, body: string, options: string[]) {
+/** 서버와 같은 기준으로 먼저 확인한다. 서버 검사가 최종 기준이다. 투표를 넣은 글은 본문을 비워도 된다. */
+function validate(hasPoll: boolean, title: string, body: string, options: string[]) {
   const errors: FieldErrors = {};
-  if (!title.trim())
-    errors.title = type === "POLL" ? "질문을 입력해 주세요." : "제목을 입력해 주세요.";
-  if (type === "NORMAL" && !body.trim()) errors.body = "본문을 입력해 주세요.";
-  if (type === "POLL") {
+  if (!title.trim()) errors.title = "제목을 입력해 주세요.";
+  if (!hasPoll && !body.trim()) errors.body = "본문을 입력해 주세요.";
+  if (hasPoll) {
     const labels = options.map((option) => option.trim());
     if (labels.some((label) => !label)) {
       errors.options = "비어 있는 선택지를 채우거나 지워 주세요.";
@@ -47,7 +40,7 @@ function parseTopicId(value: string | null) {
 }
 
 /**
- * 커뮤니티 글쓰기: 글 / 투표 선택, 투표 선택지 2~5개, 주제(선택). 작성 후 최신순 피드로 이동한다.
+ * 커뮤니티 글쓰기: 제목·본문에 투표(선택지 2~5개)를 넣을 수 있고, 주제는 선택이다. 작성 후 최신순 피드로 이동한다.
  * 주제별 목록의 "이 주제로 글쓰기"(?topic=)로 들어오면 그 주제를 미리 채운다.
  */
 export function CommunityWriteForm() {
@@ -56,7 +49,7 @@ export function CommunityWriteForm() {
   const presetTopicId = parseTopicId(searchParams.get("topic"));
   const { status } = useAuth();
   const [topicName, setTopicName] = useState<string | null>(null);
-  const [type, setType] = useState<CommunityPostType>("NORMAL");
+  const [hasPoll, setHasPoll] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [options, setOptions] = useState<PollOption[]>([
@@ -106,7 +99,6 @@ export function CommunityWriteForm() {
     );
   }
 
-  const isPoll = type === "POLL";
   const canAddOption = options.length < COMMUNITY_LIMITS.pollOptionMax;
   const canRemoveOption = options.length > COMMUNITY_LIMITS.pollOptionMin;
 
@@ -131,7 +123,7 @@ export function CommunityWriteForm() {
     event.preventDefault();
     if (submitting) return;
     const labels = options.map((option) => option.value);
-    const nextErrors = validate(type, title, body, labels);
+    const nextErrors = validate(hasPoll, title, body, labels);
     setErrors(nextErrors);
     setFormError(null);
     if (Object.keys(nextErrors).length > 0) return;
@@ -139,10 +131,10 @@ export function CommunityWriteForm() {
     setSubmitting(true);
     try {
       await communityApi.createPost({
-        type,
+        type: hasPoll ? "POLL" : "NORMAL",
         title: title.trim(),
         body: body.trim(),
-        ...(isPoll ? { options: labels.map((label) => label.trim()) } : {}),
+        ...(hasPoll ? { options: labels.map((label) => label.trim()) } : {}),
         ...(topicName ? { topicName } : {}),
       });
       router.push(ROUTES.communityLatest);
@@ -180,31 +172,6 @@ export function CommunityWriteForm() {
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
       <h2 className="text-[15px] font-semibold text-[#1c1d22]">글쓰기</h2>
 
-      <div role="group" aria-label="글 종류" className="flex gap-0.5">
-        {TYPE_OPTIONS.map((option) => {
-          const selected = option.value === type;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => {
-                setType(option.value);
-                setErrors({});
-              }}
-              className={cn(
-                "inline-flex h-8 items-center rounded-[5px] px-2.5 text-[13px] font-medium",
-                selected
-                  ? "bg-[#ececea] font-semibold text-[#1c1d22]"
-                  : "text-[#5c5e68] hover:bg-[#f4f4f2]",
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
-
       <TopicInput
         value={topicName}
         onChange={(name) => {
@@ -216,7 +183,7 @@ export function CommunityWriteForm() {
 
       <Field
         id="community-title"
-        label={isPoll ? "질문" : "제목"}
+        label="제목"
         error={errors.title}
         count={`${title.length}/${COMMUNITY_LIMITS.titleMax}`}
       >
@@ -225,21 +192,52 @@ export function CommunityWriteForm() {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           maxLength={COMMUNITY_LIMITS.titleMax}
-          placeholder={isPoll ? "무엇을 물어볼까요?" : "제목을 입력해 주세요."}
+          placeholder="제목을 입력해 주세요."
           aria-invalid={Boolean(errors.title)}
           aria-describedby={errors.title ? "community-title-error" : undefined}
           className="h-9"
         />
       </Field>
 
-      {isPoll && (
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-[13px] font-medium text-[#5c5e68]">
-            선택지{" "}
-            <span className="font-normal text-[#8a8c95]">
-              ({COMMUNITY_LIMITS.pollOptionMin}~{COMMUNITY_LIMITS.pollOptionMax}개)
+      <Field
+        id="community-body"
+        label={hasPoll ? "본문 (선택)" : "본문"}
+        error={errors.body}
+        count={`${body.length.toLocaleString("ko-KR")}/${COMMUNITY_LIMITS.bodyMax.toLocaleString("ko-KR")}`}
+      >
+        <Textarea
+          id="community-body"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          maxLength={COMMUNITY_LIMITS.bodyMax}
+          placeholder="무슨 이야기를 나누고 싶은가요?"
+          aria-invalid={Boolean(errors.body)}
+          aria-describedby={errors.body ? "community-body-error" : undefined}
+          className={cn("[field-sizing:fixed] resize-y", hasPoll ? "min-h-40" : "min-h-72")}
+        />
+      </Field>
+
+      {hasPoll ? (
+        <div role="group" aria-labelledby="community-poll-label" className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-2 text-[13px] font-medium text-[#5c5e68]">
+            <span id="community-poll-label">
+              투표 선택지{" "}
+              <span className="font-normal text-[#8a8c95]">
+                ({COMMUNITY_LIMITS.pollOptionMin}~{COMMUNITY_LIMITS.pollOptionMax}개) · 제목이 투표
+                질문으로 보여요
+              </span>
             </span>
-          </legend>
+            <button
+              type="button"
+              onClick={() => {
+                setHasPoll(false);
+                setErrors((prev) => ({ ...prev, options: undefined }));
+              }}
+              className="shrink-0 rounded-[5px] px-2 py-1 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f4f4f2]"
+            >
+              투표 빼기
+            </button>
+          </div>
           {options.map((option, index) => (
             <div key={option.key} className="flex items-center gap-2">
               <Input
@@ -278,28 +276,20 @@ export function CommunityWriteForm() {
               {errors.options}
             </p>
           )}
-        </fieldset>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setHasPoll(true);
+            setErrors((prev) => ({ ...prev, body: undefined }));
+          }}
+          className="inline-flex h-9 items-center justify-center gap-1.5 self-start rounded-md border border-dashed border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
+        >
+          <Plus aria-hidden className="size-4" />
+          투표 넣기
+        </button>
       )}
-
-      <Field
-        id="community-body"
-        label={isPoll ? "설명 (선택)" : "본문"}
-        error={errors.body}
-        count={`${body.length.toLocaleString("ko-KR")}/${COMMUNITY_LIMITS.bodyMax.toLocaleString("ko-KR")}`}
-      >
-        <Textarea
-          id="community-body"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          maxLength={COMMUNITY_LIMITS.bodyMax}
-          placeholder={
-            isPoll ? "투표에 대한 설명을 덧붙일 수 있어요." : "무슨 이야기를 나누고 싶은가요?"
-          }
-          aria-invalid={Boolean(errors.body)}
-          aria-describedby={errors.body ? "community-body-error" : undefined}
-          className={cn("[field-sizing:fixed] resize-y", isPoll ? "min-h-28" : "min-h-72")}
-        />
-      </Field>
 
       <p className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
         등록한 글은 수정할 수 없어요. 삭제하면 다른 사람에게 보이지 않고 되돌릴 수 없어요. 작성자는

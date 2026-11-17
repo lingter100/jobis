@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PageHead } from "@/components/layout/PageHead";
 import { LoginGate } from "@/features/application-status/components/LoginGate";
 import { useAuth } from "@/features/auth/components/AuthProvider";
-import { pcCall, pcDevices, type PcDevice } from "./pc-api";
+import { PC_DEVICE_MAX, pcCall, pcDevices, type PcDevice } from "./pc-api";
 import { LocalAutomationPanel } from "@/features/auto-apply/components/LocalAutomationPanel";
 import { DesktopAppStatus } from "@/features/auto-apply/components/DesktopAppStatus";
 import { useIsDesktop } from "@/lib/desktop";
@@ -20,38 +20,40 @@ export function PcConnectionPage() {
 }
 function Connection() {
   const desktop = useIsDesktop();
-  const [devices, setDevices] = useState<PcDevice[]>([]);
-  const [message, setMessage] = useState("");
+  // 목록을 한 번도 받지 못한 동안에는 "없음"이나 개수를 보여 주지 않는다.
+  const [devices, setDevices] = useState<PcDevice[] | null>(null);
+  // 목록을 받지 못한 이유와, 해제 같은 조작의 결과를 따로 보여 준다.
+  const [listError, setListError] = useState("");
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // 꺼진 PC는 접어 둔다. 잃어버리거나 안 쓰는 PC를 끊을 수 있게 펼치면 연결 해제를 그대로 쓸 수 있다.
   const [showOffline, setShowOffline] = useState(false);
-  const online = devices.filter((d) => d.online);
-  const offline = devices.filter((d) => !d.online);
+  const online = (devices ?? []).filter((d) => d.online);
+  const offline = (devices ?? []).filter((d) => !d.online);
+  const refresh = useCallback(
+    () =>
+      pcDevices().then(
+        (v) => {
+          setDevices(v);
+          setListError("");
+        },
+        (e) => setListError(e instanceof Error ? e.message : "연결된 PC를 확인하지 못했어요."),
+      ),
+    [],
+  );
   useEffect(() => {
-    let active = true;
-    const refresh = () =>
-      pcDevices()
-        .then((v) => {
-          if (active) setDevices(v);
-        })
-        .catch((e) => {
-          if (active) setMessage(e.message);
-        });
     void refresh();
     const timer = setInterval(() => void refresh(), 10000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
+    return () => clearInterval(timer);
+  }, [refresh]);
   async function action(work: () => Promise<unknown>, success: string) {
     setBusy(true);
     try {
       await work();
-      setMessage(success);
-      setDevices(await pcDevices());
+      setResult({ ok: true, text: success });
+      await refresh();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "PC 연결을 확인해 주세요.");
+      setResult({ ok: false, text: e instanceof Error ? e.message : "PC 연결을 확인해 주세요." });
     } finally {
       setBusy(false);
     }
@@ -89,20 +91,47 @@ function Connection() {
         <h2 className="pt-5 text-[15px] font-semibold">문항 확인용 PC 연결</h2>
         {/* 작업은 모두 PC 앱에서 한다(ADR-0162). 브라우저에서는 앱 다운로드만 안내하고, 연결 코드로 짝짓는 흐름은 두지 않는다. */}
         <DesktopAppStatus isDesktop={desktop} />
-        {desktop && <LocalAutomationPanel />}
-        {message && (
-          <p
-            role="status"
-            className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[#5c5e68]"
-          >
-            {message}
-          </p>
+        {desktop && (
+          <LocalAutomationPanel
+            onChanged={() => void refresh()}
+            // 5대가 꽉 차면 무엇을 해제할지 바로 보이도록 꺼진 PC도 펼친다.
+            onDeviceLimit={() => setShowOffline(true)}
+          />
         )}
         <section className="border-t border-[#f0f0ee] pt-5">
-          <h2 className="mb-2 text-[13px] font-semibold text-[#5c5e68]">연결된 PC</h2>
-          {!devices.length && (
+          <h2 className="mb-2 text-[13px] font-semibold text-[#5c5e68]">
+            연결된 PC
+            {devices && (
+              <span className="ml-1.5 font-normal tabular-nums">
+                {devices.length}/{PC_DEVICE_MAX}대
+              </span>
+            )}
+          </h2>
+          {result && (
+            <p
+              role={result.ok ? "status" : "alert"}
+              className={
+                result.ok
+                  ? "mb-2 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[#5c5e68]"
+                  : "mb-2 rounded-md bg-[#fbeeea] px-3.5 py-2 text-[#b0452f]"
+              }
+            >
+              {result.text}
+            </p>
+          )}
+          {listError && (
+            <p role="alert" className="mb-2 rounded-md bg-[#fbeeea] px-3.5 py-2 text-[#b0452f]">
+              {listError}
+            </p>
+          )}
+          {!devices && !listError && (
+            <p role="status" className="text-[#5c5e68]">
+              연결된 PC를 확인하고 있어요.
+            </p>
+          )}
+          {devices?.length === 0 && (
             <p className="text-[#5c5e68]">
-              연결된 PC가 없습니다. PC 앱에서 ‘이 PC 연결하기’를 눌러 주세요.
+              연결된 PC가 없습니다. PC 앱에서 ‘이 앱을 내 계정에 연결’을 눌러 주세요.
             </p>
           )}
           {online.map((d) => deviceRow(d))}
@@ -123,7 +152,7 @@ function Connection() {
         </section>
         <p className="text-xs leading-5 text-[#8a8c95]">
           채용 사이트 로그인 정보는 PC에 보호 보관합니다. 연결은 30일 후 만료되며, 앱이 꺼져 있으면
-          수집 요청은 대기합니다. 현재 문항 자동 수집 대상은 LG Careers입니다.
+          수집 요청은 대기합니다.
         </p>
       </div>
     </main>

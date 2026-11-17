@@ -13,10 +13,10 @@ import { formatDateTime } from "@/lib/date";
 export function FavoritesView() {
   const state = useFavorites();
   if (state.authStatus === "guest")
-    return <LoginGate title="담은 공고">로그인하면 저장한 공고를 볼 수 있어요.</LoginGate>;
+    return <LoginGate title="관심 공고">로그인하면 저장한 공고를 볼 수 있어요.</LoginGate>;
   return (
     <section className="flex min-h-dvh min-w-0 flex-1 flex-col bg-white pb-4 text-[#1c1d22]">
-      <PageHead title="담은 공고">
+      <PageHead title="관심 공고">
         <button
           className="text-[13px] text-[#5c5e68] hover:text-[#1c1d22] disabled:opacity-40"
           onClick={() => void state.refresh()}
@@ -26,16 +26,16 @@ export function FavoritesView() {
         </button>
       </PageHead>
       <div className="px-5 pt-4 pb-3">
-        <h2 className="text-[15px] font-semibold">즐겨찾기한 공고</h2>
+        <h2 className="text-[15px] font-semibold">관심 공고</h2>
         <p className="mt-1 text-[13px] text-[#5c5e68]">
-          즐겨찾기한 공고는 마감 3일 전에 알림으로 알려 드려요. 수시·마감 미정 공고는 알림이 없어요.
+          관심 공고는 마감 3일 전에 알림으로 알려 드려요. 수시·마감 미정 공고는 알림이 없어요.
         </p>
       </div>
       <FavoritesNotice />
       {state.status === "ready" && !state.items.length && (
         <div className="grid min-h-[360px] place-items-center px-5 text-center text-[#5c5e68]">
           <div>
-            <p>즐겨찾기한 공고가 없습니다.</p>
+            <p>관심 공고가 없습니다.</p>
             <Link
               href={ROUTES.jobs}
               className="mt-3 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d]"

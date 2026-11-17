@@ -71,8 +71,10 @@ if [[ ! -d "$result" ]]; then
   mkdir -p "$(dirname "$result")"
   ready=$(mktemp -d "$(dirname "$result")/.ready-XXXXXXXX")
   cp "$built/Jobis-Web-Preview-$version-${revision:0:8}-x64.exe" "$built/latest.json" "$built/build-info.json" "$ready/"
+  python3 infra/desktop/inputs.py stamp "$revision" "$ready" unused "$oauth_env_file"
   mv -T "$ready" "$result"
 fi
+python3 infra/desktop/inputs.py verify "$revision" "$result" unused "$oauth_env_file"
 python3 infra/desktop/release_state.py verify "$result" "$release_root" "$revision" "$version"
 cp "$result/Jobis-Web-Preview-$version-${revision:0:8}-x64.exe" "$result/latest.json" "$result/build-info.json" "$output/"
 printf '%s\n' "$version" > "$output/version.txt"

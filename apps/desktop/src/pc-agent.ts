@@ -123,6 +123,14 @@ export class PcAgent {
     await this.checkAppOwner();if(!this.device)throw Error('PC_DEVICE_INVALID');
     return this.pausedGeneric.status({device:this.device,job,assertOwner:()=>this.checkAppOwner()});
   }
+  /** 사용자가 닫은 지원의 보관 창을 닫는다. 닫고 나면 다음 주기부터 새 작업을 받는다. */
+  async closeGenericPause(job:any){
+    await this.checkAppOwner();if(!this.device)throw Error('PC_DEVICE_INVALID');
+    const result=await this.pausedGeneric.discard({device:this.device,job,assertOwner:()=>this.checkAppOwner()});
+    if(result.closed){await this.interaction.close();this.preview.clear();
+      this.statusValue.lastJob='닫은 지원의 지원서 화면을 닫았어요.';}
+    return result;
+  }
   async resumeGenericInput(job:any){
     if(this.stopped||!this.device||this.resumePending||
       this.cycling&&(!this.cycleIdle||!this.pausedGeneric.occupied))throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');

@@ -52,14 +52,16 @@ test('기업 선택·최근 작업·자동 갱신과 입력 확인 범위를 표
     const complete=coverage();complete.confirmedFields=3;complete.unprocessedFields=0;complete.items.forEach(item=>item.status='confirmed');
     jobs[0]={...job(),state:'input_verified',result:{completion:{schemaVersion:'generic-completion.v1',coverage:complete}}};
     await page.clock.runFor(5100);await page.waitForFunction(()=>document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')==='3');
-    assert.equal((await page.locator('body').innerText()).includes('지원 완료'),false);
+    assert.equal(await page.getByText('지원 완료 표시',{exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'지원 완료로 표시',exact:true}).count(),1);
     assert.equal((await page.locator('body').innerText()).includes('제출만 남음'),false);
     jobs[0]={...job(),state:'needs_review',result:{latestResultAccepted:false,completion:{schemaVersion:'generic-completion.v1',coverage:coverage()},receipts:[{fieldRef:'e1',action:'upload',verified:true},{fieldRef:'e1',action:'upload',verified:true},{fieldRef:'e2',action:'click',verified:true}]}};
     await page.clock.runFor(5100);
     await page.getByText('최신 입력 결과를 확인하지 못했습니다. 확인된 입력 기록만 표시합니다.').waitFor();
     assert.equal(await page.getByRole('progressbar').count(),0);
     assert.equal(await page.getByRole('list',{name:'문항별 진행상황'}).getByRole('listitem').count(),1);
-    assert.equal((await page.locator('body').innerText()).includes('지원 완료'),false);
+    assert.equal(await page.getByText('지원 완료 표시',{exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'지원 그만두기',exact:true}).count(),1);
     assert.equal(await page.getByRole('button',{name:/저장|제출|승인|시작/}).count(),0);
     assert.deepEqual([...new Set(methods)],['GET']);
     await page.evaluate(()=>{window.metadataError=true;window.mount();});

@@ -49,7 +49,7 @@ export function NoticeDetailView() {
   return (
     <div>
       <Link
-        href={ROUTES.notices}
+        href={ROUTES.support("notice")}
         className="inline-flex items-center gap-0.5 text-sm text-[#5c5e68] hover:text-[#1c1d22]"
       >
         <ChevronLeft aria-hidden className="size-4" />

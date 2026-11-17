@@ -13,7 +13,7 @@ import { startAutomationHost } from "./automation-host.mjs";
 import { createSessionBootstrap } from "./session-bootstrap.mjs";
 import { createGoogleOAuthController } from "./google-oauth.mjs";
 import { registerGoogleOAuthIpc } from "./google-oauth-ipc.mjs";
-import { createPetController, PET_SIZES } from "./pet-window.mjs";
+import { createPetController, PET_SIZES, clampPetBounds } from "./pet-window.mjs";
 import { broadcastPetState, registerPetIpc } from "./pet-ipc.mjs";
 
 app.setName(PRODUCT_NAME);
@@ -275,10 +275,48 @@ if (!app.requestSingleInstanceLock()) {
           },
         });
         petControl.place();
+        let petInset = { left: 0, top: 0 };
+        const movePetInside = (bounds, display) => {
+          const next = clampPetBounds(bounds, display.workArea, petInset);
+          const current = pet.getBounds();
+          if (next.x !== current.x || next.y !== current.y) pet.setPosition(next.x, next.y);
+        };
+        const settlePet = () => {
+          if (pet.isDestroyed() || petControl.state().mode === "hidden") return;
+          const bounds = pet.getBounds();
+          const visible = {
+            x: bounds.x + petInset.left,
+            y: bounds.y + petInset.top,
+            width: Math.max(1, bounds.width - petInset.left),
+            height: Math.max(1, bounds.height - petInset.top),
+          };
+          movePetInside(bounds, screen.getDisplayMatching(visible));
+          petControl.rememberPosition();
+        };
+        pet.on("will-move", (event, bounds) => {
+          const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+          const next = clampPetBounds(bounds, display.workArea, petInset);
+          if (next.x === bounds.x && next.y === bounds.y) return;
+          event.preventDefault();
+          movePetInside(bounds, display);
+        });
         unregisterPetIpc = registerPetIpc({
           ipcMain,
           getWindows: () => [window, pet],
           controller: petControl,
+          setInset: (inset) => {
+            if (petInset.left === inset.left && petInset.top === inset.top) return;
+            petInset = inset;
+            settlePet();
+          },
+          finishMiniMove: settlePet,
+          moveMini: (offset) => {
+            const cursor = screen.getCursorScreenPoint();
+            movePetInside(
+              { ...pet.getBounds(), x: Math.round(cursor.x - offset.x), y: Math.round(cursor.y - offset.y) },
+              screen.getDisplayNearestPoint(cursor),
+            );
+          },
           origin: WEB_ORIGIN,
         });
         // 말풍선·열기 단추는 새 창 대신 본 창을 앞으로 가져와 그 화면으로 보낸다.
@@ -297,7 +335,7 @@ if (!app.requestSingleInstanceLock()) {
         });
         pet.webContents.on("will-navigate", (event) => event.preventDefault());
         pet.once("ready-to-show", () => petControl.apply());
-        pet.on("moved", () => petControl.rememberPosition());
+        pet.on("moved", () => settlePet());
         // 화면 구성이 바뀌어 기억한 자리가 사라지면 보이는 곳으로 다시 놓는다.
         for (const change of ["display-removed", "display-metrics-changed"])
           screen.on(change, () => petControl.place());

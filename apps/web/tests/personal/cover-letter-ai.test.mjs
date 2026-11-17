@@ -300,7 +300,7 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
       "합성 문항 후보",
     );
     assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
-    await page.getByText("모델이 찾은 문항 후보를 가져왔습니다.", { exact: false }).waitFor();
+    await page.getByText("AI가 찾은 문항 후보를 가져왔습니다.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "AI 초안 생성", exact: true }).click();
     await page
       .getByText("실제 지원 페이지에서 문항과 글자 수를 확인한 뒤 확인 완료를 선택해 주세요.", {

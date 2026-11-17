@@ -1,0 +1,14 @@
+2026-11-16 S15P31B103-413 검증 요약
+로컬 baseline build A:99.0318225s(warmup), B:21.9928404s
+로컬 changed build A:22.9290563s(warmup), B:2.4539096s
+B 감소율:88.84%; 로컬 웹 build 타깃, 조건별1회
+Python:28 tests in7.500s,OK
+Jenkins:Jenkinsfile successfully validated.
+Jenkins classpath Groovy:알림·중단·후속 작업·검증 기준·문서 판별·강제 실행 회귀 통과
+실제 메시지 전송·빌드 예약·서버 설정·배포·DB 변경 없음
+웹 lint·런타임 생성 통과
+UID101:index.html 읽기 통과,index.html60개,release JSON=B SHA/dev
+origin 변경:next build 재실행,61/61,변경된 공개 origin 생성 JS 확인
+빈 SHA:빌드 실패 확인
+초기 Docker Desktop 미실행은 로컬 엔진 시작으로 해소
+원격 검증 호출의 초기 PowerShell 구문 오류는 실행 전에 중단,문장을 나눠 수정

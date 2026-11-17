@@ -181,7 +181,7 @@ export function AdminInquiryManager() {
 
         <div className="rounded border border-[#ececea] bg-white p-5">
           {selectedId === null ? (
-            <p className="py-16 text-center text-sm text-[#5c5e68]">왼쪽에서 문의를 골라 주세요.</p>
+            <p className="py-16 text-center text-sm text-[#5c5e68]">목록에서 문의를 골라 주세요.</p>
           ) : (
             <InquiryDetail key={selectedId} id={selectedId} onChange={updateRow} />
           )}

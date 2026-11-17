@@ -37,12 +37,33 @@ const dateTimeFormatter = new Intl.DateTimeFormat("ko-KR", {
   hourCycle: "h23",
 });
 
-/** 2026년 10월 26일 23:59 */
-export function formatDateTime(iso: string) {
+/** 2026년 10월 26일 23:59. 화면의 날짜·시각은 이 꼴로 통일한다. */
+export function formatDateTime(iso: string | number) {
   const parts = Object.fromEntries(
     dateTimeFormatter.formatToParts(new Date(iso)).map((part) => [part.type, part.value]),
   );
   return `${parts.year}년 ${parts.month} ${parts.day}일 ${parts.hour}:${parts.minute}`;
+}
+
+/** 2026년 10월 26일 */
+export function formatDate(iso: string | number) {
+  return formatDateTime(iso).replace(/ \d{2}:\d{2}$/, "");
+}
+
+/** 10월 26일 (연도를 생략해도 되는 좁은 자리) */
+export function formatMonthDay(iso: string | number) {
+  return formatDate(iso).replace(/^\d+년 /, "");
+}
+
+/** 23:59 */
+export function formatTime(iso: string | number) {
+  return formatDateTime(iso).slice(-5);
+}
+
+/** 시각 없이 날짜만 적힌 값(2026-10-26, 20261026)을 2026년 10월 26일로. 형식이 다르면 그대로 돌려준다. */
+export function formatDateKey(value: string) {
+  const match = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(value);
+  return match ? `${match[1]}년 ${Number(match[2])}월 ${Number(match[3])}일` : value;
 }
 
 /** ~10월 26일 23:59 */

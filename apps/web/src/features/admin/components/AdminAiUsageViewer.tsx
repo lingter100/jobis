@@ -15,6 +15,7 @@ import {
   type AiUsageItem,
 } from "@/features/admin/membership-api";
 import type { AiTaskType } from "@/features/membership/api";
+import { formatDateKey } from "@/lib/date";
 
 const TASKS = Object.keys(AI_TASK_LABEL) as AiTaskType[];
 
@@ -78,6 +79,10 @@ export function AdminAiUsageViewer() {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (draft.from > draft.to) {
+      setError("시작일이 종료일보다 늦어요. 날짜를 다시 골라 주세요.");
+      return;
+    }
     setFilter({ ...draft });
   };
 
@@ -88,8 +93,8 @@ export function AdminAiUsageViewer() {
       <h1 className="text-[15px] font-semibold text-navy">AI 이용 현황</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         회원별·날짜별 AI 초안·첨삭 사용 횟수예요(한국 시간 기준, 결과를 받았거나 모델 응답 후 실패한
-        요청, ADR-0157). 요청 내용은 저장하지 않아요. 조회 기간은 최대 31일이고, 조회는 개인정보
-        조회 기록에 남아요.
+        요청). 요청 내용은 저장하지 않아요. 조회 기간은 최대 31일이고, 조회는 개인정보 조회 기록에
+        남아요.
       </p>
 
       <form
@@ -172,7 +177,9 @@ export function AdminAiUsageViewer() {
                   key={`${item.usageDate}-${item.memberId}-${item.taskType}`}
                   className="border-b border-[#f0f0ee] last:border-b-0"
                 >
-                  <td className="px-4 py-2 whitespace-nowrap text-[#1c1d22]">{item.usageDate}</td>
+                  <td className="px-4 py-2 whitespace-nowrap text-[#1c1d22]">
+                    {formatDateKey(item.usageDate)}
+                  </td>
                   <td className="px-4 py-2 text-[#1c1d22]">
                     <Link
                       href={ROUTES.adminUserView(item.memberId)}

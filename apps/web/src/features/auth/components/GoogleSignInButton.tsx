@@ -201,6 +201,16 @@ export function GoogleSignInButton({
     if (scriptReady) renderButton();
   }, [renderButton, scriptReady]);
 
+  // 다른 화면에서 이미 받은 스크립트는 onReady가 다시 오지 않을 때가 있어, 버튼 자리가 생기면 직접 확인한다.
+  const webReady = isDesktop === false && !!GOOGLE_CLIENT_ID;
+  useEffect(() => {
+    if (!webReady || scriptReady) return;
+    const timer = window.setInterval(() => {
+      if (window.google?.accounts?.id) setScriptReady(true);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [webReady, scriptReady]);
+
   if (isDesktop === null) {
     return (
       <p role="status" className="text-center text-[13px] text-[#5c5e68]">

@@ -6,12 +6,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/
 import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
-import {
-  WEEKDAY_NAMES,
-  WEEKDAY_NAMES_KO,
-  dayKey,
-  type CalendarEvent,
-} from "@/features/recruit-calendar/calendar";
+import { WEEKDAY_NAMES_KO, dayKey, type CalendarEvent } from "@/features/recruit-calendar/calendar";
 import { EventBadge } from "@/features/recruit-calendar/components/EventBadge";
 import { cn } from "@/lib/utils";
 
@@ -91,8 +86,8 @@ export function CalendarMonthView({
             >
               <ChevronLeft aria-hidden className="size-4" />
             </button>
-            <strong className="min-w-[4.5rem] text-center text-[16px] leading-none font-[650] text-[#1c1d22] tabular-nums">
-              {monthLabel}
+            <strong className="min-w-[6.5rem] text-center text-[16px] leading-none font-[650] text-[#1c1d22] tabular-nums">
+              {monthLabel.replace(/^(\d+)\.0?(\d+)$/, "$1년 $2월")}
             </strong>
             <button
               type="button"
@@ -142,14 +137,10 @@ export function CalendarMonthView({
         {view === "calendar" ? (
           <div>
             <div className="grid grid-cols-7 border-b border-[#ececea] text-[12px] text-[#8a8c95]">
-              {WEEKDAY_NAMES.map((name, index) => (
-                <abbr
-                  key={name}
-                  title={WEEKDAY_NAMES_KO[index]}
-                  className="px-2.5 py-[7px] no-underline"
-                >
-                  {name === "THR" ? "THU" : name}
-                </abbr>
+              {WEEKDAY_NAMES_KO.map((name) => (
+                <span key={name} className="px-2.5 py-[7px]">
+                  {name}
+                </span>
               ))}
             </div>
             {weeks.map((week) => (

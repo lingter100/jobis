@@ -6,16 +6,10 @@ import { ChevronDown, PenLine } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import type { JobPosting } from "@/features/job-posting/types";
-import { toDateKey } from "@/features/recruit-calendar/calendar";
 import { cn } from "@/lib/utils";
 import { FormCheckPanel } from "@/features/application-form/FormCheckPanel";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
-
-/** 2026-10-21 → 10.21 (직무별 마감일) */
-function formatShortDate(iso: string) {
-  const [, month, day] = toDateKey(iso).split("-");
-  return `${month}.${day}`;
-}
+import { formatMonthDay } from "@/lib/date";
 
 /** 모집 직무 목록. [자소서 문항 보기]로 문항을 펼치고, 그 문항으로 자소서 작성을 시작한다. */
 export function JobPositionList({ posting }: { posting: JobPosting }) {
@@ -61,7 +55,7 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                   )}
                   {position.endAt && position.endAt !== posting.endAt && (
                     <span className="ml-2 text-xs font-normal text-[#8a8c95] tabular-nums">
-                      {position.isRolling ? "수시" : `~${formatShortDate(position.endAt)}`}
+                      {position.isRolling ? "수시" : `~${formatMonthDay(position.endAt)}`}
                     </span>
                   )}
                 </span>

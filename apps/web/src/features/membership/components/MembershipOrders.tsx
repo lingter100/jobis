@@ -12,7 +12,8 @@ import {
   type MembershipOrder,
   type MembershipOrderStatus,
 } from "@/features/membership/api";
-import { KST_DATE_TIME, WON } from "@/features/membership/format";
+import { WON } from "@/features/membership/format";
+import { formatDateTime } from "@/lib/date";
 
 const PAGE_SIZE = 5;
 
@@ -146,12 +147,12 @@ export function MembershipOrders({
 
 function orderTimeLabel(order: MembershipOrder) {
   if (order.status === "CANCELED" && order.canceledAt) {
-    return `환불 ${KST_DATE_TIME.format(new Date(order.canceledAt))}`;
+    return `환불 ${formatDateTime(order.canceledAt)}`;
   }
   if (order.status === "PAID" && order.approvedAt) {
-    return `결제 ${KST_DATE_TIME.format(new Date(order.approvedAt))}`;
+    return `결제 ${formatDateTime(order.approvedAt)}`;
   }
-  return `주문 ${KST_DATE_TIME.format(new Date(order.createdAt))}`;
+  return `주문 ${formatDateTime(order.createdAt)}`;
 }
 
 /** 환불 확인 단계. 사유는 선택이고, 처리 중인 환불은 같은 요청으로 결과를 다시 확인한다. */

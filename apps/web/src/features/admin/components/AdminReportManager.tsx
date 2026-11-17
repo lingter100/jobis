@@ -198,7 +198,7 @@ export function AdminReportManager() {
 
         <div className="rounded border border-[#ececea] bg-white p-5">
           {selected === null ? (
-            <p className="py-16 text-center text-sm text-[#5c5e68]">왼쪽에서 신고를 골라 주세요.</p>
+            <p className="py-16 text-center text-sm text-[#5c5e68]">목록에서 신고를 골라 주세요.</p>
           ) : (
             <BundleDetail
               key={bundleKey(selected)}

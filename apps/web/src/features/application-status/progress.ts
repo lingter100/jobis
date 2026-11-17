@@ -59,6 +59,11 @@ export const PROGRESS_STATES: Record<string, { label: string; ring: RingKind; no
     ring: "warn",
     note: "작업 기한이 끝났습니다. 입력 내용과 연결 상태를 확인해 주세요.",
   },
+  submitted: {
+    label: "지원 완료 표시",
+    ring: "done",
+    note: "직접 제출했다고 표시한 지원입니다. 제출 결과는 채용 사이트에서 확인해 주세요.",
+  },
   failed: {
     label: "작업 중단",
     ring: "warn",
@@ -72,6 +77,16 @@ export const progressState = (job: ProgressJob) =>
     note: "최신 작업 상태를 확인해 주세요.",
   };
 
+/** 실행 중인 작업 상태. 이 상태의 작업은 닫지 못하고 먼저 취소해야 한다(서버 InputJobService.ACTIVE와 같다). */
+export const RUNNING_STATES = new Set([
+  "queued",
+  "observing",
+  "waiting_auth",
+  "awaiting_approval",
+  "input_queued",
+  "applying",
+]);
+
 /** 중앙 목록의 진행 작업 우선·생성 시각 역순을 보존한다. 기한을 생성 시각으로 간주하지 않는다. */
 export function currentProgressJobs(jobs: ProgressJob[], ownerId: string) {
   const seen = new Set<string>();
@@ -80,7 +95,8 @@ export function currentProgressJobs(jobs: ProgressJob[], ownerId: string) {
     const key = JSON.stringify([job.postingId, job.positionId]);
     if (seen.has(key)) return false;
     seen.add(key);
-    return job.state !== "cancelled";
+    // 사용자가 닫은 지원(그만둠·지원 완료 표시)은 지원중 목록에서 뺀다.
+    return job.state !== "cancelled" && job.state !== "submitted";
   });
 }
 

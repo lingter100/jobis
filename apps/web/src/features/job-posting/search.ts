@@ -1,19 +1,20 @@
 import type { JobPosition, JobPosting } from "./types";
 
+/** 묶음마다 여러 값을 고를 수 있다. 빈 목록은 그 묶음을 거르지 않는다는 뜻이다. */
 export type PostingFilters = {
-  category: string;
-  companyType: string;
-  employmentType: string;
+  categories: string[];
+  companyTypes: string[];
+  employmentTypes: string[];
   excludeClosed: boolean;
 };
 export type PostingSort = "latest" | "deadline" | "company";
 export const INITIAL_POSTING_FILTERS: PostingFilters = {
-  category: "",
-  companyType: "",
-  employmentType: "",
+  categories: [],
+  companyTypes: [],
+  employmentTypes: [],
   excludeClosed: true,
 };
-export const POSTINGS_PER_PAGE = 24;
+export const POSTINGS_PER_PAGE = 30;
 
 // 공식 영문명과 국내에서 통용되는 표기를 같은 검색어로 처리한다.
 const COMPANY_NAME_ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -31,12 +32,13 @@ function normalizeSearchText(value: string) {
   return normalized.replace(/[·._-]+/g, " ").trim();
 }
 
+/** 같은 묶음에서 고른 값은 하나만 맞아도 되고, 분야와 채용형태는 한 직무에서 함께 맞아야 한다. */
 export function matchesPosition(position: JobPosition, filters: PostingFilters) {
   return (
-    (!filters.category || position.category === filters.category) &&
-    (!filters.employmentType ||
-      (position.employmentTypes ?? [position.employmentType]).some(
-        (type) => type === filters.employmentType,
+    (!filters.categories.length || filters.categories.includes(position.category)) &&
+    (!filters.employmentTypes.length ||
+      (position.employmentTypes ?? [position.employmentType]).some((type) =>
+        filters.employmentTypes.includes(type),
       ))
   );
 }
@@ -58,9 +60,10 @@ export function searchPostings(
   return items
     .filter((posting) => {
       if (filters.excludeClosed && isPostingClosed(posting, now)) return false;
-      if (filters.companyType && posting.companyType !== filters.companyType) return false;
+      if (filters.companyTypes.length && !filters.companyTypes.includes(posting.companyType))
+        return false;
       if (
-        (filters.category || filters.employmentType) &&
+        (filters.categories.length || filters.employmentTypes.length) &&
         !posting.positions.some((position) => matchesPosition(position, filters))
       )
         return false;

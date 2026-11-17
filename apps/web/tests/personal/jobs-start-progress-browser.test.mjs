@@ -24,12 +24,19 @@ const posting=(id='p1',positions=[position('r1','플랫폼 개발')])=>({id,titl
 const job=(id='job-existing',postingId='p2',positionId='r2',ownerId='1')=>({id,postingId,positionId,ownerId,deviceId:'pc1',state:'queued'});
 async function setup(browser,options={}){
   const page=await browser.newPage();await page.clock.install();page.setDefaultTimeout(2500);
-  const state={jobs:options.jobs??[job()],devices:options.devices??[{deviceId:'pc1',label:'테스트 PC',online:true}],posts:[],requests:[],unexpected:[],...options};
+  const state={jobs:options.jobs??[job()],devices:options.devices??[{deviceId:'pc1',label:'테스트 PC',online:true}],posts:[],closes:[],requests:[],unexpected:[],...options};
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());state.requests.push([request.method(),url.pathname]);
     if(url.origin!==origin){state.unexpected.push(request.url());return route.abort();}
     if(url.pathname==='/api/v1/auth/csrf')return route.fulfill({json:{token:'local-test',headerName:'X-CSRF-TOKEN'}});
     if(url.pathname==='/api/v1/pc-question-devices')return route.fulfill({json:state.devices});
+    const closing=url.pathname.match(/^\/api\/v1\/automation-input\/jobs\/([^/]+)\/close$/);
+    if(closing&&request.method()==='POST'){
+      const input={jobId:decodeURIComponent(closing[1]),...request.postDataJSON()};state.closes.push(input);
+      if(state.close)return state.close(route,input,state);
+      state.jobs=state.jobs.map(item=>item.id===input.jobId?{...item,state:input.outcome==='submitted'?'submitted':'cancelled'}:item);
+      return route.fulfill({json:state.jobs.find(item=>item.id===input.jobId)});
+    }
     if(url.pathname==='/api/v1/automation-input/jobs'){
       if(request.method()==='GET')return route.fulfill({json:state.jobs});
       const body=request.postDataJSON();state.posts.push(body);
@@ -168,5 +175,62 @@ test('로그아웃 상태에서는 시작 요청 대신 로그인 링크를 제�
     const{page,state}=await setup(browser);await page.evaluate(()=>{window.auth={status:'guest',user:null};window.mount();});
     await page.getByRole('link',{name:'로그인하고 자동 지원 시작',exact:true}).waitFor();assert.equal(state.posts.length,0);
     assert.equal(state.requests.some(([,path])=>path.startsWith('/api/')),false);
+  }finally{await browser.close();}
+});
+
+for(const outcome of ['submitted','withdrawn']){
+  test(`시작한 지원을 ${outcome}로 닫아도 다른 지원은 유지하고 같은 공고의 이전 기록을 되살리지 않는다`,async()=>{
+    const browser=await chromium.launch({headless:true});
+    try{
+      const {page,state}=await setup(browser,{jobs:[{...job('prior','p1','r1'),state:'failed'},job()]});
+      await page.evaluate(()=>{window.closedJobs=[];window.jobisAutomation={closeGeneric:async id=>window.closedJobs.push(id)};});
+      await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();await page.waitForURL('**/today/in-progress/**');
+      const created=state.posts[0];state.jobs[0]={...state.jobs[0],state:'needs_review'};await page.clock.runFor(5100);
+      const firstLabel=outcome==='submitted'?'지원 완료로 표시':'지원 그만두기';
+      await page.getByRole('button',{name:firstLabel,exact:true}).click();assert.equal(state.closes.length,0);
+      await page.getByRole('button',{name:'돌아가기',exact:true}).click();assert.equal(state.closes.length,0);
+      await page.getByRole('button',{name:firstLabel,exact:true}).click();
+      await page.getByRole('button',{name:outcome==='submitted'?'지원 완료로 표시':'그만두기',exact:true}).click();
+      const selection=page.getByRole('navigation',{name:'진행 중인 지원 선택'});
+      await page.waitForFunction(()=>document.querySelector('nav[aria-label="진행 중인 지원 선택"]')?.textContent.includes('기존 기업')&&!document.querySelector('nav[aria-label="진행 중인 지원 선택"]')?.textContent.includes('테스트 기업'));
+      assert.equal(await selection.getByRole('button').count(),1);
+      assert.deepEqual(state.closes,[{jobId:created.id,expectedOwnerId:'1',outcome}]);
+      assert.deepEqual(await page.evaluate(()=>window.closedJobs),[created.id]);
+      assert.equal(state.posts.length,1);assert.deepEqual(state.unexpected,[]);
+    }finally{await browser.close();}
+  });
+}
+
+test('시작한 작업의 종료 실패는 항목을 유지하며 재시도 중 중복 클릭을 차단한다',async()=>{
+  const browser=await chromium.launch({headless:true});let release;
+  try{
+    const {page,state}=await setup(browser,{close:async(route,input,state)=>{
+      if(state.closes.length===1)return route.fulfill({status:503,json:{message:'합성 종료 실패'}});
+      await new Promise(resolve=>release=resolve);
+      state.jobs=state.jobs.map(item=>item.id===input.jobId?{...item,state:'cancelled'}:item);
+      return route.fulfill({json:state.jobs.find(item=>item.id===input.jobId)}).catch(()=>{});
+    }});
+    await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();await page.waitForURL('**/today/in-progress/**');
+    state.jobs[0]={...state.jobs[0],state:'needs_review'};await page.clock.runFor(5100);
+    await page.getByRole('button',{name:'지원 그만두기',exact:true}).click();
+    const confirm=page.getByRole('button',{name:'그만두기',exact:true});await confirm.click();await page.getByRole('alert').waitFor();
+    assert.equal(await page.getByRole('navigation',{name:'진행 중인 지원 선택'}).getByRole('button').count(),2);
+    assert.equal(state.closes.length,1);await confirm.evaluate(button=>{button.click();button.click();});
+    await page.waitForFunction(()=>document.querySelector('button:disabled')?.textContent==='그만두기');
+    assert.equal(state.closes.length,2);assert.equal(await confirm.isDisabled(),true);
+    release();release=undefined;
+    await page.waitForFunction(()=>document.querySelector('nav[aria-label="진행 중인 지원 선택"]')?.querySelectorAll('button').length===1);
+    assert.deepEqual(state.closes[0],state.closes[1]);assert.deepEqual(state.unexpected,[]);
+  }finally{release?.();await browser.close();}
+});
+
+test('시작한 작업이 실행 중이면 종료 단추와 종료 요청을 만들지 않는다',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const {page,state}=await setup(browser);
+    await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();await page.waitForURL('**/today/in-progress/**');
+    await page.getByRole('navigation',{name:'진행 중인 지원 선택'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/지원 완료로 표시|지원 그만두기/}).count(),0);
+    assert.equal(state.closes.length,0);assert.deepEqual(state.unexpected,[]);
   }finally{await browser.close();}
 });

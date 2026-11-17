@@ -25,6 +25,7 @@ import { coverLetterApi, type StoredDraft } from "@/features/cover-letter/api";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
 import { useJobPostings } from "@/features/job-posting/api";
 import { personalRequest } from "@/features/personal-api";
+import { desktopHoldsUnsavedForm, HELD_FORM_MESSAGE } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 
 /**
@@ -114,12 +115,15 @@ export function ApplyRun() {
 function Run({ ownerId }: { ownerId: string }) {
   const params = useSearchParams();
   const postingId = params.get("jobId") ?? "";
-  const [positionId, setPositionId] = useState(params.get("positionId") ?? "");
+  const [pickedPositionId, setPositionId] = useState(params.get("positionId") ?? "");
   const postings = useJobPostings();
   const posting =
     postings.status === "ready"
       ? postings.data.items.find((item) => item.id === postingId)
       : undefined;
+  // 직무가 하나뿐인 공고는 고를 것이 없으므로 그 직무로 정한다.
+  const positionId =
+    pickedPositionId || (posting?.positions.length === 1 ? posting.positions[0].id : "");
   const position = posting?.positions.find((item) => item.id === positionId);
 
   const [states, setStates] = useState<Record<StepKey, StepState>>({
@@ -191,6 +195,11 @@ function Run({ ownerId }: { ownerId: string }) {
           "check",
           "/pc-connect/",
         );
+        return;
+      }
+      // 앱이 미저장 지원서 화면을 보관하는 동안에는 새 작업을 받지 않는다. 문항 확인이 대기만 하다 끝나지 않게 먼저 알린다.
+      if (await desktopHoldsUnsavedForm()) {
+        say("pc", "wait", HELD_FORM_MESSAGE, "check", `${ROUTES.inProgress}/`);
         return;
       }
       mark("pc", "done", `${device.label} · 온라인`);
