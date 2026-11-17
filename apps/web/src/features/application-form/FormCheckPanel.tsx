@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { formCheckMessage, readFormCheck, startFormCheck, type FormCheck } from "./api";
 import { PositionQuestionPanel } from "./FormWorkspace";
+import { formatDateTime } from "@/lib/date";
 
 /** 공개 실제 양식 확인 결과. 기존 편집 중 문항·답변을 덮어쓰지 않는다. */
 export type FormCheckHandle = { start: () => void };
@@ -150,7 +151,7 @@ function PublicFormCheckPanel({
               {visible.observation.questions.length}개
             </p>
             <p className="text-xs text-[#8a8c95]">
-              확인 시각: {new Date(visible.observation.observed_at).toLocaleString("ko-KR")}
+              확인 시각: {formatDateTime(visible.observation.observed_at)}
             </p>
             <p className="mt-1 text-xs leading-5 text-[#8a8c95]">
               처음 열린 공개 화면 기준입니다. 서술형 입력에는 링크·추가 안내용 입력란도 포함될 수

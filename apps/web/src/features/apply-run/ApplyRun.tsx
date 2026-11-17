@@ -6,13 +6,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ROUTES } from "@/constants/routes";
 import { readFormCheck, startFormCheck, type FormCheck } from "@/features/application-form/api";
-import { pcCall, pcDevices, type PcJob } from "@/features/application-form/pc-api";
+import {
+  pcCall,
+  pcDevices,
+  preferredPc,
+  thisPcDeviceId,
+  type PcJob,
+} from "@/features/application-form/pc-api";
 import {
   createWorkspace,
   readWorkspace,
   type Workspace,
 } from "@/features/application-form/workspace-api";
 import { applicationProfileApi } from "@/features/application-profile/api";
+import { inputInfo, type StepState } from "@/features/apply-run/input-states";
 import { matchNeeds, type Need } from "@/features/apply-run/needs";
 import { writeRun, type RunMotion } from "@/features/apply-run/run-store";
 import { PageHead, Ring } from "@/features/application-status/components/ApplicationBoard";
@@ -25,6 +32,7 @@ import { coverLetterApi, type StoredDraft } from "@/features/cover-letter/api";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
 import { useJobPostings } from "@/features/job-posting/api";
 import { personalRequest } from "@/features/personal-api";
+import { desktopHoldsUnsavedForm, HELD_FORM_MESSAGE } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 
 /**
@@ -32,7 +40,6 @@ import { cn } from "@/lib/utils";
  * 사람이 봐야 하는 두 곳(문항 확정, 채용 사이트에 넣는 것의 승인)에서만 멈춘다. 승인은 기존 자동 입력 화면에서 한다.
  */
 type StepKey = "pc" | "questions" | "info" | "confirm" | "draft" | "approve" | "input";
-type StepState = "todo" | "run" | "wait" | "done" | "fail";
 const STEPS: { key: StepKey; label: string }[] = [
   { key: "pc", label: "PC 연결 확인" },
   { key: "questions", label: "지원서 문항 확인" },
@@ -57,18 +64,6 @@ type InputJob = {
   positionId: string;
   state: string;
   expiresAt: string;
-};
-/** 자동 입력 작업 상태 → 이 화면의 안내 */
-const INPUT: Record<string, { state: StepState; text: string }> = {
-  queued: { state: "run", text: "PC가 작업을 받는 중입니다." },
-  observing: { state: "run", text: "PC가 지원 페이지의 입력칸을 확인하고 있습니다." },
-  input_queued: { state: "run", text: "승인한 자료의 입력을 시작합니다." },
-  applying: { state: "run", text: "PC가 지원서를 채우고 있습니다." },
-  awaiting_approval: { state: "wait", text: "문항과 자료 연결을 승인해 주세요." },
-  waiting_auth: { state: "wait", text: "PC 앱이 연 채용 사이트 창에서 로그인해 주세요." },
-  needs_review: { state: "wait", text: "작업이 멈췄습니다. 입력 내용을 확인해 주세요." },
-  expired: { state: "wait", text: "기한이 끝났습니다. 다시 시작해 주세요." },
-  input_verified: { state: "done", text: "입력값을 확인했습니다. 저장과 제출은 직접 해 주세요." },
 };
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -100,6 +95,7 @@ function questionsOf(workspace: Workspace): Question[] {
 
 export function ApplyRun() {
   const auth = useAuth();
+  const [reload, setReload] = useState(0);
   if (auth.status === "loading") return <PageHead title="자동 지원" />;
   if (auth.status !== "authenticated" || !auth.user)
     return (
@@ -108,18 +104,28 @@ export function ApplyRun() {
         자료로 시작할 수 있어요.
       </LoginGate>
     );
-  return <Run key={auth.user.id} ownerId={String(auth.user.id)} />;
+  // 공고 목록을 불러오지 못했을 때 화면을 새로 만들어 다시 읽는다.
+  return (
+    <Run
+      key={`${auth.user.id}:${reload}`}
+      ownerId={String(auth.user.id)}
+      onReload={() => setReload((value) => value + 1)}
+    />
+  );
 }
 
-function Run({ ownerId }: { ownerId: string }) {
+function Run({ ownerId, onReload }: { ownerId: string; onReload: () => void }) {
   const params = useSearchParams();
   const postingId = params.get("jobId") ?? "";
-  const [positionId, setPositionId] = useState(params.get("positionId") ?? "");
+  const [pickedPositionId, setPositionId] = useState(params.get("positionId") ?? "");
   const postings = useJobPostings();
   const posting =
     postings.status === "ready"
       ? postings.data.items.find((item) => item.id === postingId)
       : undefined;
+  // 직무가 하나뿐인 공고는 고를 것이 없으므로 그 직무로 정한다.
+  const positionId =
+    pickedPositionId || (posting?.positions.length === 1 ? posting.positions[0].id : "");
   const position = posting?.positions.find((item) => item.id === positionId);
 
   const [states, setStates] = useState<Record<StepKey, StepState>>({
@@ -137,6 +143,8 @@ function Run({ ownerId }: { ownerId: string }) {
   const [extra, setExtra] = useState("");
   const [letter, setLetter] = useState<StoredDraft | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // 그만둔 작업에는 ‘확인하러 가기’를 보이지 않는다 (다음 할 일은 다시 시작이다).
+  const [inputLink, setInputLink] = useState(true);
   const confirmed = useRef<((value: Question[]) => void) | null>(null);
   const [needs, setNeeds] = useState<Need[]>([]);
   const infoGate = useRef<((value: "recheck" | "skip") => void) | null>(null);
@@ -154,9 +162,9 @@ function Run({ ownerId }: { ownerId: string }) {
       setStates((prev) => ({ ...prev, [key]: state }));
       setNotes((prev) => ({ ...prev, [key]: note }));
       if (motion)
-        writeRun({ postingId, positionId, title, text: note, motion, href: href ?? here });
+        writeRun({ ownerId, postingId, positionId, title, text: note, motion, href: href ?? here });
     },
-    [postingId, positionId, title, here],
+    [ownerId, postingId, positionId, title, here],
   );
 
   // 단추를 누르면 여기서부터 끝까지 이어 간다. 화면을 떠나면 멈추고, 돌아와 다시 누르면 저장된 결과부터 이어 간다.
@@ -172,7 +180,7 @@ function Run({ ownerId }: { ownerId: string }) {
       motion: RunMotion,
       href?: string,
     ) => {
-      last = { postingId, positionId, title, text: note, motion, href: href ?? here };
+      last = { ownerId, postingId, positionId, title, text: note, motion, href: href ?? here };
       mark(key, state, note, motion, href);
     };
     // 진행 중 신호는 주기적으로 다시 써서 다람쥐가 "살아 있는 진행"인지 알게 한다.
@@ -182,7 +190,9 @@ function Run({ ownerId }: { ownerId: string }) {
       // 1) PC
       say("pc", "run", "연결된 PC를 확인하고 있어요.", "filling");
       const devices = await pcDevices();
-      const device = devices.find((item) => item.online);
+      // 이 앱의 PC가 켜져 있으면 그 PC로 보낸다. 없을 때만 온라인인 다른 PC를 쓴다.
+      const mine = preferredPc(devices, await thisPcDeviceId());
+      const device = mine?.online ? mine : devices.find((item) => item.online);
       if (!device) {
         say(
           "pc",
@@ -191,6 +201,11 @@ function Run({ ownerId }: { ownerId: string }) {
           "check",
           "/pc-connect/",
         );
+        return;
+      }
+      // 앱이 미저장 지원서 화면을 보관하는 동안에는 새 작업을 받지 않는다. 문항 확인이 대기만 하다 끝나지 않게 먼저 알린다.
+      if (await desktopHoldsUnsavedForm()) {
+        say("pc", "wait", HELD_FORM_MESSAGE, "check", `${ROUTES.inProgress}/`);
         return;
       }
       mark("pc", "done", `${device.label} · 온라인`);
@@ -347,24 +362,13 @@ function Run({ ownerId }: { ownerId: string }) {
         const existing = summaries
           .filter((item) => item.jobPostingId === postingId && item.positionId === positionId)
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-        let draft: StoredDraft;
-        if (existing) draft = await coverLetterApi.get(existing.id, signal);
-        else
-          draft = await coverLetterApi.save(
-            {
-              id: crypto.randomUUID(),
-              title,
-              jobPostingId: postingId,
-              positionId,
-              items: [],
-              expectedOwnerId: ownerId,
-              revision: 0,
-            },
-            false,
-            signal,
-          );
+        // 저장된 자기소개서가 없으면 문항과 답변을 채운 뒤 한 번에 만든다. 서버는 문항이 없는 자기소개서를 받지 않는다
+        // (빈 문서를 먼저 만들려다 '입력값을 확인해 주세요'로 멈췄다).
+        const seed = existing
+          ? await coverLetterApi.get(existing.id, signal)
+          : { id: crypto.randomUUID(), title, revision: 0, items: [] as CoverLetterItem[] };
         // 이미 쓴 답변은 건드리지 않는다. 없는 문항만 더하고, 빈 답변만 초안을 받는다.
-        const items: CoverLetterItem[] = draft.items.filter((item) => item.question.trim());
+        const items: CoverLetterItem[] = seed.items.filter((item) => item.question.trim());
         for (const question of chosen)
           if (!items.some((item) => item.question === question.text))
             items.push({
@@ -396,17 +400,17 @@ function Run({ ownerId }: { ownerId: string }) {
             failed += 1;
           }
         }
-        draft = await coverLetterApi.save(
+        const draft = await coverLetterApi.save(
           {
-            id: draft.id,
-            title: draft.title || title,
+            id: seed.id,
+            title: seed.title || title,
             jobPostingId: postingId,
             positionId,
             items,
             expectedOwnerId: ownerId,
-            revision: draft.revision,
+            revision: seed.revision,
           },
-          true,
+          Boolean(existing),
           signal,
         );
         setLetter(draft);
@@ -438,18 +442,22 @@ function Run({ ownerId }: { ownerId: string }) {
           .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0];
         if (!mine || seenBefore.has(mine.id)) continue;
         mark("approve", "done", "입력을 승인했어요.");
-        const info = INPUT[mine.state] ?? {
-          state: "run" as const,
-          text: "PC 작업을 확인하고 있어요.",
-        };
+        const info = inputInfo(mine.state);
+        setInputLink(mine.state !== "cancelled");
+        if (info.end) {
+          // 끝난 작업(완료·실패·그만둠)은 다람쥐 안내를 남기지 않는다. 이후 상태는 다람쥐가 작업 목록에서 직접 읽는다.
+          last = null;
+          mark("input", info.state, info.text);
+          writeRun(null);
+          return;
+        }
         say(
           "input",
           info.state,
           info.text,
-          info.state === "done" ? "done" : info.state === "wait" ? "check" : "filling",
+          info.state === "wait" ? "check" : "filling",
           approveHref,
         );
-        if (info.state === "done") return;
       }
     })()
       .catch((error) => {
@@ -483,6 +491,7 @@ function Run({ ownerId }: { ownerId: string }) {
       input: "todo",
     });
     setNotes({});
+    setInputLink(true);
     setStarted(true);
     setAttempt((value) => value + 1);
   };
@@ -502,9 +511,19 @@ function Run({ ownerId }: { ownerId: string }) {
                 ? "선택한 공고가 없어요"
                 : postings.status === "loading"
                   ? "공고를 불러오는 중"
-                  : "공고를 찾지 못했어요")}
+                  : postings.status === "error"
+                    ? "공고를 불러오지 못했어요"
+                    : "공고를 찾지 못했어요")}
           </p>
-          {(!postingId || (postings.status !== "loading" && !posting)) && (
+          {postingId && postings.status === "error" && (
+            <p role="alert" className="mt-2 text-[13px] text-[#5c5e68]">
+              {postings.message}{" "}
+              <button type="button" onClick={onReload} className="underline underline-offset-2">
+                다시 시도
+              </button>
+            </p>
+          )}
+          {(!postingId || (postings.status === "ready" && !posting)) && (
             <p className="mt-2 text-[13px] text-[#5c5e68]">
               공고 담기에서 지원할 공고를 고른 뒤 자동 지원을 시작해 주세요.{" "}
               <Link href={ROUTES.jobs} className="underline underline-offset-2">
@@ -513,7 +532,11 @@ function Run({ ownerId }: { ownerId: string }) {
             </p>
           )}
           <h2 className="mt-1 text-[22px] leading-[1.3] font-bold tracking-[-0.02em]">
-            {position?.name ?? posting?.title ?? "지원할 직무를 골라 주세요"}
+            {position?.name ??
+              posting?.title ??
+              (postingId && postings.status === "error"
+                ? "공고 정보를 확인하지 못했어요"
+                : "지원할 직무를 골라 주세요")}
           </h2>
 
           {posting && posting.positions.length > 1 && !started && (
@@ -710,11 +733,13 @@ function Run({ ownerId }: { ownerId: string }) {
                       자료 확인하고 입력 승인
                     </Link>
                   )}
-                  {step.key === "input" && ["wait", "done"].includes(states.input) && (
-                    <Link href={approveHref} className={next}>
-                      {states.input === "done" ? "입력 결과 보기" : "확인하러 가기"}
-                    </Link>
-                  )}
+                  {step.key === "input" &&
+                    inputLink &&
+                    ["wait", "done", "fail"].includes(states.input) && (
+                      <Link href={approveHref} className={next}>
+                        {states.input === "done" ? "입력 결과 보기" : "확인하러 가기"}
+                      </Link>
+                    )}
                 </div>
               </li>
             ))}

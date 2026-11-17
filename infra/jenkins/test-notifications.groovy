@@ -139,7 +139,44 @@ assert sentPayloads[0].text == payload.text
 
 // 배포 뒤 작업(ADR-0166): 실제 병렬 실행 대신 지정한 순서로 가지를 실행해 결과 분기를 확인한다.
 def otherRevision = 'fedcba9876543210fedcba9876543210fedcba98'
-def postDeployRun = { List order, Closure shell ->
+
+def classifyRun = { baseline, branch, answer, force = false ->
+    def environment = [BRANCH_NAME: branch, REVISION: otherRevision]
+    def commands = []
+    pipelineScript.binding = new Binding([
+        env: environment, params: [FORCE_DEPLOY: force], echo: { String ignored -> },
+        sh: { Map command ->
+            commands << command.script
+            if (answer instanceof Exception) throw answer
+            return command.script.contains('verification_state.py read') ? baseline : answer
+        }
+    ])
+    pipelineScript.classifyDocumentationChange()
+    return [env: environment, commands: commands]
+}
+assert classifyRun(base.revision, 'develop', 'skip\n').env.DOCS_ONLY == 'true'
+assert classifyRun(base.revision, 'develop', 'run\n').env.DOCS_ONLY == 'false'
+assert classifyRun('', 'develop', 'skip').env.DOCS_ONLY == 'false'
+assert classifyRun('corrupt', 'develop', 'skip').env.DOCS_ONLY == 'false'
+assert classifyRun(base.revision, 'develop', new IOException('조회 실패')).env.DOCS_ONLY == 'false'
+assert classifyRun(base.revision, 'master', 'skip').commands.empty
+assert classifyRun(base.revision, 'develop', 'skip', true).commands.empty
+try {
+    classifyRun(base.revision, 'develop', interruption)
+    assert false: '사용자 중단을 삼키면 안 됩니다.'
+} catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException actual) { assert actual.is(interruption) }
+def scheduled = [:]
+def scheduledEnv = [REVISION: base.revision]
+pipelineScript.binding = new Binding([
+    env: scheduledEnv, sh: { String ignored -> }, echo: { String ignored -> },
+    string: { Map value -> value }, withCredentials: { List ignored, Closure action -> action() },
+    build: { Map options -> scheduled.putAll(options) }
+])
+pipelineScript.schedulePostDeployWork()
+assert scheduled.job == 'jobis-post-deploy' && scheduled.wait == false && scheduled.quietPeriod == 15
+assert !scheduled.containsKey('parameters') && scheduledEnv.POST_DEPLOY == 'scheduled'
+
+def postDeployRun = { List order, Closure shell, String desktop = 'true' ->
     def log = [commands: [], echoes: []]
     def environment = [BRANCH_NAME: 'develop', DEPLOY_ENV: 'dev', REVISION: base.revision]
     pipelineScript.binding = new Binding([
@@ -153,6 +190,7 @@ def postDeployRun = { List order, Closure shell ->
         sh: { Object command ->
             def script = command instanceof Map ? command.script : command
             log.commands << script
+            if (script.contains('inputs.py required')) return desktop
             return shell(script)
         },
         parallel: { Map branches ->
@@ -172,7 +210,7 @@ def allBranches = ['service-tests', 'desktop-preview', 'newer-commit-watch']
 
 def passed = postDeployRun(allBranches) { script -> script.contains('branch_head.py') ? base.revision : '' }
 assert passed.thrown == null && passed.env.POST_DEPLOY == 'passed' && passed.env.DESKTOP_PUBLISHED == 'true'
-assert passed.log.commands == ['bash infra/deploy/ci.sh "$DEPLOY_ENV" verify',
+assert passed.log.commands.findAll { !it.contains('inputs.py required') } == ['bash infra/deploy/ci.sh "$DEPLOY_ENV" verify',
     'bash infra/desktop/prepare.sh "$REVISION"', 'archive', 'bash infra/desktop/publish.sh "$REVISION"']
 
 def testsFailed = postDeployRun(allBranches) { script ->
@@ -193,7 +231,7 @@ assert !desktopFailed.log.commands.any { it.contains('publish.sh') }
 // 더 새 커밋이 있으면 남은 작업을 멈추고 실패로 처리하지 않는다.
 def superseded = postDeployRun(['newer-commit-watch']) { script -> otherRevision }
 assert superseded.thrown == null && superseded.env.POST_DEPLOY == 'superseded'
-assert superseded.log.commands == ['python3 infra/jenkins/branch_head.py "$BRANCH_NAME"']
+assert superseded.log.commands.findAll { !it.contains('inputs.py required') } == ['python3 infra/jenkins/branch_head.py "$BRANCH_NAME"']
 
 // 같은 커밋이거나 조회가 실패하면 멈추지 않는다. 시험용으로 네 번째 확인에서 작업이 끝난 것으로 만든다.
 [base.revision, 'not-a-sha', null].each { answer ->
@@ -210,3 +248,8 @@ assert superseded.log.commands == ['python3 infra/jenkins/branch_head.py "$BRANC
 }
 
 println '알림 검증 통과: 개발·운영 성공, 실패·중단·미확인 7개 상태, 커밋 제목·본문·특수문자·조회 실패·중단·전달, 전송 실패 시 기존 결과 보존 2개, 배포 뒤 작업 통과·시험 실패·앱 실패·새 커밋 양보·대기 유지'
+
+def reused = postDeployRun(allBranches, { script -> '' }, 'false')
+assert reused.thrown == null && reused.env.POST_DEPLOY == 'passed'
+assert reused.env.DESKTOP_REQUIRED == 'false' && reused.env.DESKTOP_PUBLISHED == 'true'
+assert !reused.log.commands.any { it.contains('prepare.sh') || it.contains('publish.sh') }

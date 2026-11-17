@@ -14,7 +14,6 @@ export const EVENT_LABEL: Record<CalendarEventType, string> = {
   rolling: "수",
 };
 
-export const WEEKDAY_NAMES = ["SUN", "MON", "TUE", "WED", "THR", "FRI", "SAT"];
 export const WEEKDAY_NAMES_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
 const kstDateFormatter = new Intl.DateTimeFormat("en-CA", {

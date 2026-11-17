@@ -74,7 +74,8 @@ export function PostListItem({
           />
           <Link href={href} className="flex h-9 items-center gap-1.5 px-2 hover:text-[#5c5e68]">
             <MessageSquareMore aria-hidden className="size-5 text-[#8a8c95]" />
-            {post.commentCount > 0 ? post.commentCount.toLocaleString("ko-KR") : "댓글"}
+            <span className="sr-only">댓글</span>
+            {post.commentCount.toLocaleString("ko-KR")}
           </Link>
           <span className="flex h-9 items-center gap-1.5 px-2">
             <Eye aria-hidden className="size-5 text-[#8a8c95]" />

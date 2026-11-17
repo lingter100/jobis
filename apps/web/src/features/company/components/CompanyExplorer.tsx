@@ -20,8 +20,16 @@ import { CompanyInsights } from "@/features/company/components/CompanyInsights";
 import { CompanyBrand } from "@/features/company/components/CompanyBrand";
 import { useCompanies, type Company } from "@/features/company/api";
 import { useJobPostings } from "@/features/job-posting/api";
+import { formatDateTime } from "@/lib/date";
 
-const suggestions = ["삼성전자", "현대자동차", "네이버", "카카오", "엘지전자"];
+// keyword: 기업 자료의 법인명으로 찾는다. label: 화면에는 아래 목록과 같은 이름으로 보인다.
+const suggestions = [
+  { label: "삼성전자", keyword: "삼성전자" },
+  { label: "현대자동차", keyword: "현대자동차" },
+  { label: "네이버", keyword: "네이버" },
+  { label: "카카오", keyword: "카카오" },
+  { label: "LG전자", keyword: "엘지전자" },
+];
 const tones = ["bg-[#f1f1ee] text-[#1c1d22]", "bg-[#f6f6f4] text-[#5c5e68]"];
 
 function dateLabel(value: string | null) {
@@ -42,6 +50,12 @@ export function CompanyExplorer() {
   const [searchPage, setSearchPage] = useState(1);
   const searchState = useCompanies(keyword || null, searchPage, revision);
   const previewState = keyword ? searchState : state;
+  // "기업 바로 찾아보기"에 이미 나온 기업은 아래 목록에서 다시 보이지 않게 뺀다.
+  const quickIds = new Set(
+    state.status === "ready" ? state.data.quickItems?.map((company) => company.id) : [],
+  );
+  const moreItems =
+    state.status === "ready" ? state.data.items.filter((company) => !quickIds.has(company.id)) : [];
   function search(value: string) {
     const next = value.trim();
     if (next.length < 2) {
@@ -97,13 +111,13 @@ export function CompanyExplorer() {
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
             <span className="mr-1 text-[#8a8c95]">바로 검색</span>
-            {suggestions.map((name) => (
+            {suggestions.map(({ label, keyword: name }) => (
               <button
                 key={name}
                 onClick={() => search(name)}
                 className="rounded-full border border-[#e2e2de] px-3 py-1 text-[#5c5e68] hover:border-[#c9c9c4] hover:bg-[#f6f6f4] hover:text-[#1c1d22]"
               >
-                {name}
+                {label}
               </button>
             ))}
           </div>
@@ -145,6 +159,7 @@ export function CompanyExplorer() {
                       company={company}
                       tone={tones[index % tones.length]}
                       featured={!keyword}
+                      detailsUnavailable={!!previewState.data.detailsUnavailable}
                     />
                   ),
                 )}
@@ -218,6 +233,7 @@ export function CompanyExplorer() {
                           key={company.id}
                           company={company}
                           tone={tones[index % tones.length]}
+                          detailsUnavailable={!!state.data.detailsUnavailable}
                         />
                       ))
                     : Array.from({ length: 8 }, (_, index) => (
@@ -292,11 +308,12 @@ export function CompanyExplorer() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-3 gap-0 overflow-hidden rounded border border-[#ececea] bg-white sm:grid-cols-4 md:grid-cols-8">
-                    {state.data.items.map((company, index) => (
+                    {moreItems.map((company, index) => (
                       <CompanyCard
                         key={`${company.id}:${company.updatedAt}`}
                         company={company}
                         tone={tones[index % tones.length]}
+                        detailsUnavailable={!!state.data.detailsUnavailable}
                       />
                     ))}
                   </div>
@@ -325,10 +342,12 @@ function CompanyCard({
   company,
   tone,
   featured = false,
+  detailsUnavailable = false,
 }: {
   company: Company;
   tone: string;
   featured?: boolean;
+  detailsUnavailable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const profile = getCompanyProfile(company.id);
@@ -358,12 +377,18 @@ function CompanyCard({
                 <p className="truncate">
                   {profile?.sector || company.industry || "기업 정보 살펴보기"}
                 </p>
-                <p className="line-clamp-2 leading-5">
-                  {profile?.summary || `설립일 ${dateLabel(company.establishedAt)}`}
-                </p>
-                <p>
-                  직원 수 {company.employees ? `${company.employees.toLocaleString()}명` : "미제공"}
-                </p>
+                {(profile?.summary || !detailsUnavailable) && (
+                  <p className="line-clamp-2 leading-5">
+                    {profile?.summary || `설립일 ${dateLabel(company.establishedAt)}`}
+                  </p>
+                )}
+                {/* 인증키가 없는 서버는 값을 받아 오지 않았으므로 "미제공"으로 단정하지 않는다. */}
+                {!detailsUnavailable && (
+                  <p>
+                    직원 수{" "}
+                    {company.employees ? `${company.employees.toLocaleString()}명` : "미제공"}
+                  </p>
+                )}
               </div>
               <ChevronRight className="ml-auto hidden size-4 shrink-0 text-[#b5b6bb] sm:block" />
             </>
@@ -400,27 +425,31 @@ function CompanyCard({
           </DialogHeader>
           <CompanyProfile companyId={company.id} />
           {open && <CompanyJobs company={company} />}
-          {open && <CompanyInsights companyId={company.id} />}
-          <details className="border-t border-[#ececea] pt-4">
-            <summary className="cursor-pointer text-[13px] font-semibold text-[#5c5e68]">
-              법인 기본정보
-            </summary>
-            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
-              {[
-                ["대표자", company.ceo],
-                ["설립일", dateLabel(company.establishedAt)],
-                ["업종", company.industry],
-                ["자료 갱신일", dateLabel(company.updatedAt)],
-              ]
-                .filter(([, value]) => value && value !== "미제공")
-                .map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="mb-0.5 text-xs text-[#8a8c95]">{label}</dt>
-                    <dd className="font-medium break-words">{value || "미제공"}</dd>
-                  </div>
-                ))}
-            </dl>
-          </details>
+          {open && (
+            <CompanyInsights companyId={company.id} detailsUnavailable={detailsUnavailable} />
+          )}
+          {!detailsUnavailable && (
+            <details className="border-t border-[#ececea] pt-4">
+              <summary className="cursor-pointer text-[13px] font-semibold text-[#5c5e68]">
+                법인 기본정보
+              </summary>
+              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
+                {[
+                  ["대표자", company.ceo],
+                  ["설립일", dateLabel(company.establishedAt)],
+                  ["업종", company.industry],
+                  ["자료 갱신일", dateLabel(company.updatedAt)],
+                ]
+                  .filter(([, value]) => value && value !== "미제공")
+                  .map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="mb-0.5 text-xs text-[#8a8c95]">{label}</dt>
+                      <dd className="font-medium break-words">{value || "미제공"}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </details>
+          )}
           <p className="border-t border-[#ececea] pt-4 text-[11px] leading-5 text-[#8a8c95]">
             출처: {company.source} · 법인등록번호 {company.id}
             <br />
@@ -461,7 +490,7 @@ function CompanyJobs({ company }: { company: Company }) {
             const schedule = posting.isRolling
               ? "수시채용 · 원문에서 마감 확인"
               : Number.isFinite(ends)
-                ? new Date(ends).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + " 마감"
+                ? `${formatDateTime(posting.endAt)} 마감`
                 : "마감일 확인 필요";
             return (
               <li key={posting.id} className="py-3">

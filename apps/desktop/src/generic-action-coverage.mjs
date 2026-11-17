@@ -127,7 +127,8 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         if(row.status==='confirmed'&&row.stateSha256!==genericDigest(target.meta.state))row.status='existing_unverified';
         // 실행기가 '확인 필요'로 남긴 칸에 값이 생겼다면 사람이 직접 채운 것이다(이어가기 전 직접 수정 등). 처리 전 칸은 기존처럼 재확인한다.
         // 모델 후보에서 빼고 저장 전 검사를 막지 않는다. 승인 원문과 같다는 확인은 아니다(2026-11-13 윈스 '지원분야' 재선택).
-        else if(row.status==='ambiguous'&&!row.operationId&&!row.identityAmbiguous&&humanValue(target))row.status='user_filled';
+        // 자료가 없어 말풍선으로 묻던 필수 칸도 같다. 지원서 창에서 직접 채웠는데 말풍선이 같은 칸을 계속 물었다(2026-11-17).
+        else if((row.status==='ambiguous'||row.status==='unavailable'&&row.required)&&!row.operationId&&!row.identityAmbiguous&&humanValue(target))row.status='user_filled';
         batch.push(row);
       }
       // 사이트가 입력 뒤 칸을 새로 그리면(같은 자리·같은 이름의 새 요소) 이전 요소는 화면에서 사라진다.

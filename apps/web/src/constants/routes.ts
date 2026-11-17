@@ -24,6 +24,7 @@ export const ROUTES = {
   coverLetterNew: "/cover-letters/write",
   experiences: "/cover-letters/new",
   autoApply: "/auto-apply",
+  pcConnect: "/pc-connect",
   careerProfile: "/career-profile",
   companies: "/companies",
   recommend: "/recommend",
@@ -83,3 +84,10 @@ export const ROUTES = {
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
 } as const;
+
+/** 자동 지원 화면 주소. 직무가 하나뿐이면 그 직무까지 붙이고, 여럿이면 화면에서 고르게 한다. */
+export function applyRunHref(postingId: string, positions: readonly { id: string }[] = []) {
+  const position =
+    positions.length === 1 ? `&positionId=${encodeURIComponent(positions[0].id)}` : "";
+  return `${ROUTES.applyRun}/?jobId=${encodeURIComponent(postingId)}${position}`;
+}

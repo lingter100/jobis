@@ -1,13 +1,25 @@
 "use client";
 import { PageHead } from "@/components/layout/PageHead";
 import { LoginGate } from "@/features/application-status/components/LoginGate";
+import { desktopHoldsUnsavedForm, HELD_FORM_MESSAGE } from "@/lib/desktop";
 import { useEffect, useImperativeHandle, useState, useSyncExternalStore, type Ref } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { LgSectorQuestions } from "./LgSectorQuestions";
 import { GenericQuestionResults } from "./GenericQuestionResults";
 import { AutomationWorkPreview } from "@/features/auto-apply/components/AutomationWorkPreview";
-import { pcCall, pcDevices, pcJobMessage, activePcJob, type PcDevice, type PcJob } from "./pc-api";
+import {
+  pcCall,
+  pcDevices,
+  pcJobMessage,
+  activePcJob,
+  pcDeviceName,
+  pcLastSeen,
+  preferredPc,
+  thisPcDeviceId,
+  type PcDevice,
+  type PcJob,
+} from "./pc-api";
 import {
   createWorkspace,
   readWorkspace,
@@ -15,6 +27,7 @@ import {
   type Workspace,
   type LocalQuestionRequest,
 } from "./workspace-api";
+import { formatDateTime } from "@/lib/date";
 
 const button =
   "inline-flex min-h-9 items-center rounded-md border border-[#d8d8d4] px-3 py-1.5 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:opacity-40";
@@ -87,6 +100,7 @@ function OwnedWorkspace({
   const connected = useSyncExternalStore(subscribe, collectorAvailable, () => false);
   const [devices, setDevices] = useState<PcDevice[]>([]);
   const [deviceId, setDeviceId] = useState("");
+  const [thisPc, setThisPc] = useState("");
   const [job, setJob] = useState<PcJob | null>(null);
   const [sector, setSector] = useState("");
   const id = embedded ? null : params.get("id"),
@@ -118,9 +132,15 @@ function OwnedWorkspace({
         .then((v) => {
           if (active) {
             setDevices(v);
-            setDeviceId((prior) =>
-              v.some((d) => d.deviceId === prior) ? prior : v[0]?.deviceId || "",
-            );
+            void thisPcDeviceId().then((mine) => {
+              if (!active) return;
+              setThisPc(mine);
+              setDeviceId((prior) =>
+                v.some((d) => d.deviceId === prior)
+                  ? prior
+                  : (preferredPc(v, mine)?.deviceId ?? v[0]?.deviceId ?? ""),
+              );
+            });
           }
         })
         .catch(() => {});
@@ -191,6 +211,8 @@ function OwnedWorkspace({
     }
   }
   async function collect(includeAuthenticated = false, forceRefresh = false) {
+    // 앱이 미저장 지원서 화면을 보관하는 동안에는 새 작업을 받지 않는다. 대기만 하다 끝나지 않게 먼저 알린다.
+    if (await desktopHoldsUnsavedForm()) throw new Error(HELD_FORM_MESSAGE);
     const collector = window.jobisQuestionCollector;
     const app = value || (posting && position ? await createWorkspace(posting, position) : null);
     if (!app) throw new Error("공고의 직무에서 문항 확인을 시작해 주세요.");
@@ -276,8 +298,8 @@ function OwnedWorkspace({
     >
       <h2 className="text-[15px] font-semibold">실제 지원 문항 확인</h2>
       <p className={body}>
-        저장된 문항을 먼저 보여 드립니다. 새 확인이 필요하면 PC 앱이 지원 페이지를 읽고 모델이
-        문항을 찾아 저장합니다. 로그인이 필요할 때만 해당 채용 사이트의 로그인 화면이 열려요.
+        저장된 문항을 먼저 보여 드립니다. 새 확인이 필요하면 PC 앱이 지원 페이지를 읽고 AI가 문항을
+        찾아 저장합니다. 로그인이 필요할 때만 해당 채용 사이트의 로그인 화면이 열려요.
       </p>
       {value && (
         <div className="border-y border-[#f0f0ee] py-3">
@@ -312,7 +334,7 @@ function OwnedWorkspace({
           >
             {devices.map((d) => (
               <option key={d.deviceId} value={d.deviceId}>
-                {d.label} · {d.deviceId.slice(0, 8)} · {d.online ? "온라인" : "오프라인"}
+                {pcDeviceName(d, thisPc, devices)} · {pcLastSeen(d)}
               </option>
             ))}
           </select>{" "}
@@ -399,9 +421,7 @@ function OwnedWorkspace({
             같은 범위는 재사용하며, 5분이 지나거나 선택 조건이 바뀌면 새 확인이 필요합니다. 실제
             지원서 입력 전에는 현재 문항을 다시 대조합니다.
           </p>
-          <p className={meta}>
-            확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")}
-          </p>
+          <p className={meta}>확인 시각: {formatDateTime(collection.observedAt)}</p>
           <p className={body}>
             공식 모집 분야별 미리보기와 로그인 후 확보한 작성 양식입니다. 분량은 LG 응답에 명시된
             분야에만 표시합니다. 개인 조건에 따른 추가 문항·이후 단계·필수 여부는 미확인입니다.

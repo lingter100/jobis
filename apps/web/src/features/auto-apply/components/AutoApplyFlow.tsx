@@ -7,6 +7,7 @@ import { ROUTES } from "@/constants/routes";
 import { PageHead } from "@/components/layout/PageHead";
 import { LoginGate } from "@/features/application-status/components/LoginGate";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { useFavorites } from "@/features/favorites/FavoritesProvider";
 import { coverLetterApi, type DraftSummary, type StoredDraft } from "@/features/cover-letter/api";
 import { type CareerMaterial, categoryLabel } from "@/features/career-profile/types";
 import { personalRequest } from "@/features/personal-api";
@@ -34,6 +35,13 @@ type Preview = {
   submissionAuthorized: false;
   materials: SelectedMaterial[];
 };
+/** 마감이 남은 공고는 마감 시각, 수시 채용은 그 뒤, 마감이 지난 공고는 맨 뒤. */
+function deadlineRank(job: { endAt: string; isRolling?: boolean }, now: number) {
+  if (job.isRolling) return Number.MAX_SAFE_INTEGER - 1;
+  const end = Date.parse(job.endAt);
+  return Number.isFinite(end) && end >= now ? end : Number.MAX_SAFE_INTEGER;
+}
+
 const control =
   "h-9 w-full rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22] disabled:bg-[#f6f6f4] disabled:text-[#8a8c95]";
 const link =
@@ -78,13 +86,22 @@ function OwnedFlow({
 }) {
   const desktop = useIsDesktop();
   const jobs = useJobPostings();
+  const favorites = useFavorites();
+  const [now] = useState(() => Date.now());
   const [jobId, setJobId] = useState(initialJob);
   const [positionId, setPositionId] = useState(initialPosition);
   const posting = useJobPosting(jobId || null);
   const [keyword, setKeyword] = useState("");
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [letterId, setLetterId] = useState("");
+  // 고르지 않았으면(null) 이 공고·직무로 저장한 자기소개서가 하나뿐일 때 그것을 기본으로 쓴다. 자동 지원 화면이 방금 만든 초안이
+  // 승인 자료에서 빠지지 않게 한다. 빈 값("")은 사용자가 쓰지 않기로 고른 것이다.
+  const [pickedLetterId, setLetterId] = useState<string | null>(null);
+  const ownLetters =
+    catalog?.documents.filter(
+      (doc) => !!jobId && !!positionId && doc.jobPostingId === jobId && doc.positionId === positionId,
+    ) ?? [];
+  const letterId = pickedLetterId ?? (ownLetters.length === 1 ? ownLetters[0].id : "");
   const [loaded, setLoaded] = useState<StoredDraft | null>(null);
   // 첨부 자료와 지원 이력은 기본으로 전부 선택한다. 사용자가 해제한 항목만 기억한다.
   const [excludedFileIds, setExcludedFileIds] = useState<string[]>([]);
@@ -233,10 +250,17 @@ function OwnedFlow({
       if (!signal.aborted) setBusy(false);
     }
   }
+  // 관심 공고 → 마감이 가까운 순 → 이름 순. 마감이 지난 공고와 수시 채용은 마감이 남은 공고 뒤에 둔다.
   const candidates =
     jobs.status === "ready"
       ? jobs.data.items
           .filter((job) => !keyword || `${job.companyName} ${job.title}`.includes(keyword))
+          .sort(
+            (a, b) =>
+              Number(favorites.ids.has(b.id)) - Number(favorites.ids.has(a.id)) ||
+              deadlineRank(a, now) - deadlineRank(b, now) ||
+              `${a.companyName} ${a.title}`.localeCompare(`${b.companyName} ${b.title}`, "ko"),
+          )
           .slice(0, 30)
       : [];
   return (
@@ -290,7 +314,7 @@ function OwnedFlow({
             onChange={(event) => {
               setJobId(event.target.value);
               setPositionId("");
-              setLetterId("");
+              setLetterId(null);
               setExcludedFileIds([]);
               setExcludedProfileKeys([]);
               setPreview(null);
@@ -314,7 +338,7 @@ function OwnedFlow({
             disabled={!currentPosting}
             onChange={(event) => {
               setPositionId(event.target.value);
-              setLetterId("");
+              setLetterId(null);
               setExcludedFileIds([]);
               setPreview(null);
             }}

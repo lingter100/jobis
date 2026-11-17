@@ -34,12 +34,12 @@ const input = {
 };
 
 const suggestion = {
-  model: "gpt-5.4-nano",
+  model: "gpt-6.1-sol",
   answer: "저장 경험을 바탕으로 작성한 합성 답변",
   characterCount: 20,
   minimumLength: 630,
   lengthRequirementMet: false,
-  targetLength: 679,
+  targetLength: 665,
   maxLength: 700,
   reasons: ["경험 연결"],
   evidence: [],
@@ -66,7 +66,7 @@ test("AI 요청은 CSRF와 세션을 사용하고 확인한 문항만 중앙 API
   });
   const result = await requestCoverLetterSuggestion(input, new AbortController().signal);
 
-  assert.equal(result.model, "gpt-5.4-nano");
+  assert.equal(result.model, "gpt-6.1-sol");
   assert.equal(result.lengthRequirementMet, false);
   assert.ok(calls[0].url.endsWith("/auth/csrf"));
   assert.ok(calls[1].url.endsWith("/cover-letter-ai/suggestions"));
@@ -270,6 +270,8 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
         });
       let value;
       if (path.endsWith("/csrf")) value = { token: "synthetic", headerName: "X-Test-CSRF" };
+      // 이 공고로 쓰던 글이 없는 회원. 목록 조회가 실패하면 편집기가 새 글을 열지 않는다.
+      else if (request.method() === "GET" && path.endsWith("/cover-letters")) value = [];
       else if (path.endsWith("/cover-letter-ai/suggestions")) {
         aiRequests.push(request.postDataJSON());
         value = suggestion;
@@ -300,7 +302,7 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
       "합성 문항 후보",
     );
     assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
-    await page.getByText("모델이 찾은 문항 후보를 가져왔습니다.", { exact: false }).waitFor();
+    await page.getByText("AI가 찾은 문항 후보를 가져왔습니다.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "AI 초안 생성", exact: true }).click();
     await page
       .getByText("실제 지원 페이지에서 문항과 글자 수를 확인한 뒤 확인 완료를 선택해 주세요.", {
@@ -317,7 +319,7 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
     assert.equal(aiRequests.length, 1);
     assert.equal(aiRequests[0].question, "합성 문항 후보");
     assert.equal(aiRequests[0].questionConfirmed, true);
-    await page.getByText("권장 630~700자 · 목표 679자", { exact: false }).waitFor();
+    await page.getByText("권장 630~700자 · 목표 665자", { exact: false }).waitFor();
     assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
     await page.getByRole("button", { name: "합성 후보 가져오기", exact: true }).click();
     assert.equal(await confirmed.isChecked(), false);

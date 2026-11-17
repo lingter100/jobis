@@ -63,3 +63,23 @@ test('검색어 입력만으로 학교 선택을 완료 처리하지 않으며 �
     assert.equal(genericCoverageSaveReady(coverage.summary()),false);
   }finally{await coverage.close();await snapshot?.close();await browser.close();}
 });
+
+test('자료가 없어 묻던 필수 칸을 사람이 지원서 창에서 직접 채우면 사용자 입력으로 본다',async()=>{
+  const server=createServer((_request,response)=>{response.setHeader('content-type','text/html;charset=utf-8');response.end('<label>Career years<input required></label><label>Memo<input></label>');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const page=await browser.newPage(),context={allowedOrigin:origin,ownerId:'7',jobId:'job',siteSessionId:'session',allowLoopbackForTest:true,assertCurrent:async()=>{}};
+  const coverage=createGenericCoverage();let snapshot;
+  const status=label=>coverage.summary().items.find(row=>row.label===label).status;
+  try{
+    await page.goto(origin+'/form');snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,1);
+    for(const name of ['Career years','Memo'])
+      coverage.resolution(snapshot,[...snapshot.targets.values()].find(row=>row.meta.name===name).element.ref,{code:'WEB_ACTION_MATERIAL_MISSING'});
+    assert.equal(status('Career years'),'unavailable');assert.equal(status('Memo'),'unavailable');
+    await page.locator('input').first().fill('2');await page.locator('input').nth(1).fill('note');
+    await snapshot.close();snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,2);
+    assert.equal(status('Career years'),'user_filled');
+    // 묻지 않는 선택 칸은 그대로 둔다.
+    assert.equal(status('Memo'),'unavailable');
+  }finally{await coverage.close();await snapshot?.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
+});

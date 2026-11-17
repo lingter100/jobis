@@ -1,5 +1,7 @@
 import { assertGenericSnapshot, describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { fillDateSegments } from './generic-date-segments.mjs';
+import { pickCalendarTriggerDate } from './generic-calendar-trigger.mjs';
+import { pickAddressFromSearch,genericAddressKey } from './generic-address-search.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox,inspectGenericComboboxSelection,probeGenericComboboxOptions } from './generic-combobox.mjs';
 import { genericOptionAlias } from './generic-option-alias.mjs';
@@ -231,7 +233,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,optionMaterial.text):await inspectGenericComboboxSelection(target,optionMaterial.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
-        already=meta.state===inputText||genericSameDigits(meta.state,inputText);
+        already=meta.state===inputText||genericSameDigits(meta.state,inputText)||!!meta.calendarDate&&meta.state.length===7&&String(inputText).startsWith(meta.state+'-')||
+          !!meta.addressSearch&&meta.state!==''&&genericAddressKey(meta.state)===genericAddressKey(inputText);
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
           (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
@@ -239,7 +242,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         // 아래 브라우저 검사(NATIVE_CONSTRAINT)가 맡는다(2026-11-13 윈스 '희망연봉 (만원)'에 '회사 내규에 따름'을 넣은 뒤 PC_INPUT_MRS_FIELD_CHANGED로 멈춤).
         if(operation==='fill'&&meta.tag==='input'&&/\(\s*(?:만\s*)?원\s*\)|만원/.test(meta.name??''))
           genericRequire(/^[0-9][0-9,]*(?:\.[0-9]+)?$/.test(material.text.trim()),'WEB_ACTION_MATERIAL_UNCERTAIN');
-        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
+        // 달력 단추 칸은 글 칸으로 내놓았을 뿐 실제 요소는 단추나 그 단추를 감싼 요소다. 브라우저 입력 검사 대상이 아니다.
+        if(['input','textarea'].includes(meta.tag)&&!meta.calendarDate)genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
           const probe=element.cloneNode(false);probe.removeAttribute('id');probe.removeAttribute('name');probe.value=text;
           // 사이트의 공개 숫자 계약과 decimal 표시가 함께 확인된 경우만 기본 step=1을 보정한다.
           // 실제 입력칸은 바꾸지 않으며 명시 step·범위·기타 validity는 그대로 검사한다.
@@ -247,7 +251,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
             !element.hasAttribute('step')&&probe.validity.stepMismatch)probe.step='any';
           return probe.value===text&&probe.validity.valid;
         },{text:inputText,allowImplicitDecimalStep:context.protocol?.allowImplicitDecimalStep?.(target)===true}),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
-        if(['date','month'].includes(meta.type)) genericRequire((meta.type==='date'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/).test(material.text) &&
+        if(meta.calendarDate)genericRequire(/^\d{4}-\d{2}(?:-\d{2})?$/.test(material.text)&&!Number.isNaN(Date.parse(material.text.length===7?material.text+'-01':material.text)),'PC_GENERIC_DATE_REQUIRES_REVIEW');
+        else if(['date','month'].includes(meta.type)) genericRequire((meta.type==='date'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/).test(material.text) &&
           !Number.isNaN(Date.parse(material.text)) && (!meta.min||material.text>=meta.min)&&(!meta.max||material.text<=meta.max),'PC_GENERIC_DATE_REQUIRES_REVIEW');
       }
     }
@@ -322,6 +327,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           if(target.protocolBinding.search&&selected?.labelVerified)receipt.selection=selected;}
         // 년·월·일 조각 칸은 한 칸에 날짜 전체를 넣을 수 없어 조각별로 넣는다.
         else if(target.meta.dateSegments)await fillDateSegments(page,target.handle,material.text);
+        // 달력 단추로만 받는 날짜는 달력을 열어 고른다. 연-월 선택판이면 연·월까지만 들어간다.
+        else if(target.meta.calendarDate)await pickCalendarTriggerDate(page,target.handle,material.text,target.meta.calendarPart);
+        // '주소 찾기'로만 받는 주소는 검색 창에서 승인한 주소와 같은 결과를 고른다.
+        else if(target.meta.addressSearch)await pickAddressFromSearch(page,target.handle,material.text);
         else await target.handle.fill(material.text,{timeout:5000});
       }
       else if(operation==='select'){
@@ -381,7 +390,11 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         'PC_GENERIC_OPTION_SELECTION_CHANGED');
       genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===optionMaterial.text:
         operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:optionMaterial.text)||
-          operation==='fill'&&genericSameDigits(actual.state,inputText),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+          operation==='fill'&&genericSameDigits(actual.state,inputText)||
+          // 연-월 선택판에는 승인 날짜의 연·월까지만 들어간다.
+          operation==='fill'&&!!meta.calendarDate&&actual.state.length===7&&String(inputText).startsWith(actual.state+'-')||
+          // 주소 검색 결과는 시·도 이름이 정식 표기로 들어온다('경기' → '경기도').
+          operation==='fill'&&!!meta.addressSearch&&genericAddressKey(actual.state)===genericAddressKey(inputText),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       // 구분 기호만 달라진 값은 화면에 보이는 형태를 최종 상태로 삼는다.
       if(operation==='fill'&&actual.state!==inputText)shownText=actual.state;
       receipt.status='input_verified';receipt.verified=true;

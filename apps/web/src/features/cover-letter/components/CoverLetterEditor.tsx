@@ -87,7 +87,11 @@ export function CoverLetterEditor() {
     setFresh({ id: letterId === null ? crypto.randomUUID() : fresh.id, seen: letterId });
   // 공고에서 넘어왔고 그 공고·직무로 쓰던 글이 있으면 새로 만들지 않고 이어서 쓴다.
   const lookup = !letterId && jobId && positionId ? `${user?.id ?? ""}:${jobId}:${positionId}` : "";
-  const [found, setFound] = useState<{ key: string; id: string | null } | null>(null);
+  // 조회에 실패하면(failed) 글이 없다고 보지 않는다. 새 글로 열면 입력이 중복 문서로 자동 저장된다.
+  const [found, setFound] = useState<{ key: string; id: string | null; failed?: boolean } | null>(
+    null,
+  );
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   useEffect(() => {
     if (!lookup || status !== "authenticated") return;
     const controller = new AbortController();
@@ -100,10 +104,10 @@ export function CoverLetterEditor() {
         if (!controller.signal.aborted) setFound({ key: lookup, id: latest?.id ?? null });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFound({ key: lookup, id: null });
+        if (!controller.signal.aborted) setFound({ key: lookup, id: null, failed: true });
       });
     return () => controller.abort();
-  }, [lookup, status, jobId, positionId]);
+  }, [lookup, status, jobId, positionId, lookupAttempt]);
   const searching = !!lookup && status === "authenticated" && found?.key !== lookup;
 
   if (status === "loading" || (jobId && fetched.status === "loading") || searching) {
@@ -118,6 +122,25 @@ export function CoverLetterEditor() {
       <LoginGate title="자기소개서 쓰기" demo="apply-check">
         지원 문항에 맞춰 초안을 쓰고 첨삭받을 수 있습니다. 로그인하면 쓴 글이 내 자료에 저장돼요.
       </LoginGate>
+    );
+  if (lookup && found?.key === lookup && found.failed)
+    return (
+      <div className="p-8 text-[13px]">
+        <p role="alert" className="text-[#b0452f]">
+          이 공고로 쓰던 자기소개서가 있는지 확인하지 못했습니다. 같은 글이 두 개 생기지 않도록 새
+          글을 열지 않았습니다.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setFound(null);
+            setLookupAttempt((value) => value + 1);
+          }}
+          className="mt-3 font-semibold underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
+        >
+          다시 확인하기
+        </button>
+      </div>
     );
   if (letterId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(letterId))
     return <p className="p-8 text-[13px] text-[#5c5e68]">올바른 자기소개서 주소가 아닙니다.</p>;
@@ -360,7 +383,7 @@ function EditorBody({
     setSuggestion(null);
     setAiMessage(
       requiresConfirmation
-        ? "모델이 찾은 문항 후보를 가져왔습니다. 자소서 문항인지와 원문·분량을 실제 지원 페이지에서 확인한 뒤 확인 완료를 선택해 주세요. 기존 답변은 그대로 두었습니다."
+        ? "AI가 찾은 문항 후보를 가져왔습니다. 자소서 문항인지와 원문·분량을 실제 지원 페이지에서 확인한 뒤 확인 완료를 선택해 주세요. 기존 답변은 그대로 두었습니다."
         : maxLength > 10_000
           ? "확인한 문항을 반영했습니다. AI 제안은 현재 최대 10,000자로 생성됩니다."
           : "확인한 실제 지원 문항을 편집기에 반영했습니다.",
@@ -440,9 +463,9 @@ function EditorBody({
       <PageHead title="자기소개서 쓰기">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="flex shrink-0">
-            <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
+            <ToolButton icon={List} label="자소서 목록" href={ROUTES.coverLetters} />
             <ToolButton icon={FolderOpen} label="불러오기" href={ROUTES.coverLetters} />
-            <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
+            <ToolButton icon={FilePlus2} label="새 자소서" href={ROUTES.coverLetterNew} />
             <ToolButton icon={Download} label="내보내기" onClick={exportDraft} />
           </div>
           <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-[#e2e2de]" />
@@ -521,7 +544,7 @@ function EditorBody({
                 onClick={() => {
                   if (
                     window.confirm(
-                      "현재 화면의 작성 내용을 바꾸고 중앙 저장본을 다시 불러올까요? 필요한 내용은 먼저 내보내 주세요.",
+                      "현재 화면의 작성 내용을 바꾸고 저장된 내용을 다시 불러올까요? 필요한 내용은 먼저 내보내 주세요.",
                     )
                   ) {
                     cancelAiRequest();
@@ -532,7 +555,7 @@ function EditorBody({
                 }}
                 className="mt-1.5 font-semibold underline underline-offset-[3px]"
               >
-                중앙 저장본 다시 불러오기
+                저장된 내용 다시 불러오기
               </button>
             )}
           </div>
@@ -629,13 +652,13 @@ function EditorBody({
               </span>
               <span role="status" className="text-xs text-[#8a8c95]">
                 {state.error
-                  ? "중앙 저장 미확인"
+                  ? "저장 여부 미확인"
                   : state.busy
-                    ? "중앙에 저장 중…"
+                    ? "저장 중…"
                     : state.dirty
                       ? "저장 대기 중"
                       : savedAt
-                        ? "중앙 저장됨"
+                        ? "저장됨"
                         : "작성 시작"}
               </span>
               <Link

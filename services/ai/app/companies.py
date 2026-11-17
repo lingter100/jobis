@@ -150,6 +150,23 @@ async def companies(keyword: str = Query(min_length=2, max_length=60), page: int
             if previous is None or (company["updatedAt"] or "") > (previous["updatedAt"] or ""):
                 latest[company["id"]] = company
 
+        # 제공기관 이름 조회는 대소문자나 법인명 표기에 따라 결과를 누락할 수 있다.
+        # 확인된 고용주는 같은 이름 표기로 판정되면 법인등록번호로 한 번 더 조회한다.
+        if not any(company_id in EMPLOYERS for company_id in latest):
+            wanted = _name_key(keyword)
+            verified_id = next(
+                (company_id for company_id, name in EMPLOYERS.items() if _name_key(name) == wanted),
+                None,
+            )
+            if verified_id:
+                verified_rows, _ = await _provider_rows("getCorpOutline_V2", verified_id, key)
+                if verified_rows:
+                    newest = max(
+                        verified_rows,
+                        key=lambda row: (row.get("lastOpegDt") or "", row.get("fstOpegDt") or ""),
+                    )
+                    latest[verified_id] = _company(newest)
+
         items = sorted(
             latest.values(),
             key=lambda item: (_name_key(item["name"]) != _name_key(keyword), item["name"]),

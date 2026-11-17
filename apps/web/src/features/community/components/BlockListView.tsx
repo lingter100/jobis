@@ -8,13 +8,7 @@ import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import type { CommunityBlockedMember } from "@/features/community/types";
-
-const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+import { formatDate } from "@/lib/date";
 
 /** 차단 목록 관리(/community/blocks): 차단한 사용자와 차단한 날, 해제 */
 export function BlockListView() {
@@ -100,10 +94,7 @@ export function BlockListView() {
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-[#1c1d22]">{member.nickname}</p>
                 <p className="text-[13px] text-[#8a8c95]">
-                  <time dateTime={member.blockedAt}>
-                    {dateFormatter.format(new Date(member.blockedAt))}
-                  </time>{" "}
-                  차단
+                  <time dateTime={member.blockedAt}>{formatDate(member.blockedAt)}</time> 차단
                 </p>
               </div>
               <button

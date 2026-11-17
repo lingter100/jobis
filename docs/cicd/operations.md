@@ -7,9 +7,17 @@
 `Jenkinsfile`은 checkout한 브랜치가 `develop` 또는 `master`인지 검사하고, `develop`은 `dev`, `master`는 `prod`로 연결한다. 순서는 브랜치별로 다르다([ADR-0166](../adr/0166-dev-deploy-before-verify.md)).
 
 - **master:** checkout → Verify and build → Backup and deploy. 서비스 시험을 통과해야 배포하며 중간 실패는 후속 단계를 막는다.
-- **develop:** checkout → Build images → Backup and deploy → Verify after deploy. 배포 스크립트 검사와 런타임 이미지 빌드 뒤 바로 배포하고, 서비스 시험과 데스크톱 EXE 생성·게시는 배포 뒤에 함께 실행한다. 배포 뒤 시험이 실패하면 빌드가 실패로 끝나고 Mattermost로 다시 알린다. 개발 서버는 자동으로 되돌리지 않는다. 그 사이 develop에 더 새 커밋이 올라오면 남은 작업을 멈추고 다음 빌드가 이어서 검사한다.
+- **develop:** checkout → Build images → Backup and deploy → Schedule verification. 배포 스크립트 검사와 런타임 이미지 빌드 뒤 바로 배포하고, 서비스 시험과 필요한 데스크톱 EXE 생성·게시는 별도 후속 job에서 함께 실행한다. 배포 뒤 시험이 실패하면 빌드가 실패로 끝나고 Mattermost로 다시 알린다. 개발 서버는 자동으로 되돌리지 않는다. 그 사이 develop에 더 새 커밋이 올라오면 남은 작업을 멈추고 다음 빌드가 이어서 검사한다.
 
 `ci.sh <dev|prod> [all|build|verify]`의 `build`는 배포 스크립트 검사와 런타임 이미지 생성, `verify`는 서비스 시험, 기본값 `all`은 둘 다 실행한다.
+
+개발의 순수 문서 변경은 [ADR-0178](../adr/0178-cicd-post-deploy-and-desktop-inputs.md)에 따라 생략한다. 마지막 전체 검증 SHA는 `/var/lib/jobis/ci-verification/develop.json`에 후속 job만 기록한다. 실패·취소·새 커밋 인계는 기준을 갱신하지 않고 누적 코드 변경·기준 없음·파손·빈 diff는 전체 실행한다. `FORCE_DEPLOY`로 수동 전체 재실행할 수 있으며 master는 항상 사전 검사 후 배포한다.
+
+개발 배포 뒤 `jobis-post-deploy`를 비동기로 예약하고 main job은 끝난다. 후속 job은 단일 executor에서 실행하며15초 대기 예약은 합치고 가장 최근 배포 SHA를 읽는다. 새 커밋 감시와 실패/인계 뒤 보관 정리도 유지한다. main 성공은 배포 상태 확인이며 전체 시험 성공은 별도 job과 GitLab `jobis/post-deploy` 상태를 확인해야 한다. 전체 검증이 끝나기 전에 master로 승격하지 않는다.
+
+앱은 Git 입력과 패키징 OAuth 설정 및 공개 EXE 해시가 같을 때 기존 버전을 유지한다. 웹 SHA와 앱 원본 SHA가 달라도 이 입력 동등성 검증을 통과한 경우만 허용하며 원본 EXE·manifest의 SHA·버전을 다시 표시하지 않는다. 입력·비공개 기록이 바뀌거나 없으면 새로 만든다. 같은 SHA의 캐시 입력이 달라지면 새 커밋을 만든다. 설정 값을 포함한 입력 해시는 비공개 상태 파일에만 저장하고 로그·공개 다운로드 metadata에 노출하지 않는다.
+
+웹 Dockerfile은 Next.js 정적 생성 뒤 별도 계층에서 SHA·환경 release JSON을 쓴다. 웹 소스와 공개 설정이 같을 때 정적 빌드를 재사용하지만, API origin·OAuth ID가 달라지면 다시 생성한다. SHA 파일과 이미지 라벨 대조 및 앱 게시의 SHA 일치 검사는 유지한다. 실측과 한계는 [EXP-0189](../records/experiments/0189-cicd-web-cache-and-docs-skip.md)를 참고한다.
 
 2026-10-22 추가 승인으로 **운영 배포에는 개발 DB 전체 스냅샷의 복원이 포함된다.** 아래 이미지·기본 백업 절차에 더해 [DB 전체 반영](database-promotion.md)의 사전 복원 시험·데이터 검증·실패 시 DB 복구를 수행한다. 운영 전용 데이터가 다음 배포에 삭제되는 정책이므로 개발을 데이터 기준으로 관리한다. 기존 `rollback.sh` 수동 이미지 복원과 구분한다.
 

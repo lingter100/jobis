@@ -46,9 +46,39 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
+    // 같은 앱의 링크 이동도 입력 손실 전에 확인한다. 새 창으로 여는 링크는 이 화면이 남으므로 묻지 않는다.
+    const guard = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link || link.getAttribute("target") === "_blank") return;
+      if (!window.confirm("저장하지 않은 내용이 있습니다. 페이지를 이동할까요?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    document.addEventListener("click", guard, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guard, true);
+    };
   }, [state.dirty]);
+  // 평점은 글자로 받는다. 둘 다 숫자로 읽힐 때만 평점이 만점보다 큰지 본다.
+  const gradeError = (() => {
+    for (const row of state.rows) {
+      for (const [gradeKey, scaleKey, label] of [
+        ["gpa", "gpaScale", "평점"],
+        ["majorGpa", "majorGpaScale", "전공 평점"],
+      ] as const) {
+        const grade = Number((row.values[gradeKey] ?? "").trim());
+        const scale = Number((row.values[scaleKey] ?? "").trim());
+        if (!row.values[gradeKey]?.trim() || !row.values[scaleKey]?.trim()) continue;
+        if (Number.isFinite(grade) && Number.isFinite(scale) && grade > scale) {
+          return `‘${row.title}’의 ${label}(${grade})이 만점(${scale})보다 큽니다. 값을 확인해 주세요.`;
+        }
+      }
+    }
+    return "";
+  })();
   function move(index: number, direction: number) {
     const rows = [...state.rows],
       target = index + direction;
@@ -78,7 +108,7 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
         <button
           type="button"
           className="inline-flex h-8 items-center rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
-          disabled={!state.loaded || state.busy || !state.dirty || !!state.latest}
+          disabled={!state.loaded || state.busy || !state.dirty || !!state.latest || !!gradeError}
           onClick={() => void session.save()}
         >
           지원 이력 저장
@@ -93,12 +123,12 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
                 : "아직 저장한 이력이 없습니다."}
         </span>
       </div>
-      {(state.error || schemaError) && (
+      {(state.error || schemaError || gradeError) && (
         <p
           role="alert"
           className="mb-4 rounded-md bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
         >
-          {state.error || schemaError}
+          {state.error || schemaError || gradeError}
           {schemaError && (
             <button
               type="button"
@@ -113,11 +143,11 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
       {state.latest && (
         <div className="mb-4 rounded-md border border-[#ececea] bg-[#f6f6f4] p-3.5 text-[13px] leading-[1.6] text-[#5c5e68]">
           <p>
-            작성 중인 이력은 그대로 두었습니다. 중앙 저장본과 비교한 뒤 사용할 내용을 선택하세요.
+            작성 중인 이력은 그대로 두었습니다. 저장된 내용과 비교한 뒤 사용할 내용을 선택하세요.
           </p>
           <details className="my-3">
             <summary className="w-fit cursor-pointer hover:text-[#1c1d22]">
-              중앙 저장본 보기
+              저장된 내용 보기
             </summary>
             {state.latest.rows.map((row) => (
               <div key={row.id} className="mt-2 border-t border-[#e2e2de] py-2">

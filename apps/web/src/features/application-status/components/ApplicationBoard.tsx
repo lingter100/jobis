@@ -7,7 +7,7 @@ import Link from "next/link";
 import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
 import { STATUS_GROUPS, useApplicationStatus } from "@/features/application-status/status";
-import type { ApplicationRow, RingKind } from "@/features/application-status/status";
+import type { ApplicationRow, RingKind, StatusGroup } from "@/features/application-status/status";
 
 /** 시안의 상태 표시 원: 확인 필요(주황 점), 진행 중(도는 고리), 끝남(초록), 시작 전(빈 고리) */
 export function Ring({ kind, className }: { kind: RingKind; className?: string }) {
@@ -39,7 +39,9 @@ const actionLabel = (row: ApplicationRow) =>
     : row.ring === "run"
       ? "진행 보기"
       : row.ring === "done"
-        ? "입력 내용 확인"
+        ? row.group === "지원 완료"
+          ? "지원 내용 보기"
+          : "입력 내용 확인"
         : "자동 지원 시작";
 const deadline = (row: ApplicationRow) =>
   !row.dday
@@ -66,7 +68,7 @@ function useRows() {
     state.status === "guest" ? (
       <Notice>
         <div>
-          <p>로그인하면 담은 공고와 진행 중인 지원을 볼 수 있습니다.</p>
+          <p>로그인하면 관심 공고와 진행 중인 지원을 볼 수 있습니다.</p>
           <Link
             href={ROUTES.auth}
             className="mt-3 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-3.5 font-semibold text-white"
@@ -110,7 +112,7 @@ export function TodayBoard() {
           (rows.length === 0 ? (
             <Notice>
               <div>
-                <p>아직 담은 공고가 없습니다.</p>
+                <p>아직 관심 공고가 없습니다.</p>
                 <Link
                   href={ROUTES.jobs}
                   className="mt-3 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-3.5 font-semibold text-white"
@@ -185,17 +187,24 @@ export function TodayBoard() {
   );
 }
 
-const STAGE: Record<string, string> = {
+const STAGE: Record<StatusGroup, string> = {
   "내 확인 필요": "확인 필요",
   "Jobis가 입력 중": "입력 중",
   "제출만 남음": "입력 확인함",
   "담아 둠": "담음",
+  "지원 완료": "지원 완료",
 };
+const SUBMITTED: StatusGroup = "지원 완료";
 const TABS = [
   { label: "전체", match: () => true },
   { label: "확인 필요", match: (row: ApplicationRow) => row.ring === "warn" },
-  { label: "진행 중", match: (row: ApplicationRow) => row.ring === "run" || row.ring === "done" },
+  {
+    label: "진행 중",
+    match: (row: ApplicationRow) =>
+      row.group !== SUBMITTED && (row.ring === "run" || row.ring === "done"),
+  },
   { label: "담음", match: (row: ApplicationRow) => row.ring === "idle" },
+  { label: "지원 완료", match: (row: ApplicationRow) => row.group === SUBMITTED },
 ];
 
 /** 지원 현황: 담은 공고부터 입력 확인까지 모든 지원을 표 하나로 모은다 (시안 11번). */

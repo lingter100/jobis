@@ -17,6 +17,7 @@ import re
 import threading
 import time
 from collections import Counter, defaultdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -253,6 +254,18 @@ def load_facts(con, row_ids):
 
 # ---------- 색인 ----------
 
+def _deadline(position):
+    """직무의 접수 마감 시각(epoch 초). 상시·수시 직무와 읽지 못한 값은 None(시각으로 빼지 않는다).
+    endAt은 출처가 시각을 주면 그 시각, 날짜만 주면 그날 23:59:59이고 한국 시각(+09:00)이 붙어 있다(job_postings._iso)."""
+    if position.get("isRolling") or not position.get("endAt"):
+        return None
+    try:
+        end = datetime.fromisoformat(position["endAt"])
+    except (ValueError, TypeError):
+        return None
+    return end.timestamp() if end.tzinfo else None
+
+
 class Recommender:
     """진행 중 공고 목록 하나에 대한 추천 색인. 목록 캐시와 같은 수명으로 둔다."""
 
@@ -263,6 +276,9 @@ class Recommender:
         self.pairs = [(posting, position) for posting in items for position in posting["positions"]]
         self._keyword_text = None
         self._fact_by_row = None
+        # 추천 대상 선별용(S15P31B103-434). 목록은 마감 확인을 표시만 하지만, 추천은 지원할 수 없는 직무를 고르지 않는다
+        self.closed = [bool(pos.get("applicationClosed")) for _, pos in self.pairs]
+        self.deadlines = [_deadline(pos) for _, pos in self.pairs]
         if facts is None:
             facts, self.facts_source = load_facts(con, [pos["rowId"] for _, pos in self.pairs])
         else:
@@ -373,13 +389,29 @@ class Recommender:
             hits.append("region")
         return hits
 
-    def recommend(self, conditions, profile, limit=20, preferences=None):
+    def unavailable(self, i, now):
+        """지원할 수 없는 직무면 그 이유, 아니면 None. 지원 링크 확인으로 마감이 확인됐거나 마감 시각이 지난 직무다.
+        색인은 날짜 단위(오늘 이후 마감)로 만든 목록이라, 오늘 17:00처럼 이미 지난 마감은 요청 시각으로 다시 거른다.
+        공고의 모든 직무가 여기 걸리면 그 공고는 추천에 나오지 않고, 일부만 걸리면 남은 직무만 추천 직무가 된다."""
+        if self.closed[i]:
+            return "applicationClosed"
+        if self.deadlines[i] is not None and self.deadlines[i] < now:
+            return "deadlinePassed"
+        return None
+
+    def recommend(self, conditions, profile, limit=20, preferences=None, now=None):
+        """now는 마감 시각을 견줄 기준 시각(시간대가 있는 datetime). 없으면 지금이다."""
         t0 = time.time()
+        now = (now or datetime.now(UTC)).timestamp()
         keys = ("categories", "employmentTypes", "companyTypes", "regions")
         cond = {k: set(conditions.get(k) or []) for k in keys}
         prefs = {k: set((preferences or {}).get(k) or []) for k in keys}
         passed, checks, excluded = set(), {}, Counter()
         for i in range(len(self.pairs)):
+            reason = self.unavailable(i, now)
+            if reason:
+                excluded[reason] += 1
+                continue
             ok, detail = self.check(i, cond)
             if ok:
                 passed.add(i)

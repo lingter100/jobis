@@ -1,17 +1,12 @@
 import type { Metadata } from "next";
 
-import { PageHead } from "@/components/layout/PageHead";
-import { FaqCenter } from "@/features/support/components/FaqCenter";
+import { SupportRedirect } from "@/features/support/components/SupportRedirect";
 
 export const metadata: Metadata = {
   title: "FAQ",
 };
 
+/** 이 주소의 화면은 고객센터(/support)로 합쳤다. 옛 링크가 끊기지 않도록 주소만 남긴다. */
 export default function FaqPage() {
-  return (
-    <div className="flex w-full flex-1 flex-col bg-white">
-      <PageHead title="고객센터" />
-      <FaqCenter />
-    </div>
-  );
+  return <SupportRedirect tab="faq" />;
 }

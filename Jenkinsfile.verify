@@ -1,0 +1,78 @@
+// 등록은 configure-post-deploy.groovy, 실행은 main pipeline의 비동기 예약만 사용한다.
+def stepsImpl
+def commitMessage = ''
+def attribution = ''
+pipeline {
+    agent { label 'jobis-build' }
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 45, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '5'))
+    }
+    stages {
+        stage('Checkout deployed revision') {
+            steps {
+                deleteDir()
+                git branch: 'develop', credentialsId: 'gitlab-checkout', url: 'https://lab.ssafy.com/s15-final/S15P31B103.git'
+                script {
+                    env.REVISION = sh(script: 'python3 infra/jenkins/verification_state.py pending', returnStdout: true).trim()
+                    if (!(env.REVISION ==~ /[0-9a-f]{40}/)) error('검증 예약 SHA가 올바르지 않습니다.')
+                    env.BRANCH_NAME = 'develop'
+                    env.DEPLOY_ENV = 'dev'
+                    env.PIPELINE_PHASE = 'post-deploy'
+                }
+                sh 'git merge-base --is-ancestor "$REVISION" origin/develop && git checkout --detach "$REVISION"'
+                script {
+                    stepsImpl = load 'infra/jenkins/pipeline_steps.groovy'
+                    commitMessage = stepsImpl.readDeploymentCommitMessage()
+                    attribution = stepsImpl.readDeploymentAttribution()
+                    stepsImpl.updateVerificationStatus('running')
+                    if (stepsImpl.newerCommitWaiting()) env.POST_DEPLOY = 'superseded'
+                }
+            }
+        }
+        stage('Verify and prepare desktop') {
+            when { expression { env.POST_DEPLOY != 'superseded' } }
+            steps {
+                sh 'python3 infra/desktop/check_web.py "$REVISION"'
+                script {
+                    env.DEPLOY_VERIFIED = 'true'
+                    stepsImpl.runPostDeployWork()
+                }
+            }
+        }
+        stage('Retain and record verification') {
+            when { expression { env.POST_DEPLOY == 'passed' } }
+            steps {
+                sh 'python3 infra/deploy/retention.py --apply --revision "$REVISION"'
+                script { env.RETENTION_DONE = 'true' }
+                sh 'python3 infra/desktop/check_web.py "$REVISION"'
+                sh 'python3 infra/jenkins/verification_state.py record "$REVISION"'
+                script {
+                    env.VERIFY_COMPLETE = 'true'
+                    currentBuild.description = "jobis-verified:${env.REVISION}"
+                }
+            }
+        }
+    }
+    post {
+        always {
+            script {
+                if (env.RETENTION_DONE != 'true' && env.REVISION ==~ /[0-9a-f]{40}/) {
+                    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                        sh 'python3 infra/deploy/retention.py --apply --revision "$REVISION"'
+                    }
+                }
+                if (currentBuild.currentResult != 'SUCCESS' && env.POST_DEPLOY != 'superseded' && stepsImpl != null)
+                    stepsImpl.notifyDeploymentResult(commitMessage, attribution)
+                if (stepsImpl != null) {
+                    def status = env.POST_DEPLOY == 'superseded' || currentBuild.currentResult == 'ABORTED' ? 'canceled' :
+                        (currentBuild.currentResult == 'SUCCESS' && env.VERIFY_COMPLETE == 'true' ? 'success' : 'failed')
+                    stepsImpl.updateVerificationStatus(status)
+                }
+            }
+        }
+    }
+}

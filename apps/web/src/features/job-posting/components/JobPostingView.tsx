@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileSearch } from "lucide-react";
 import Link from "next/link";
@@ -15,6 +16,11 @@ export function JobPostingView() {
   const postingId = params.get("id");
   const returnHref = postingReturnHref(params.get("returnTo"));
   const state = useJobPosting(postingId);
+  const title = state.status === "ready" ? state.data.title : null;
+  useEffect(() => {
+    // 공고는 화면에서 받아 오므로 탭 제목도 받은 뒤에 "채용공고 | 공고명"으로 바꾼다.
+    if (title) document.title = `채용공고 | ${title}`;
+  }, [title]);
 
   if (!postingId) {
     return (

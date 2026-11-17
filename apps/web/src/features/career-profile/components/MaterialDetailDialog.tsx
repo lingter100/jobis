@@ -19,8 +19,9 @@ import {
   type MaterialFile,
 } from "../types";
 import { safeMaterialLink } from "../validation";
+import { formatDate } from "@/lib/date";
 
-const date = (value: string) => new Date(value).toLocaleDateString("ko-KR");
+const date = formatDate;
 
 export function MaterialDetailDialog({
   item,

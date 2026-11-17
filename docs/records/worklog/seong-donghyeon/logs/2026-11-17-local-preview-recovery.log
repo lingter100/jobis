@@ -1,0 +1,21 @@
+EXP-0193 원본 요약 (개인 자료·계정·접속 주소·코드·쿠키 제외)
+기준선: preview.426 / source20798106 / 첫 BrowserWindow isVisible=false
+기준선 실제 API: auth/me=200, job-postings=200, automation-input/jobs=200, 작업 수1
+기준선 PC 상태: ready, owner 존재
+정적 문법: node --check apps/desktop/web-preview/main.mjs => exit0
+단위 회귀: node --test apps/desktop/web-preview/session-bootstrap.test.mjs apps/desktop/web-preview/automation-ipc.test.mjs
+결과: tests12 pass12 fail0 cancelled0 skipped0 todo0
+빌드 시도1: 정적61페이지 생성 뒤 기존 Next SecurityFatalError, exit1
+빌드 시도2: 동일 명령, 기존 Next 보안 경고 유지, 정적61페이지·타입·패키징 완료 exit0, durationMs43450
+변경 실행본: preview.427 / Windows FileVersion0.1.0.427 / source59700d40010e4b9ed7679ce22404ccc5be82143e
+압축 전 exe: 249798144바이트 / SHA256 4d4c0b6a9bfa323e0e876e73d1ee992bc3a6bcdabc464ce2627ff25af9faba3e
+명시적 local-preview: 첫 BrowserWindow isVisible=true
+동일 프로필의 실제 API: auth/me=200, job-postings=200, automation-input/jobs=200, 작업 수1
+지원중 문서 X-Jobis-Web-Source=packaged
+PC 상태: ready, owner 존재
+지원중 details7개, initialOpen0, 첫째·셋째 클릭 뒤 open2, 다시 클릭 뒤 open0
+지정 계정 로그인 표시 유지=true, 지원중 표시=true, 로그인 확인 실패 안내=false
+local-preview 없는 격리 시험: BrowserWindow isVisible=false 유지
+단일 실행 CMD·바탕화면 바로가기 생성, 정상 재실행 후 지원중 native 창 표시·7단계·로그인 표시 시각 확인
+서버 코드·설정·DB 스키마·Jenkins·공개 다운로드·develop/master·MR 병합/배포 변경 없음
+기존 작업은 서버가 돌려준 상태를 그대로 표시. 채용 사이트 입력·저장·제출 실검증은 하지 않음

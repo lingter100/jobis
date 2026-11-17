@@ -122,6 +122,21 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
     agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isConflict());
   }
+  @Test void finishedJobCanBeClosedAsSubmittedOrWithdrawnButRunningJobCannot() throws Exception {
+    // 실행 중인 작업은 닫지 못한다. 먼저 취소해야 한다.
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
+    web("/"+job.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","submitted")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_STILL_RUNNING"));
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
+    // 끝난 작업은 사용자가 지원 완료로 표시할 수 있고, 한 번 닫은 작업은 다시 바뀌지 않는다.
+    web("/"+job.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","submitted")).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("submitted")).andExpect(jsonPath("$.errorCode").doesNotExist());
+    web("/"+job.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","withdrawn")).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("submitted"));
+    // 그만두기는 취소 상태가 된다. 정해지지 않은 결과 값과 다른 계정은 거절한다.
+    var other=claimed();var otherGrant=ready(other);start(other,otherGrant);begin(other).andExpect(status().isOk());
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+other.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
+    web("/"+other.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","done")).andExpect(status().isBadRequest());
+    web("/"+other.get("id")+"/close",Map.of("expectedOwnerId","2","outcome","withdrawn")).andExpect(status().isConflict());
+    web("/"+other.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","withdrawn")).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("cancelled"));
+  }
   @Test void anotherObservationAndRevokedApprovalCannotStartJob() throws Exception {
     var job=claimed();var grant=ready(job);var other=grantInput(observe());approve(other,1).andExpect(status().isOk());
     web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",other.get("id"))).andExpect(status().isUnprocessableContent());
@@ -287,5 +302,37 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(status().isOk());
     var obs=body(agent(device,"observations",nextObservationInput(job)).andExpect(status().isOk()));
     agent(device,"jobs/"+job.get("id")+"/reobserve",reviewInput(job,grant,obs)).andExpect(status().isConflict());
+  }
+  ResultActions revokeDevice() throws Exception {
+    return mvc.perform(post("/api/v1/pc-question-devices/"+device.get("deviceId")+"/revoke").with(owner(1)).with(csrf()));
+  }
+  String jobEnd(Map<String,Object> job) {
+    return jdbc.queryForObject("SELECT CONCAT(state,'/',COALESCE(error_code,'')) FROM automation_input_job WHERE id=?",String.class,job.get("id"));
+  }
+  @Test void revokingDeviceEndsOnlyItsUnfinishedJobs() throws Exception {
+    // 한 PC에는 진행 중인 작업이 하나뿐이라, 앞 작업의 상태를 잠시 바꿔 두고 다음 작업을 만든다.
+    var verified=queued();jdbc.update("UPDATE automation_input_job SET state='input_verified' WHERE id=?",verified.get("id"));
+    var closed=queued();jdbc.update("UPDATE automation_input_job SET state='cancelled' WHERE id=?",closed.get("id"));
+    var waiting=queued();jdbc.update("UPDATE automation_input_job SET state='expired' WHERE id=?",waiting.get("id"));
+    var writing=claimed();var grant=ready(writing);start(writing,grant);begin(writing).andExpect(status().isOk());
+    jdbc.update("UPDATE automation_input_job SET state='queued' WHERE id=?",waiting.get("id"));
+    var other=pc.begin("다른 PC","revoke-other");pc.approve(1,(String)other.get("connectionCode"));
+    var otherInput=createInput();otherInput.put("deviceId",other.get("deviceId"));var kept=body(web("",otherInput).andExpect(status().isOk()));
+    revokeDevice().andExpect(status().isOk());
+    // 받지 않은 작업은 만료, 쓰는 중이던 작업은 입력 여부를 알 수 없어 확인 필요가 되고 입력 승인도 철회된다.
+    assertThat(jobEnd(waiting)).isEqualTo("expired/PC_DEVICE_REVOKED");
+    assertThat(jobEnd(writing)).isEqualTo("needs_review/PC_DEVICE_REVOKED");
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_approval WHERE id=?",String.class,grant.get("id"))).isEqualTo("revoked");
+    // 이미 끝난 작업과 다른 PC의 작업은 그대로다.
+    assertThat(jobEnd(verified)).isEqualTo("input_verified/");assertThat(jobEnd(closed)).isEqualTo("cancelled/");assertThat(jobEnd(kept)).isEqualTo("queued/");
+    mvc.perform(get("/api/v1/automation-input/jobs/"+waiting.get("id")).with(owner(1))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("expired")).andExpect(jsonPath("$.errorCode").value("PC_DEVICE_REVOKED"));
+    // 해제된 PC가 그 작업으로 보내는 요청은 인증 실패로 끝난다.
+    agent(device,"jobs/claim",Map.of()).andExpect(status().isUnauthorized());
+    agent(device,"jobs/"+writing.get("id")+"/heartbeat",lease(writing)).andExpect(status().isUnauthorized());
+    agent(device,"jobs/"+writing.get("id")+"/result",receiptInput(writing,grant)).andExpect(status().isUnauthorized());
+    agent(other,"jobs/claim",Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.job.id").value(kept.get("id")));
+    // 다시 해제해도 결과는 같다.
+    pc.revoke(1,(String)device.get("deviceId"));assertThat(jobEnd(writing)).isEqualTo("needs_review/PC_DEVICE_REVOKED");
   }
 }

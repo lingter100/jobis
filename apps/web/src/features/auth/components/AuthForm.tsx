@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { ROUTES } from "@/constants/routes";
 import { AuthApiError, authApi } from "@/features/auth/api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { TermsDialog } from "@/features/auth/components/TermsDialog";
+import { takeReturnPath } from "@/features/auth/return-path";
 import { GoogleSignInButton } from "@/features/auth/components/GoogleSignInButton";
 
 type AuthMode = "login" | "signup";
@@ -145,7 +147,7 @@ export function AuthForm() {
           termsAgreed: false,
           privacyAgreed: false,
         });
-        router.push(ROUTES.home);
+        router.push(takeReturnPath(window.location.search) ?? ROUTES.home);
       } catch (error) {
         if (error instanceof AuthApiError && error.code === "GOOGLE_SIGNUP_REQUIRED") {
           setGoogleSignupCredential(credential);
@@ -194,7 +196,7 @@ export function AuthForm() {
         realName,
         phoneNumber,
       });
-      router.push(ROUTES.home);
+      router.push(takeReturnPath(window.location.search) ?? ROUTES.home);
     } catch (error) {
       if (error instanceof AuthApiError && error.code === "INVALID_GOOGLE_ID_TOKEN") {
         setGoogleSignupCredential(null);
@@ -299,30 +301,36 @@ export function AuthForm() {
           <IdentityFields />
 
           <div className="space-y-2.5 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] text-[#5c5e68]">
-            <label className="flex items-start gap-2">
-              <input
-                name="termsAgreed"
-                type="checkbox"
-                required
-                className="mt-1 size-3.5 accent-[#1c1d22]"
-              />
-              <span>이용약관에 동의합니다. (필수)</span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                name="privacyAgreed"
-                type="checkbox"
-                required
-                className="mt-1 size-3.5 accent-[#1c1d22]"
-              />
-              <span>
-                개인정보 수집·이용에 동의합니다. (필수)
-                <span className="mt-1 block text-xs leading-5 text-[#8a8c95]">
-                  수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
-                  보유 기간: 탈퇴 시까지
+            <div className="flex items-start gap-2">
+              <label className="flex flex-1 items-start gap-2">
+                <input
+                  name="termsAgreed"
+                  type="checkbox"
+                  required
+                  className="mt-1 size-3.5 accent-[#1c1d22]"
+                />
+                <span className="flex-1">이용약관에 동의합니다. (필수)</span>
+              </label>
+              <TermsDialog kind="terms" />
+            </div>
+            <div className="flex items-start gap-2">
+              <label className="flex flex-1 items-start gap-2">
+                <input
+                  name="privacyAgreed"
+                  type="checkbox"
+                  required
+                  className="mt-1 size-3.5 accent-[#1c1d22]"
+                />
+                <span>
+                  개인정보 수집·이용에 동의합니다. (필수)
+                  <span className="mt-1 block text-xs leading-5 text-[#8a8c95]">
+                    수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
+                    보유 기간: 탈퇴 시까지
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+              <TermsDialog kind="privacy" />
+            </div>
           </div>
 
           {errorMessage && (
@@ -430,7 +438,7 @@ export function AuthForm() {
           password: String(form.get("password") || ""),
         });
       }
-      router.push(ROUTES.home);
+      router.push(takeReturnPath(window.location.search) ?? ROUTES.home);
     } catch (error) {
       setAdminLoginRequired(error instanceof AuthApiError && error.code === "ADMIN_LOGIN_REQUIRED");
       setErrorMessage(
@@ -644,30 +652,36 @@ export function AuthForm() {
         {/* 첫 단계에서 동의한 브라우저에서는 다시 묻지 않는다. 인증 링크를 다른 기기에서 열었으면 여기서 받는다. */}
         {(signupEmailStep || (signupDetailsStep && !signupConsentGiven)) && (
           <div className="space-y-2.5 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] text-[#5c5e68]">
-            <label className="flex items-start gap-2">
-              <input
-                name="termsAgreed"
-                type="checkbox"
-                required
-                className="mt-1 size-3.5 accent-[#1c1d22]"
-              />
-              <span>이용약관에 동의합니다. (필수)</span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                name="privacyAgreed"
-                type="checkbox"
-                required
-                className="mt-1 size-3.5 accent-[#1c1d22]"
-              />
-              <span>
-                개인정보 수집·이용에 동의합니다. (필수)
-                <span className="mt-1 block text-xs leading-5 text-[#8a8c95]">
-                  수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
-                  보유 기간: 탈퇴 시까지
+            <div className="flex items-start gap-2">
+              <label className="flex flex-1 items-start gap-2">
+                <input
+                  name="termsAgreed"
+                  type="checkbox"
+                  required
+                  className="mt-1 size-3.5 accent-[#1c1d22]"
+                />
+                <span className="flex-1">이용약관에 동의합니다. (필수)</span>
+              </label>
+              <TermsDialog kind="terms" />
+            </div>
+            <div className="flex items-start gap-2">
+              <label className="flex flex-1 items-start gap-2">
+                <input
+                  name="privacyAgreed"
+                  type="checkbox"
+                  required
+                  className="mt-1 size-3.5 accent-[#1c1d22]"
+                />
+                <span>
+                  개인정보 수집·이용에 동의합니다. (필수)
+                  <span className="mt-1 block text-xs leading-5 text-[#8a8c95]">
+                    수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
+                    보유 기간: 탈퇴 시까지
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+              <TermsDialog kind="privacy" />
+            </div>
           </div>
         )}
 

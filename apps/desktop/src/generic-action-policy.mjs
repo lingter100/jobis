@@ -365,7 +365,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       const authorization = await authorize(plan);
       const expected = genericPlanDigest(plan), expiry = Date.parse(authorization?.expiresAt);
       genericRequire(authorization?.requestSha256 === expected && Number.isFinite(expiry) &&
-        expiry > Date.now() && expiry <= Date.now()+60_000 && Array.isArray(authorization.requests) &&
+        expiry > Date.now() && expiry <= Date.now()+150_000 && Array.isArray(authorization.requests) &&
         authorization.requests.length <= 8, 'PC_GENERIC_ACTION_NOT_AUTHORIZED');
       const grants = authorization.requests.map(item => {
         const url = new URL(item.url);

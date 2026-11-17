@@ -11,6 +11,7 @@ import { AttachmentPicker } from "@/features/support/components/AttachmentPicker
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 import {
   INQUIRY_STATUS_LABEL,
+  INQUIRY_SUBMITTED_EVENT,
   INQUIRY_TYPE_LABEL,
   inquiryApi,
   inquiryErrorMessage,
@@ -72,12 +73,17 @@ function InquiryList({ initialOpenId }: { initialOpenId: number | null }) {
 
   useEffect(() => {
     let active = true;
-    inquiryApi.mine(0).then(
-      (result) => active && apply(0, result),
-      () => active && setState("error"),
-    );
+    const load = () =>
+      inquiryApi.mine(0).then(
+        (result) => active && apply(0, result),
+        () => active && setState("error"),
+      );
+    load();
+    // 새 문의를 보내면 새로고침 없이 목록 맨 위에 보이게 한다.
+    window.addEventListener(INQUIRY_SUBMITTED_EVENT, load);
     return () => {
       active = false;
+      window.removeEventListener(INQUIRY_SUBMITTED_EVENT, load);
     };
   }, [apply]);
 

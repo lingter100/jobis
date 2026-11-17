@@ -8,6 +8,7 @@ const {chromium} = require('playwright'), {build} = require('esbuild');
 // 화면 밖 의존성은 합성 자료로 바꾼다. 선택 상태와 목록 접기만 실제 컴포넌트로 확인한다.
 const stubs = {
   '@/features/auth/components/AuthProvider': `export function useAuth(){return {status:'authenticated',user:{id:1}}}`,
+  '@/features/favorites/FavoritesProvider': `export function useFavorites(){return {ids:new Set(),items:[],toggle:()=>{}}}`,
   'next/navigation': `export function useSearchParams(){return new URLSearchParams('jobId=p&positionId=j')}`,
   'next/link': `export default function Link({href,children,className}){return <a href={href} className={className}>{children}</a>}`,
   '@/components/layout/PageHead': `export function PageHead(){return null}`,
