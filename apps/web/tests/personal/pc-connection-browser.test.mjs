@@ -62,13 +62,17 @@ const fail = (code, status) => (route) => route.fulfill({ status, json: { code }
 /** 앱의 연결 통로와 서버 응답을 흉내 낸다. approve는 연결 요청마다 차례로 쓰는 응답이다. */
 async function open(browser, { app = none, devices = [], approve = [], connectError = "" } = {}) {
   const page = await browser.newPage();
-  const server = { devices, approve: [...approve] };
+  const server = { devices, approve: [...approve], revoked: [] };
   await page.route("**/*", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/auth/csrf")
       return route.fulfill({ json: { token: "t", headerName: "X-XSRF-TOKEN" } });
     if (path === "/api/v1/pc-question-devices") return route.fulfill({ json: server.devices });
     if (path === "/api/v1/pc-question-devices/approve") return server.approve.shift()(route);
+    if (path.startsWith("/api/v1/pc-question-devices/") && path.endsWith("/revoke")) {
+      server.revoked.push(path);
+      return route.fulfill({ json: { revoked: true } });
+    }
     return route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
   });
   await page.goto(origin + "/pc-connect/");
@@ -158,6 +162,36 @@ test("인터넷이 끊겼으면 서버 문제와 나눠 안내한다", async () 
     );
     await view.button("이 앱을 내 계정에 연결").click();
     assert.match(await view.panel.getByRole("alert").innerText(), /인터넷에 연결되지 않았어요/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("연결 해제는 한 번 더 확인한 뒤에만 보내고 함께 끝나는 작업을 알린다", async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: browserPath });
+  try {
+    const view = await open(browser, { app: ready, devices: [device(1, true)] });
+    const revoke = view.page.getByRole("button", { name: "연결 해제", exact: true });
+    const warning = view.page.getByText("진행 중인 문항 확인·자동 입력·임시 저장 작업도 함께", {
+      exact: false,
+    });
+    await revoke.click();
+    await warning.waitFor();
+    assert.deepEqual(view.server.revoked, []);
+    await view.page.getByRole("button", { name: "취소", exact: true }).click();
+    assert.equal(await warning.count(), 0);
+    assert.deepEqual(view.server.revoked, []);
+    // 다시 누르면 확인 상자의 단추만 남고, 그 단추를 눌러야 해제를 보낸다.
+    await revoke.click();
+    await warning.waitFor();
+    assert.equal(await revoke.count(), 1);
+    view.server.devices = [];
+    await revoke.click();
+    await view.page.getByText("PC 연결을 해제했습니다.", { exact: false }).waitFor();
+    assert.deepEqual(view.server.revoked, [
+      `/api/v1/pc-question-devices/${device(1, true).deviceId}/revoke`,
+    ]);
+    await view.page.getByText("0/5대").waitFor();
   } finally {
     await browser.close();
   }

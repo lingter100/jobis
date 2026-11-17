@@ -34,6 +34,24 @@ Jobis 웹 로그인과 채용 사이트 로그인은 별개다. 기존 Chrome �
 `succeeded`는 관찰 저장 성공이며 전체 문항·개인 조건 확인 완료를 뜻하지 않는다.
 결과 내부의 `needs_auth/unavailable/empty_unverified`와 범위 미확인은 그대로 표시한다.
 
+### 연결 해제 시 함께 끝나는 작업 (S15P31B103-433)
+
+웹·앱의 연결 해제는 기기를 폐기하면서 그 기기의 끝나지 않은 작업을 같은 트랜잭션에서 끝낸다.
+해제한 기기는 다시 연결해도 새 기기가 되므로 이 작업들은 이어지지 않는다. 이미 끝난 작업은 바꾸지 않는다.
+
+| 작업 | 해제 전 상태 | 해제 후 |
+| --- | --- | --- |
+| 문항 확인(`pc_question_job`) | `queued/running/waiting_auth` | `cancelled`, `PC_DEVICE_REVOKED` |
+| 자동 입력 | `queued/observing/waiting_auth/awaiting_approval` | `expired`, `PC_DEVICE_REVOKED` |
+| 자동 입력 | `input_queued/applying`(쓰는 중) | `needs_review`, `PC_DEVICE_REVOKED` |
+| 입력 승인·범용 입력 승인 | `active` | `revoked` |
+| 임시 저장 초안 | `awaiting_approval/approved` | `revoked` |
+| 임시 저장 초안 | `consumed`(실행권 발급 뒤) | `needs_review` |
+| 읽기 전용 재조회(초안·범용 입력) | `queued/running` | `cancelled` |
+
+자동 입력의 `cancelled`는 사용자가 지원을 닫아 목록에서 내린 상태라 쓰지 않는다.
+해제된 기기의 요청은 작업과 관계없이 `401 PC_DEVICE_REVOKED_OR_EXPIRED`다.
+
 ### 저장 문항 재사용 (ADR-0144)
 
 workspace 조회는 외부 수집 없이 기존 관찰과 `questionCache`를 반환한다. 확인 시각과

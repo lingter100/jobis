@@ -564,4 +564,17 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     var other=pc.begin("다른 PC","receipt-recovery");pc.approve(1,(String)other.get("connectionCode"));
     agent(other,"drafts/"+id+"/result",result).andExpect(status().isForbidden());
   }
+  @Test void revokingDeviceEndsItsDraftsAndRechecks() throws Exception {
+    var failed=failedMrs(false);var recheck=body(requestRecheck(failed,recheckInput(failed),1).andExpect(status().isOk()));
+    var approved=approvedDraft();var consumed=approvedDraft();consumeDraft(consumed);
+    revokeDevice().andExpect(status().isOk());
+    // 승인만 한 초안은 철회, 실행권을 내준 초안은 저장 여부를 알 수 없어 확인 필요가 된다.
+    getDraft(approved).andExpect(jsonPath("$.state").value("revoked"));
+    getDraft(consumed).andExpect(jsonPath("$.state").value("needs_review")).andExpect(jsonPath("$.savedInSite").value(false));
+    // 이미 끝난 초안은 그대로 두고, 기다리던 읽기 전용 재조회만 취소한다.
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_draft_preparation WHERE id=?",String.class,failed.get("id"))).isEqualTo("needs_review");
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_draft_recheck WHERE id=?",String.class,recheck.get("id"))).isEqualTo("cancelled");
+    agent(device,"drafts/"+approved.get("id")+"/consume",Map.of("approvalHash",approved.get("approvalHash"))).andExpect(status().isUnauthorized());
+    agent(device,"drafts/rechecks/claim",Map.of()).andExpect(status().isUnauthorized());
+  }
 }
