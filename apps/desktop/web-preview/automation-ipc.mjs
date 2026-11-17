@@ -1,6 +1,10 @@
 // 화면에는 제한된 연결·복구·기록 조회만 노출한다. 경로/스크립트/쿠키를 받지 않는다.
 const PATHS = new Set(["/pc-connect", "/auto-apply"]);
 const PREVIEW_PATHS = new Set([...PATHS, "/application-forms", "/jobs/view", "/cover-letters/write"]);
+// 지원을 닫는 단추는 지원중 화면에 있다. 닫은 지원의 보관 화면 닫기는 그 화면에서도 받는다.
+const CLOSE_PATHS = new Set([...PATHS, "/today", "/today/in-progress"]);
+// 앱이 새 작업을 받을 수 있는지(보관 중인지)는 작업을 시작하는 화면들이 미리 확인한다. 상태 조회만 넓힌다.
+const STATUS_PATHS = new Set([...PREVIEW_PATHS, ...CLOSE_PATHS, "/apply-run"]);
 export function assertAutomationCaller(event, window, origin, args, paths = PATHS) {
   if (!window || event.sender !== window.webContents ||
       event.senderFrame !== window.webContents.mainFrame || args.length) {
@@ -28,7 +32,7 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
   };
   for (const [name, run] of Object.entries(handlers)) {
     ipcMain.handle(`jobis:automation:${name}`, async (event, ...args) => {
-      assertAutomationCaller(event, window, origin, args);
+      assertAutomationCaller(event, window, origin, args, name === "status" ? STATUS_PATHS : PATHS);
       if (name !== "status" && (!getAgent() || getFailure())) throw new Error("PC_AUTOMATION_UNAVAILABLE");
       return run();
     });
@@ -53,7 +57,7 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
   });
   for(const [channel,method] of [['generic-pause','readGenericPause'],['resume-generic','resumeGenericInput'],['close-generic','closeGenericPause']]){
     ipcMain.handle('jobis:automation:'+channel,async(event,...args)=>{
-      assertAutomationCaller(event,window,origin,[]);
+      assertAutomationCaller(event,window,origin,[],channel==='close-generic'?CLOSE_PATHS:PATHS);
       if(args.length!==1||typeof args[0]!=='string'||!/^[a-f0-9-]{36}$/.test(args[0])||!getAgent()||getFailure()||!readInputJob)throw Error('PC_IPC_REJECTED');
       await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0]||job.executionMode!=='generic-action.v1')throw Error('PC_IPC_REJECTED');
       const result=await getAgent()[method](job);return channel==='generic-pause'?result:publicAutomationState(getAgent());

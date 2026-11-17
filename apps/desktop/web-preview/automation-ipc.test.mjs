@@ -88,6 +88,16 @@ test('범용 미저장 재개는 같은 앱의 중앙 작업만 받고 임의 �
  const closeHeld=handlers.get('jobis:automation:close-generic');
  for(const args of [[],['file:///private'],[id,{replay:true}]])await assert.rejects(()=>closeHeld(event,...args));
  assert.equal((await closeHeld(event,id)).state,'paused_unsaved');assert.equal(closes,1);
+ // 닫기 단추가 있는 지원중 화면에서는 닫기와 상태 조회만 받고, 재개 같은 다른 요청은 받지 않는다.
+ event.senderFrame.url=origin+'/today/in-progress/';
+ assert.equal((await closeHeld(event,id)).state,'paused_unsaved');assert.equal(closes,2);
+ await assert.rejects(()=>resume(event,id),/PC_IPC_REJECTED/);await assert.rejects(()=>read(event,id),/PC_IPC_REJECTED/);
+ const status=handlers.get('jobis:automation:status');
+ assert.equal((await status(event)).state,'paused_unsaved');
+ // 작업을 시작하는 화면은 상태만 조회할 수 있다.
+ event.senderFrame.url=origin+'/apply-run/';
+ assert.equal((await status(event)).state,'paused_unsaved');await assert.rejects(()=>closeHeld(event,id),/PC_IPC_REJECTED/);
+ event.senderFrame.url=origin+'/jobs/';await assert.rejects(async()=>status(event),/PC_IPC_REJECTED/);
  stop();assert.equal(handlers.size,0);
 });
 
