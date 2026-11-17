@@ -40,7 +40,7 @@ test("같은 출처라도 iframe·다른 창·추가 인자는 거부", () => {
 });
 test("내부 자격과 세션은 공개 상태에서 제외", () => {
   const result = publicAutomationState({status: () => ({state: "ready", credential: "secret", storageState: {cookies: ["private"]}})});
-  assert.deepEqual(Object.keys(result), ["state", "message", "connectionCode", "ownerId", "lastJob"]);
+  assert.deepEqual(Object.keys(result), ["state", "message", "connectionCode", "ownerId", "lastJob", "deviceId"]);
   assert.equal(JSON.stringify(result).includes("secret"), false);
 });
 test("기기 연결은 서버 로그인 확인 뒤에만 실행하고 종료 시 처리기 해제", async () => {
@@ -105,6 +105,16 @@ test('범용 미저장 재개는 같은 앱의 중앙 작업만 받고 임의 �
  const closeHeld=handlers.get('jobis:automation:close-generic');
  for(const args of [[],['file:///private'],[id,{replay:true}]])await assert.rejects(()=>closeHeld(event,...args));
  assert.equal((await closeHeld(event,id)).state,'paused_unsaved');assert.equal(closes,1);
+ // 닫기 단추가 있는 지원중 화면에서는 닫기와 상태 조회만 받고, 재개 같은 다른 요청은 받지 않는다.
+ event.senderFrame.url=origin+'/today/in-progress/';
+ assert.equal((await closeHeld(event,id)).state,'paused_unsaved');assert.equal(closes,2);
+ await assert.rejects(()=>resume(event,id),/PC_IPC_REJECTED/);await assert.rejects(()=>read(event,id),/PC_IPC_REJECTED/);
+ const status=handlers.get('jobis:automation:status');
+ assert.equal((await status(event)).state,'paused_unsaved');
+ // 작업을 시작하는 화면은 상태만 조회할 수 있다.
+ event.senderFrame.url=origin+'/apply-run/';
+ assert.equal((await status(event)).state,'paused_unsaved');await assert.rejects(()=>closeHeld(event,id),/PC_IPC_REJECTED/);
+ event.senderFrame.url=origin+'/jobs/';await assert.rejects(async()=>status(event),/PC_IPC_REJECTED/);
  stop();assert.equal(handlers.size,0);
 });
 

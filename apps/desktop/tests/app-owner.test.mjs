@@ -8,7 +8,14 @@ import {randomUUID} from "node:crypto";
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 await build({entryPoints:[join(root,"src/pc-agent.ts")],outfile:join(root,".test-build/owner-agent.cjs"),
   bundle:true,platform:"node",format:"cjs",target:"node24",external:["playwright"]});
-const {PcAgent}=createRequire(import.meta.url)("../.test-build/owner-agent.cjs");
+const {PcAgent,pcDeviceLabel}=createRequire(import.meta.url)("../.test-build/owner-agent.cjs");
+test("연결할 PC 이름은 컴퓨터 이름에서 제어 문자를 빼고 64자로 자르며, 화면에는 기기 번호만 더 알려 준다",async()=>{
+  assert.equal(pcDeviceLabel("  DESKTOP-ABC"+String.fromCharCode(10)+" "),"DESKTOP-ABC");
+  assert.equal(pcDeviceLabel("가".repeat(80)).length,64);
+  assert.equal(pcDeviceLabel(""),"Windows PC");assert.equal(pcDeviceLabel(String.fromCharCode(7)),"Windows PC");
+  const {agent}=setup(async()=>"100");await agent.start();
+  assert.equal(agent.status().deviceId,"fixture");assert.equal("credential" in agent.status(),false);await agent.stop();
+});
 function setup(owner){
   let claims=0,inputClaims=0;
   const expiresAt=new Date(Date.now()+60000).toISOString();

@@ -21,6 +21,7 @@ import {
 } from "../input-review";
 import { categoryLabel } from "@/features/career-profile/types";
 import {useIsDesktop} from '@/lib/desktop';
+import { pcDeviceName } from '@/features/application-form/pc-api';
 import { GenericCompletionSummary, type GenericCompletion } from './GenericCompletionSummary';
 import { GenericPauseNotice } from './GenericPauseNotice';
 
@@ -383,8 +384,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
           <option value="">연결한 PC를 선택하세요</option>
           {devices.map((pc) => (
             <option key={pc.deviceId} value={pc.deviceId}>
-              {pc.label} · {pc.online ? "연결됨" : "앱 실행 대기"}
-              {pc.deviceId===localDeviceId ? " (이 PC)" : ""}
+              {pcDeviceName(pc, localDeviceId ?? "", devices)} · {pc.online ? "연결됨" : "앱 실행 대기"}
             </option>
           ))}
         </select>

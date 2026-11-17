@@ -8,6 +8,7 @@ import { useJobPostings } from "@/features/job-posting/api";
 import { personalErrorMessage, personalRequest } from "@/features/personal-api";
 import { formatDday } from "@/lib/date";
 import { DEMO, DEMO_ROWS } from "@/features/application-status/demo";
+import { progressReview, type ProgressJob } from "@/features/application-status/progress";
 
 /** 자동 입력 작업 목록에서 이 화면이 쓰는 값만 읽는다 (InputJobPanel의 Job과 같은 응답). */
 type InputJob = {
@@ -16,6 +17,8 @@ type InputJob = {
   positionId: string;
   state: string;
   expiresAt: string;
+  errorCode?: ProgressJob["errorCode"];
+  result?: ProgressJob["result"];
 };
 
 export type RingKind = "warn" | "run" | "done" | "idle";
@@ -100,6 +103,33 @@ const STATES: Record<
   },
 };
 
+/** needs_review를 지원중 화면(progressState)과 같은 기준으로 갈라 묶음과 문구를 맞춘다. */
+function stateInfo(job: InputJob): (typeof STATES)[string] | undefined {
+  const review = progressReview(job);
+  if (review?.kind === "submit_only")
+    return {
+      ring: "done",
+      group: "제출만 남음",
+      message: "입력 끝 · 제출만 남음",
+      detail: "입력을 마쳤습니다. 채용 사이트에서 내용을 확인하고 직접 제출해 주세요.",
+    };
+  if (review?.kind === "remaining")
+    return {
+      ring: "warn",
+      group: "내 확인 필요",
+      message: `남은 칸 ${review.count}개`,
+      detail: "필수인데 비어 있는 칸이 있습니다. 채용 사이트에서 남은 칸을 직접 채워 주세요.",
+    };
+  if (review?.kind === "interrupted")
+    return {
+      ring: "warn",
+      group: "내 확인 필요",
+      message: "작업 중단됨",
+      detail: "작업이 중간에 멈췄습니다. 입력된 내용을 확인한 뒤 다시 시작해 주세요.",
+    };
+  return STATES[job.state];
+}
+
 export const STATUS_GROUPS: StatusGroup[] = [
   "내 확인 필요",
   "Jobis가 입력 중",
@@ -159,7 +189,7 @@ export function useApplicationStatus(): ApplicationStatus {
     [...jobs.items]
       .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))
       .forEach((job) => {
-        const info = STATES[job.state];
+        const info = stateInfo(job);
         const key = `${job.postingId}:${job.positionId}`;
         if (!info || rows.has(key)) return;
         const posting = byId.get(job.postingId);

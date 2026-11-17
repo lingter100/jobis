@@ -6,7 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ROUTES } from "@/constants/routes";
 import { readFormCheck, startFormCheck, type FormCheck } from "@/features/application-form/api";
-import { pcCall, pcDevices, type PcJob } from "@/features/application-form/pc-api";
+import {
+  pcCall,
+  pcDevices,
+  preferredPc,
+  thisPcDeviceId,
+  type PcJob,
+} from "@/features/application-form/pc-api";
 import {
   createWorkspace,
   readWorkspace,
@@ -186,7 +192,9 @@ function Run({ ownerId }: { ownerId: string }) {
       // 1) PC
       say("pc", "run", "연결된 PC를 확인하고 있어요.", "filling");
       const devices = await pcDevices();
-      const device = devices.find((item) => item.online);
+      // 이 앱의 PC가 켜져 있으면 그 PC로 보낸다. 없을 때만 온라인인 다른 PC를 쓴다.
+      const mine = preferredPc(devices, await thisPcDeviceId());
+      const device = mine?.online ? mine : devices.find((item) => item.online);
       if (!device) {
         say(
           "pc",

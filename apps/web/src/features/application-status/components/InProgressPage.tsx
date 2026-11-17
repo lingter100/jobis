@@ -13,7 +13,9 @@ import { personalErrorMessage, personalRequest } from "@/features/personal-api";
 import {
   progressCoverage,
   canRetryObservation,
+  progressReview,
   progressState,
+  progressStateOf,
   progressSummary,
   RUNNING_STATES,
   type ProgressJob,
@@ -134,6 +136,7 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
           .find((p) => p.id === selected.postingId)
           ?.positions.find((p) => p.id === selected.positionId)
       : undefined;
+  const review = selected ? progressReview(selected) : null;
 
   return (
     <div
@@ -291,7 +294,7 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
             )}
             {[...(selected.rounds ?? [])].reverse().map((round) => (
               <li key={round.sequence}>
-                {round.sequence}차 작업 · {progressState({ ...selected, state: round.state }).label}
+                {round.sequence}차 작업 · {progressStateOf(round.state).label}
               </li>
             ))}
           </ol>
@@ -304,6 +307,19 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
                 onStarted={refresh}
                 className="flex min-h-9 w-full items-center justify-center rounded-md bg-[#1c1d22] px-3 py-2 text-[13px] font-semibold text-white"
               />
+            </div>
+          )}
+          {review?.kind === "remaining" && (
+            <div className="mt-5 text-[13px]">
+              <p className="font-medium text-[#a36d23]">직접 채울 칸</p>
+              <ul aria-label="남은 칸" className="mt-2 space-y-1 text-[#5c5e68]">
+                {review.names.map((name, index) => (
+                  <li key={index} className="break-words">
+                    {name}
+                  </li>
+                ))}
+                {review.more > 0 && <li className="text-[#8a8c94]">외 {review.more}개</li>}
+              </ul>
             </div>
           )}
           <Link

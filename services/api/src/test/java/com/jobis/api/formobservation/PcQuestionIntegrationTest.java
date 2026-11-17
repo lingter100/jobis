@@ -40,6 +40,19 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
     assertThat(jdbc.queryForObject("SELECT secret_hash FROM pc_question_device WHERE device_id=?",String.class,id(d))).isNotEqualTo(token(d));
     assertThat(FormWorkspaceService.json(pc.list(1))).doesNotContain(token(d));
   }
+  @Test void ownerRenamesOwnDeviceOnly(){
+    var d=paired();
+    assertThat(pc.rename(1,id(d),"  집 데스크톱 ").get("label")).isEqualTo("집 데스크톱");
+    assertThat(pc.list(1)).extracting(row->row.get("label")).containsExactly("집 데스크톱");
+    // 다른 계정의 PC, 빈 이름, 너무 긴 이름, 제어 문자는 받지 않는다.
+    assertThatThrownBy(()->pc.rename(2,id(d),"남의 PC")).hasMessage("PC_DEVICE_NOT_FOUND");
+    assertThatThrownBy(()->pc.rename(1,id(d),"   ")).hasMessage("PC_DEVICE_LABEL_INVALID");
+    assertThatThrownBy(()->pc.rename(1,id(d),"가".repeat(65))).hasMessage("PC_DEVICE_LABEL_INVALID");
+    assertThatThrownBy(()->pc.rename(1,id(d),"줄\n바꿈")).hasMessage("PC_DEVICE_LABEL_INVALID");
+    assertThat(pc.list(1)).extracting(row->row.get("label")).containsExactly("집 데스크톱");
+    // 연결을 해제한 PC는 이름을 바꿀 수 없다.
+    pc.revoke(1,id(d));assertThatThrownBy(()->pc.rename(1,id(d),"다시")).hasMessage("PC_DEVICE_NOT_FOUND");
+  }
   @Test void crossOwnerDeviceAndWorkAreHidden(){
     var d=paired();String app=app();assertThat(pc.list(2)).isEmpty();
     assertThatThrownBy(()->pc.enqueue(2,app,id(d),false)).hasMessage("PC_DEVICE_NOT_FOUND");
