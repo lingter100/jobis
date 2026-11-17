@@ -67,8 +67,8 @@ test('실제 정적 앱의 목록·상세에서 시작하고 지원중의 선택
       const nav=page.getByRole('navigation',{name:'진행 중인 지원 선택'});await nav.waitFor();
       assert.equal(writes.length,1);assert.equal(writes[0].postingId,'p1');assert.equal(writes[0].positionId,'r1');
       assert.equal(await nav.getByRole('button').count(),2);assert.match(await nav.locator('[aria-pressed="true"]').innerText(),/시작할 기업/);
-      // 최신 틀은 모바일에서 이동 후 메뉴를 접으므로 사용자가 펼친 상태도 확인한다.
-      if(viewport.width<768)await page.getByRole('button',{name:'메뉴 펼치기',exact:true}).click();
+      // 최신 틀은 모바일에서도 메뉴를 바로 표시한다. 실제 보이는 현재 경로를 확인한다.
+      assert.equal(await page.getByRole('link',{name:'지원중',exact:true}).isVisible(),true);
       assert.equal(await page.getByRole('link',{name:'지원중',exact:true}).getAttribute('aria-current'),'page');
       const steps=page.getByRole('list',{name:'자동 지원 단계'});
       assert.equal(await steps.locator('details').count(),7);
