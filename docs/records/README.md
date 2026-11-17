@@ -141,6 +141,7 @@
 | [TS-0116](troubleshooting/0116-greeting-manual-login-blocked.md) | 그리팅 공식 로그인 API 출처 누락 | desktop | 완료 |
 | [TS-0117](troubleshooting/0117-production-career-promotion-blocked.md) | 이력 첨부가 있는 개발 DB의 운영 승격 차단 | infra | 해결 |
 | [TS-0119](troubleshooting/0119-cicd-membership-fixture-target.md) | CI 멤버십 AI 합성 응답 목표 분량 불일치 | api | 완료 |
+| [TS-0120](troubleshooting/0120-progress-close-double-click.md) | 지원 종료 연속 클릭 중복 요청 | web | 완료 |
 
 ## 실험
 
@@ -328,3 +329,4 @@
 | [EXP-0189 · database-career-promotion](experiments/0189-database-career-promotion.md) | 개발 DB와 암호화 첨부의 운영 전체 이관 검증 | infra | 완료 |
 | [EXP-0189 · cicd-web-cache](experiments/0189-cicd-web-cache-and-docs-skip.md) | CI 웹 SHA 계층 분리와 문서 변경 배포 생략 | infra | 완료 |
 | [EXP-0190](experiments/0190-cicd-four-improvements.md) | CI CD 네 가지 개선의 격리 검증 | infra | 완료 |
+| [EXP-0191](experiments/0191-start-progress-develop-integration.md) | 지원 시작과 최신 develop 통합 회귀 검증 | web | 완료 |
