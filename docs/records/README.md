@@ -145,6 +145,7 @@
 | [TS-0121](troubleshooting/0121-local-preview-window-hidden.md) | 격리 로컬 시험 앱 첫 창 숨김과 API 일시 장애 | desktop | 해결 |
 | [TS-0122](troubleshooting/0122-application-entry-read-retry.md) | 지원 시작 후 빈 양식 중단과 재시도 경로 누락 | web·desktop | 진행 중 |
 | [TS-0123](troubleshooting/0123-hanwha-login-session-loss.md) | 한화인 소셜 이동 차단과 API 인증 쿠키 유실 | desktop | 해결·실계정 후속 미검증 |
+| [TS-0124](troubleshooting/0124-naver-manual-captcha.md) | 네이버 수동 인증의 CAPTCHA 통신 차단 | desktop | 진행 중 |
 
 ## 실험
 
@@ -338,3 +339,4 @@
 | [EXP-0194](experiments/0194-live-start-progress-flow.md) | 실제 개발 API로 지원 시작과 중단 후속 흐름 재현 | web·desktop | 진행 중 |
 | [EXP-0195](experiments/0195-current-app-device-selection.md) | 현재 PC 앱 우선 선택과 기기 소유권 검증 | web·desktop | 완료 |
 | [EXP-0196](experiments/0196-hanwha-login-context.md) | 한화인 로그인 팝업과 인증 세션 복귀 검증 | desktop | 완료·실계정 후속 미검증 |
+| [EXP-0197](experiments/0197-hanwha-naver-captcha.md) | 한화인 네이버 수동 보안 확인 통신 검증 | desktop | 계획 |

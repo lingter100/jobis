@@ -1,0 +1,15 @@
+EXP-0197 / TS-0124 / S15P31B103-425
+Baseline implementation: 56d61a06 / local preview.431
+User report: correct manual CAPTCHA answer followed by another challenge.
+Public empty-browser observation: NAVER provider page reached.
+Official widget iframe GET: net::ERR_FAILED under current app policy; public source HTTP 200.
+Synthetic official authorize request: allowed=true.
+Synthetic official widget iframe request: allowed=false.
+Synthetic official token POST request: allowed=false.
+Actual token POST response: not observed.
+No credentials, answers, cookie values, OAuth codes or request bodies recorded.
+Current user login window: not closed, restarted or modified by the investigation.
+Window capture helper: ownership mismatch persisted after one refreshed selection; stopped targeting it.
+Implementation and after-change validation: not performed before user requested current changes be committed/pushed/merged.
+No CAPTCHA solution, token replacement, stealth configuration or provider security bypass performed.
+Existing wider login work and this unresolved CAPTCHA issue remain separate.
