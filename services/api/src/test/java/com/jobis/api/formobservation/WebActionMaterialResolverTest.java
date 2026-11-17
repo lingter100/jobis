@@ -223,9 +223,13 @@ class WebActionMaterialResolverTest {
     assertThat(WebActionMaterialResolver.captionHint(text.apply("자격증명*","자격증 / 면허증"))).extracting("section","fieldKey").containsExactly("자격","name");
     assertThat(WebActionMaterialResolver.captionHint(text.apply("등록번호","자격증 / 면허증"))).extracting("section","fieldKey").containsExactly("자격","certificateNumber");
     assertThat(WebActionMaterialResolver.captionHint(text.apply("","공인외국어시험 취득점수"))).extracting("section","fieldKey").containsExactly("어학","score");
+    // 달력 단추 하나로 받는 기간 칸은 PC가 시작일·종료일로 나눠 내놓는다.
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("활동기간 시작일","학내외활동"))).extracting("section","fieldKey").containsExactly("활동","startMonth");
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("이수기간 종료일","교육이수사항"))).extracting("section","fieldKey").containsExactly("교육","endMonth");
     // 묶음 구분을 모르거나 그 구분에 없는 이름이면 정하지 않는다.
     assertThat(WebActionMaterialResolver.captionHint(text.apply("자격증명","기타사항"))).isNull();
-    assertThat(WebActionMaterialResolver.captionHint(text.apply("등급","자격증 / 면허증"))).isNull();
+    // 등급은 자격의 저장 항목이다(비워 두면 자격명에서 읽은 값이 자료로 온다).
+    assertThat(WebActionMaterialResolver.captionHint(text.apply("등급","자격증 / 면허증"))).extracting("section","fieldKey").containsExactly("자격","grade");
     assertThat(WebActionMaterialResolver.captionHint(text.apply("참여역할","프로젝트"))).isNull();
   }
   @Test void languageNameFieldUsesTheSavedLanguageAndSkillLevelGroupDoesNot() {

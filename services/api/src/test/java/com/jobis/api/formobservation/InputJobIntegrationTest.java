@@ -122,6 +122,21 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
     agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isConflict());
   }
+  @Test void finishedJobCanBeClosedAsSubmittedOrWithdrawnButRunningJobCannot() throws Exception {
+    // 실행 중인 작업은 닫지 못한다. 먼저 취소해야 한다.
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
+    web("/"+job.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","submitted")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_STILL_RUNNING"));
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
+    // 끝난 작업은 사용자가 지원 완료로 표시할 수 있고, 한 번 닫은 작업은 다시 바뀌지 않는다.
+    web("/"+job.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","submitted")).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("submitted")).andExpect(jsonPath("$.errorCode").doesNotExist());
+    web("/"+job.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","withdrawn")).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("submitted"));
+    // 그만두기는 취소 상태가 된다. 정해지지 않은 결과 값과 다른 계정은 거절한다.
+    var other=claimed();var otherGrant=ready(other);start(other,otherGrant);begin(other).andExpect(status().isOk());
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+other.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
+    web("/"+other.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","done")).andExpect(status().isBadRequest());
+    web("/"+other.get("id")+"/close",Map.of("expectedOwnerId","2","outcome","withdrawn")).andExpect(status().isConflict());
+    web("/"+other.get("id")+"/close",Map.of("expectedOwnerId","1","outcome","withdrawn")).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("cancelled"));
+  }
   @Test void anotherObservationAndRevokedApprovalCannotStartJob() throws Exception {
     var job=claimed();var grant=ready(job);var other=grantInput(observe());approve(other,1).andExpect(status().isOk());
     web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",other.get("id"))).andExpect(status().isUnprocessableContent());

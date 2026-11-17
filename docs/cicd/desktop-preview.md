@@ -4,7 +4,7 @@
 
 ## 실행 흐름
 
-develop에 MR이 병합되면 기존 Jenkins가 웹 이미지를 만들고 백업·개발 배포를 먼저 끝낸다. 이어서 `Verify after deploy` 단계가 서비스 시험과 함께 새 Windows x64 exe를 준비하고(`prepare.sh`), 같은 SHA의 웹 배포를 확인한 뒤 최신 다운로드를 바꾼다(`publish.sh`). exe는 웹 배포보다 몇 분 늦게 게시된다. 그 사이 develop에 더 새 커밋이 올라오면 준비 중인 exe는 멈추고 새 커밋의 빌드가 다시 만든다. master에서는 데스크톱 작업을 실행하지 않는다([ADR-0166](../adr/0166-dev-deploy-before-verify.md)).
+개발 변경은 웹 이미지·백업·배포 뒤 별도 `jobis-post-deploy`에서 서비스 시험과 앱 입력 대조를 수행한다([ADR-0178](../adr/0178-cicd-post-deploy-and-desktop-inputs.md)). Git 입력·공개 origin·OAuth 설정과 현재 공개 EXE 해시가 같으면 기존 앱을 유지한다. 앱 입력이 달라졌거나 비공개 입력 기록이 없으면 `prepare.sh`로 새 EXE를 만들고 같은 SHA의 실제 웹 배포를 확인한 뒤 `publish.sh`로 게시한다. 새 커밋이 올라오면 준비 중인 작업은 양보하며 게시 중에는 중단하지 않는다. master는 앱을 만들지 않는다. 이번416 요청에서는 코드와 MR만 공유하고 실제 job 등록·게시를 하지 않았다.
 
 프리뷰 builder는 CPU 2·메모리 4GiB 제한을 유지하고 NSIS 7-Zip 압축 수준을 5로 고정한다. 회사 이미지처럼 이미 압축된 정적 파일이 늘어도 최고 압축의 메모리 급증이 개발 배포를 막지 않게 하며, 공용 캐시 삭제나 다른 서비스의 빌드 설정 변경으로 우회하지 않는다. 실제 전후 결과는 [EXP-0075](../records/experiments/0075-desktop-preview-compression-memory.md)를 따른다.
 
@@ -12,10 +12,10 @@ develop에 MR이 병합되면 기존 Jenkins가 웹 이미지를 만들고 백�
 
 ## 버전과 재실행
 
-- 첫 자동 버전은 현재 공개 221 다음인 `0.1.0-preview.222`부터 시작한다. 이후 새 SHA마다 번호가 증가한다.
+- 첫 자동 버전은 현재 공개 221 다음인 `0.1.0-preview.222`부터 시작한다. 이후 실제로 새 앱을 생성하는 SHA에만 번호를 배정한다.
 - 앱 표식·package.json·파일명·latest JSON에 같은 버전을 넣고 Windows 파일 속성에는 `0.1.0.222`처럼 연결한다. Git의 버전 파일은 자동 커밋하지 않는다.
 - 같은 SHA의 Jenkins 재실행은 예약 번호와 검증된 exe를 재사용한다. `builtAt`과 파일 SHA256도 유지한다. 실패한 예약 번호는 다른 SHA에 돌려주지 않으므로 번호가 건너뛸 수 있다.
-- 문서 MR도 새 develop SHA이면 새 버전이 생긴다. 여러 MR을 Jenkins가 한 checkout으로 묶으면 실제로 빌드한 SHA에 한 버전을 배정한다.
+- 문서만 변경된 개발 빌드는 생략한다. API만 바뀌어 앱 입력이 같으면 웹 SHA가 달라도 원본 앱 버전·SHA를 유지한다. 비공개 published-inputs 기록과 실제 공개 파일 해시를 대조하므로 입력 동등성을 확인하지 못하면 새로 만든다. 입력 해시·OAuth 설정은 공개 manifest에 넣지 않는다.
 - `settings.mjs`의 기본값은 로컬 시험용이다. CI는 `JOBIS_DESKTOP_VERSION`으로 예약 값, 개발 환경 파일의 `GOOGLE_OAUTH_DESKTOP_CLIENT_ID`와 `GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET`으로 PC 로그인 코드 교환 값을 받아 컴파일 시 문자열로 고정하며 실행 PC 환경 변수로 바뀌지 않는다. 후자는 공개 클라이언트 패키지에서 추출 가능하므로 서버 인증 비밀로 사용하지 않는다.
 
 ## 최초 서버 준비
@@ -41,7 +41,7 @@ bash infra/desktop/publish.sh "$REVISION"
 
 ## 실패와 복구
 
-검사·exe 준비가 실패하면 웹 배포를 시작하지 않는다. 웹 배포가 실패하면 exe를 게시하지 않는다. 게시 직전에는 공개 웹 SHA와 준비 파일의 전체 해시·크기·버전을 검사하며, 현재 앱보다 낮은 버전의 늦은 작업은 거부한다. 게시 후 HTTPS JSON과 실제 exe 전체 SHA256 검사에 실패하면 직전 공개 링크로 되돌린다. 웹 배포 성공과 데스크톱 게시 실패는 Jenkins 알림에서 구분한다.
+검사·exe 준비는 웹 배포 뒤이므로 실패해도 웹은 이미 반영됐다. 이 경우 전체 검증 기준은 갱신하지 않는다. 웹 배포 자체가 실패하면 후속 job을 예약하지 않고 exe를 게시하지 않는다. 게시 직전에는 공개 웹 SHA와 준비 파일의 전체 해시·크기·버전을 검사하며, 현재 앱보다 낮은 버전의 늦은 작업은 거부한다. 게시 후 HTTPS JSON과 실제 exe 전체 SHA256 검사에 실패하면 직전 공개 링크로 되돌린다. 웹 배포 성공과 데스크톱 게시 실패는 Jenkins 알림에서 구분한다.
 
 같은 SHA의 준비 파일이 변조되거나 예약 파일이 손상되면 임의 초기화·재빌드를 하지 않고 실패한다. 기존 공개 파일, Jenkins artifact, 백업을 대조해 복구한다. 공개 버전의 파일을 다른 내용으로 덮어쓰지 않는다. 수동 파일 롤백은 기존 `publish-web-preview.sh`에 보존된 exe·해시·JSON을 전달하며 웹 배포 롤백과 구분한다.
 

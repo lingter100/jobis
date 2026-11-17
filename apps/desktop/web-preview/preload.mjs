@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from "electron";
 import { VERSION, WEB_ORIGIN } from "./settings.mjs";
 import {
   PET_GET_CHANNEL,
+  PET_MOVE_CHANNEL,
+  PET_INSET_CHANNEL,
+  PET_HIT_CHANNEL,
   PET_RESET_POSITION_CHANNEL,
   PET_SET_MODE_CHANNEL,
   PET_STATE_CHANNEL,
@@ -17,6 +20,10 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     // 다람쥐 창의 표시 방식과 자리. 본 창의 설정 화면과 다람쥐 창이 함께 쓴다.
     pet: {
       get: () => ipcRenderer.invoke(PET_GET_CHANNEL),
+      setInteractive: (value) => ipcRenderer.invoke(PET_HIT_CHANNEL, value),
+      setInset: (inset) => ipcRenderer.invoke(PET_INSET_CHANNEL, inset),
+      movePet: (offset) => ipcRenderer.invoke(PET_MOVE_CHANNEL, offset),
+      moveMini: (offset) => ipcRenderer.invoke(PET_MOVE_CHANNEL, offset),
       setMode: (mode) => ipcRenderer.invoke(PET_SET_MODE_CHANNEL, mode),
       resetPosition: () => ipcRenderer.invoke(PET_RESET_POSITION_CHANNEL),
       onChange: (listener) => {
@@ -36,6 +43,7 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     interruption:jobId=>ipcRenderer.invoke('jobis:automation:interruption',jobId),
     genericPause:jobId=>ipcRenderer.invoke('jobis:automation:generic-pause',jobId),
     resumeGeneric:jobId=>ipcRenderer.invoke('jobis:automation:resume-generic',jobId),
+    closeGeneric:jobId=>ipcRenderer.invoke('jobis:automation:close-generic',jobId),
     previewStatus:()=>ipcRenderer.invoke('jobis:automation:preview-status'),
     previewCapture:request=>ipcRenderer.invoke('jobis:automation:preview-capture',request),
     interactionStatus:()=>ipcRenderer.invoke('jobis:automation:interaction-status'),

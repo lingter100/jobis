@@ -172,3 +172,11 @@ Jenkins 관리자 계정은 `jobis-admin`이다. 관리자 암호는 작업자 W
 - [GitLab Branch Source](https://plugins.jenkins.io/gitlab-branch-source/), [GitLab 웹훅](https://docs.gitlab.com/user/project/integrations/webhooks/)
 - [Docker Ubuntu 설치](https://docs.docker.com/engine/install/ubuntu/), [Docker 방화벽](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
 - [Let's Encrypt challenge 종류](https://letsencrypt.org/docs/challenge-types/)
+
+## 분리된 개발 후속 검증 job (ADR-0178)
+
+CI/CD 네 가지 개선 MR을 병합하기 전에 관리자가 `infra/jenkins/configure-post-deploy.groovy`를 Script Console에서 실행해 `jobis-post-deploy`를 등록한다. 이 등록은 job 실행을 예약하지 않으며 기존 jobis-build의 executor1을 유지한다. 새 설치도 main multibranch scan 전에 이 job부터 등록한다. 실제 기능 소스는 보호 develop의 `Jenkinsfile.verify`를 읽으므로 반영 전 수동 실행하지 않는다.
+
+main job이 pending SHA를 기록하고 매개변수 없는 비동기 예약을 합친다. 후속 job은 해당 SHA를 develop 조상·공개 웹과 대조한다. `/var/lib/jobis/ci-verification`와 기존 앱 상태 폴더는 동일 CI 사용자만 쓰며 검증/입력 기록은 원자적으로 바꾼다. 새 Jenkins Credentials나 런타임 환경 변수는 추가하지 않는다. GitLab 상태 보고에는 기존 gitlab-api를 쓰고 응답 실패 시 실제 Jenkins 검사 결과를 확인한다.
+
+이번416 구현·MR 요청에서는 등록 스크립트 실행, job 예약, 서버 설정 변경, 병합·개발/운영 배포를 수행하지 않는다. 관리자 등록·사용자 병합 뒤 실제 예약/중단/게시와 전체 소요 시간을 확인해야 한다.

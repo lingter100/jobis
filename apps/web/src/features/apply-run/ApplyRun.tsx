@@ -25,6 +25,7 @@ import { coverLetterApi, type StoredDraft } from "@/features/cover-letter/api";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
 import { useJobPostings } from "@/features/job-posting/api";
 import { personalRequest } from "@/features/personal-api";
+import { desktopHoldsUnsavedForm, HELD_FORM_MESSAGE } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 
 /**
@@ -196,6 +197,11 @@ function Run({ ownerId }: { ownerId: string }) {
         );
         return;
       }
+      // 앱이 미저장 지원서 화면을 보관하는 동안에는 새 작업을 받지 않는다. 문항 확인이 대기만 하다 끝나지 않게 먼저 알린다.
+      if (await desktopHoldsUnsavedForm()) {
+        say("pc", "wait", HELD_FORM_MESSAGE, "check", `${ROUTES.inProgress}/`);
+        return;
+      }
       mark("pc", "done", `${device.label} · 온라인`);
 
       // 2) 문항
@@ -350,24 +356,13 @@ function Run({ ownerId }: { ownerId: string }) {
         const existing = summaries
           .filter((item) => item.jobPostingId === postingId && item.positionId === positionId)
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-        let draft: StoredDraft;
-        if (existing) draft = await coverLetterApi.get(existing.id, signal);
-        else
-          draft = await coverLetterApi.save(
-            {
-              id: crypto.randomUUID(),
-              title,
-              jobPostingId: postingId,
-              positionId,
-              items: [],
-              expectedOwnerId: ownerId,
-              revision: 0,
-            },
-            false,
-            signal,
-          );
+        // 저장된 자기소개서가 없으면 문항과 답변을 채운 뒤 한 번에 만든다. 서버는 문항이 없는 자기소개서를 받지 않는다
+        // (빈 문서를 먼저 만들려다 '입력값을 확인해 주세요'로 멈췄다).
+        const seed = existing
+          ? await coverLetterApi.get(existing.id, signal)
+          : { id: crypto.randomUUID(), title, revision: 0, items: [] as CoverLetterItem[] };
         // 이미 쓴 답변은 건드리지 않는다. 없는 문항만 더하고, 빈 답변만 초안을 받는다.
-        const items: CoverLetterItem[] = draft.items.filter((item) => item.question.trim());
+        const items: CoverLetterItem[] = seed.items.filter((item) => item.question.trim());
         for (const question of chosen)
           if (!items.some((item) => item.question === question.text))
             items.push({
@@ -399,17 +394,17 @@ function Run({ ownerId }: { ownerId: string }) {
             failed += 1;
           }
         }
-        draft = await coverLetterApi.save(
+        const draft = await coverLetterApi.save(
           {
-            id: draft.id,
-            title: draft.title || title,
+            id: seed.id,
+            title: seed.title || title,
             jobPostingId: postingId,
             positionId,
             items,
             expectedOwnerId: ownerId,
-            revision: draft.revision,
+            revision: seed.revision,
           },
-          true,
+          Boolean(existing),
           signal,
         );
         setLetter(draft);

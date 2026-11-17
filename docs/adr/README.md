@@ -97,7 +97,7 @@
 | [ADR-0087 · short-material-references](0087-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
 | [ADR-0085 · prospective-lora-comparison](0085-prospective-lora-comparison.md) | 선고정 평가와 동일 예산 LoRA 비교 | 제안 |
 | [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
-| [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
+| [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 일부 대체됨 (ADR-0178) |
 | [0071](0071-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
 | [0072](0072-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 (권한 회수 방식은 ADR-0090으로 일부 대체) |
 | [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 (2026-11-04 보관 30일 확정·답변 알림, 2026-11-05 탈퇴 회원 문의 정리 추가 기록) |
@@ -192,7 +192,7 @@
 | [0163](0163-pii-column-encryption.md) | 개인정보 컬럼 암호화와 키 관리 | 승인 |
 | [0164](0164-login-failure-response-and-ip-limit.md) | 가입 여부를 드러내지 않는 로그인·가입 응답과 접속 주소 기준 로그인 제한 | 승인 |
 | [0165](0165-pii-encryption-content-scope.md) | 개인정보 암호화 대상을 문의·자소서·경험 본문과 문의 첨부로 확대 | 승인 |
-| [0166](0166-dev-deploy-before-verify.md) | 개발 배포의 선배포·후검사 전환 | 승인 |
+| [0166](0166-dev-deploy-before-verify.md) | 개발 배포의 선배포·후검사 전환 | 일부 대체됨 (ADR-0178) |
 | [0167](0167-pc-request-guard-submit-only.md) | PC 자동 입력 요청 검사를 제출만 막기로 전환 | 승인 (ADR-0054·0080의 요청 본문 건별 대조 범위를 좁힘) |
 | [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 대체됨 (ADR-0169의 client secret 패키징 결정) |
 | [0169](0169-desktop-oauth-code-exchange-credential.md) | 데스크톱 OAuth 코드 교환 값 패키징 | 승인 |
@@ -203,3 +203,5 @@
 | [0174](0174-collector-public-network-boundary.md) | 수집 HTTP와 브라우저의 공인 IP 연결 경계 | 제안 |
 | [0175](0175-ci-artifact-retention.md) | 실행·롤백 버전 보존과 빌드 파일 보관 상한 | 승인 |
 | [0176](0176-cover-letter-gpt-6-1-sol-responses.md) | 자소서 AI를 GPT-6.1 Sol Responses API로 전환 | 승인 |
+| [0177](0177-verified-documentation-deploy-skip.md) | 개발 문서 변경의 전체 검증 기준 배포 생략 | 대체됨 (ADR-0178) |
+| [0178](0178-cicd-post-deploy-and-desktop-inputs.md) | 배포와 후속 검증 분리 및 앱 입력 기준 재사용 | 승인 |
