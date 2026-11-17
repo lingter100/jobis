@@ -1,6 +1,7 @@
 "use client";
 import { PageHead } from "@/components/layout/PageHead";
 import { LoginGate } from "@/features/application-status/components/LoginGate";
+import { desktopHoldsUnsavedForm, HELD_FORM_MESSAGE } from "@/lib/desktop";
 import { useEffect, useImperativeHandle, useState, useSyncExternalStore, type Ref } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/components/AuthProvider";
@@ -191,6 +192,8 @@ function OwnedWorkspace({
     }
   }
   async function collect(includeAuthenticated = false, forceRefresh = false) {
+    // 앱이 미저장 지원서 화면을 보관하는 동안에는 새 작업을 받지 않는다. 대기만 하다 끝나지 않게 먼저 알린다.
+    if (await desktopHoldsUnsavedForm()) throw new Error(HELD_FORM_MESSAGE);
     const collector = window.jobisQuestionCollector;
     const app = value || (posting && position ? await createWorkspace(posting, position) : null);
     if (!app) throw new Error("공고의 직무에서 문항 확인을 시작해 주세요.");

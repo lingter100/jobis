@@ -19,6 +19,7 @@ public class InputJobService {
   @org.springframework.beans.factory.annotation.Value("${WEB_ACTION_PROGRAM_ENABLED:false}")
   private boolean webActionProgramEnabled;
   private static final Set<String> ACTIVE=Set.of("queued","observing","waiting_auth","awaiting_approval","input_queued","applying");
+  private static final Set<String> CLOSED=Set.of("cancelled","submitted");
   private static final Set<String> WRITING=Set.of("input_queued","applying");
   public InputJobService(FormWorkspaceService work,PcQuestionService devices,InputApprovalService approvals,ObjectMapper json,InputStepLinks steps) {
     this.work=work;this.devices=devices;this.approvals=approvals;this.json=json;this.steps=steps;
@@ -138,6 +139,17 @@ public class InputJobService {
   public Map<String,Object> cancel(long owner,String id,String expected) {
     owner(owner,expected);return work.tx.execute(tx->{lock(owner);var row=expire(row(owner,id));
       if(ACTIVE.contains(row.state)) { revoke(row);state(row,WRITING.contains(row.state)?"needs_review":"cancelled",WRITING.contains(row.state)?"PC_INPUT_CANCELLED_CHECK_REQUIRED":null); }
+      return view(row(owner,id));});
+  }
+  /**
+   * 끝난 작업을 사용자가 닫는다(2026-11-17). 취소는 실행 중인 작업만 바꾸므로, 끝난 작업은 지원중 목록에서 내릴 방법이 없었다.
+   * submitted는 사용자가 채용 사이트에서 직접 제출했다고 표시한 것이다. 서비스가 제출을 확인했다는 뜻이 아니며 입력 기록은 그대로 둔다.
+   * 실행 중인 작업은 닫지 않는다. 먼저 취소해야 한다.
+   */
+  public Map<String,Object> close(long owner,String id,InputJobInput.Close input) {
+    owner(owner,input.expectedOwnerId());return work.tx.execute(tx->{lock(owner);var row=expire(row(owner,id));
+      require(!ACTIVE.contains(row.state),409,"INPUT_JOB_STILL_RUNNING");
+      if(!CLOSED.contains(row.state)) { revoke(row);state(row,"submitted".equals(input.outcome())?"submitted":"cancelled",null); }
       return view(row(owner,id));});
   }
   public Map<String,Object> claim(String device,String credential) {

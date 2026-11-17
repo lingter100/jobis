@@ -13,6 +13,8 @@ declare global {
       interruption?(jobId:string): Promise<InputInterruption>;
       genericPause?(jobId:string):Promise<{available:boolean;browserPreserved:boolean;persisted:false;expiresAt?:string;confirmedOperations?:number}>;
       resumeGeneric?(jobId:string):Promise<AutomationState>;
+      /** 닫은 지원(그만둠·지원 완료 표시)의 보관 창을 닫는다. 예전 앱에는 없다. */
+      closeGeneric?(jobId:string):Promise<AutomationState>;
       previewStatus?(): Promise<AutomationPreviewState>;
       previewCapture?(request: AutomationPreviewRequest): Promise<AutomationPreviewCapture>;
       interactionStatus?(): Promise<AutomationInteractionState>;
@@ -78,6 +80,14 @@ export type AutomationState = {
   ownerId: string;
   lastJob: string;
 };
+
+/** 앱이 미저장 지원서 화면을 보관하고 있어 새 작업(문항 확인·자동 입력)을 받지 않는 상태인지 본다. 앱 밖에서는 false. */
+export async function desktopHoldsUnsavedForm() {
+  const state = await window.jobisAutomation?.status().catch(() => null);
+  return state?.state === "paused_unsaved";
+}
+export const HELD_FORM_MESSAGE =
+  "이 PC 앱이 다른 지원서 화면을 보관하고 있어 새 작업을 시작하지 못해요. 지원중에서 그 지원을 이어가거나 닫은 뒤 다시 시도해 주세요.";
 
 export type AutomationPreviewRequest = { previewId: string; jobId: string; revision: number };
 export type AutomationPreviewAvailable = AutomationPreviewRequest & {
