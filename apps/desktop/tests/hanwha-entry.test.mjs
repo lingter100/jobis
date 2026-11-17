@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { inputPageRequestAllowed, inputLoginRequestAllowed, inputReadbackRequestAllowed } from '../src/input-page-policy.mjs';
 import { enterHanwhaApplication, hanwhaProbeUrl } from '../src/hanwha-entry.mjs';
 import { chromium } from 'playwright';
+import { openAuthenticatedInput } from '../src/input-authentication.mjs';
 
 const origin='https://www.hanwhain.com';
 const api='https://hwadm.hanwhain.com/new-backend/portal';
@@ -49,6 +50,21 @@ test('한화인 기존 지원서 조회와 수동 작성 화면은 같은 공고
     assert.equal(hanwhaProbeUrl(source,target),source);
 });
 
+test('공식 대기열 통신은 수동 로그인 창에만 허용하고 인증·대기열 본문을 읽지 않는다',()=>{
+  let reads=0;
+  const queue=(path='/vwr/get',source=origin+'/portal/login/login')=>{
+    const r=request('/api/unused',{}, {source});r.url=()=>'https://waiting.hanwhain.com'+path;
+    r.postData=()=>{reads++;throw Error('본문 접근 금지');};return r;
+  };
+  for(const name of ['preqenter','preqalive','get','enter','alive','cancel','complete'])
+    assert.equal(inputLoginRequestAllowed(queue('/vwr/'+name),origin),true);
+  assert.equal(inputPageRequestAllowed(queue(),origin),false);
+  assert.equal(inputReadbackRequestAllowed(queue(),origin),false);
+  assert.equal(inputLoginRequestAllowed(queue('/vwr/unknown'),origin),false);
+  assert.equal(inputLoginRequestAllowed(queue('/vwr/get',origin+'/portal/apply/recruit/detail?rtSeq=123'),origin),false);
+  assert.equal(reads,0);
+});
+
 test('한화인 공식 지원 버튼을 누르면 로그인 진입까지 이어지고 다른 화면에서는 누르지 않는다',async()=>{
   const browser=await chromium.launch({headless:true});
   try{
@@ -68,4 +84,29 @@ test('한화인 공식 지원 버튼을 누르면 로그인 진입까지 이어�
     await assert.rejects(enterHanwhaApplication(page,controller.signal),{name:'AbortError'});
     assert.equal(new URL(page.url()).pathname,'/portal/apply/recruit/detail');
   }finally{await browser.close();}
+});
+
+test('로그인 후 양식이 준비되지 않아도 창을 보존하고 같은 공고의 수동 진입을 읽기로 확인한다',async()=>{
+  const source=origin+'/portal/apply/recruit/detail?rtSeq=123',form=origin+'/portal/apply/recruit/apply/123/456';
+  const empty={cookies:[],origins:[]},signed={cookies:[],origins:[{origin,localStorage:[{name:'fixture',value:'synthetic'}]}]};
+  let current=source,loginClosed=0,probes=0,saved=0,notifyFirst;
+  const firstProbe=new Promise(resolve=>notifyFirst=resolve),events=[];
+  const page=(url,state)=>({url:typeof url==='function'?url:()=>url,frames:()=>[],isClosed:()=>false,context:()=>({storageState:async()=>state})});
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),2000);
+  const pending=openAuthenticatedInput({job:{applicationUrl:source,postingId:'p',positionId:'r'},device:{ownerId:'1'},
+    sessions:{load:async()=>null,save:async()=>saved++},check:async()=>{},signal:controller.signal,pollMs:1,
+    authChanged:async waiting=>events.push(waiting),capture:async()=>({close:async()=>{}}),
+    openPage:async url=>{
+      probes++;
+      if(probes===1)return {page:page(origin+'/portal/login/login',empty),close:async()=>{}};
+      if(probes===2){notifyFirst();throw Error('PC_INPUT_FORM_NOT_READY');}
+      assert.equal(url,form);return {page:page(url,signed),close:async()=>{}};
+    },
+    openLogin:async()=>({page:page(()=>current,signed),close:async()=>loginClosed++}),
+  });
+  try{
+    await firstProbe;await new Promise(resolve=>setTimeout(resolve,10));assert.equal(loginClosed,0);assert.equal(saved,0);
+    current=form;const result=await pending;assert.equal(result.page.url(),form);
+    assert.deepEqual(events,[true,false]);assert.equal(loginClosed,1);assert.equal(saved,1);assert.equal(probes,3);
+  }finally{clearTimeout(timeout);controller.abort();await pending.catch(()=>{});}
 });

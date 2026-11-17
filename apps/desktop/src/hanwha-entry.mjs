@@ -49,6 +49,18 @@ export function hanwhaLoginRequest(request,expected){
   }catch{return false;}
 }
 
+/** 공식 로그인 대기열을 정상 통과하도록 수동 창에서만 SDK의 통신을 허용한다. 대기열 응답을 대체하지 않는다. */
+export function hanwhaQueueRequest(request,expected){
+  try{
+    if(expected!==origin||request.method()!=='POST'||request.isNavigationRequest()||request.redirectedFrom?.()||
+      !['xhr','fetch'].includes(request.resourceType()))return false;
+    const frame=request.frame(),source=new URL(frame.url()),target=new URL(request.url());
+    return frame===frame.page().mainFrame()&&source.origin===origin&&source.pathname==='/portal/login/login'&&
+      target.origin==='https://waiting.hanwhain.com'&&!target.username&&!target.password&&!target.search&&!target.hash&&
+      /^\/vwr\/(?:preqenter|preqalive|get|enter|alive|cancel|complete)$/.test(target.pathname);
+  }catch{return false;}
+}
+
 /** 공고 본문에서 공식 지원 버튼으로 진입한다. 네트워크 쓰기 정책은 그대로 적용한다. */
 export async function enterHanwhaApplication(page,signal){
   signal.throwIfAborted();

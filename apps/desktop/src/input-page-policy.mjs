@@ -2,7 +2,7 @@ import { lgReadRequest } from "../../../services/runner/src/lg-policy.ts";
 import { inputSessionPolicy } from "./input-site-session.mjs";
 import { mrsReadRequest } from "./mrs-read-policy.mjs";
 import { inputCaptchaRequestAllowed } from './input-captcha-policy.mjs';
-import { hanwhaReadRequest, hanwhaLoginRequest } from './hanwha-entry.mjs';
+import { hanwhaReadRequest, hanwhaLoginRequest, hanwhaQueueRequest } from './hanwha-entry.mjs';
 
 /** 공개 로그인 클라이언트에서 확인한 요청만 수동 인증 창에 추가한다. 인증 본문은 읽지 않는다. */
 function observedGreetingLoginRequest(request, origin, target) {
@@ -33,7 +33,7 @@ export function inputLoginRequestAllowed(request, origin) {
     )
       return false;
     if(inputCaptchaRequestAllowed(request,origin))return true;
-    if(hanwhaReadRequest(request,origin)||hanwhaLoginRequest(request,origin))return true;
+    if(hanwhaReadRequest(request,origin)||hanwhaLoginRequest(request,origin)||hanwhaQueueRequest(request,origin))return true;
     if(observedGreetingLoginRequest(request,origin,target))return true;
     if (request.isNavigationRequest()) return target.origin === origin;
     return (
