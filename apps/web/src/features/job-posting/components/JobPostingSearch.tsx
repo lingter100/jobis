@@ -126,23 +126,25 @@ function PostingResults({
         <FilterSelect
           icon={BriefcaseBusiness}
           label="직무"
-          value={filters.category}
+          value={filters.categories[0] ?? ""}
           options={JOB_CATEGORIES}
-          onChange={(category) => update({ category })}
+          onChange={(category) => update({ categories: category ? [category] : [] })}
         />
         <FilterSelect
           icon={Building2}
           label="기업형태"
-          value={filters.companyType}
+          value={filters.companyTypes[0] ?? ""}
           options={COMPANY_TYPES}
-          onChange={(companyType) => update({ companyType })}
+          onChange={(companyType) => update({ companyTypes: companyType ? [companyType] : [] })}
         />
         <FilterSelect
           icon={CalendarDays}
           label="채용형태"
-          value={filters.employmentType}
+          value={filters.employmentTypes[0] ?? ""}
           options={EMPLOYMENT_TYPES}
-          onChange={(employmentType) => update({ employmentType })}
+          onChange={(employmentType) =>
+            update({ employmentTypes: employmentType ? [employmentType] : [] })
+          }
         />
         <button
           type="button"
@@ -156,7 +158,10 @@ function PostingResults({
           초기화
         </button>
       </div>
-      {(keyword || filters.category || filters.companyType || filters.employmentType) && (
+      {(keyword ||
+        filters.categories.length > 0 ||
+        filters.companyTypes.length > 0 ||
+        filters.employmentTypes.length > 0) && (
         <div aria-label="적용한 검색 조건" className="mb-3 flex flex-wrap gap-2">
           {keyword && (
             <button
@@ -174,21 +179,21 @@ function PostingResults({
           )}
           {(
             [
-              ["category", "직무"],
-              ["companyType", "기업형태"],
-              ["employmentType", "채용형태"],
+              ["categories", "직무"],
+              ["companyTypes", "기업형태"],
+              ["employmentTypes", "채용형태"],
             ] as const
           ).map(
             ([key, label]) =>
-              filters[key] && (
+              filters[key].length > 0 && (
                 <button
                   key={key}
                   type="button"
-                  aria-label={`${label} ${filters[key]} 해제`}
-                  onClick={() => update({ [key]: "" })}
+                  aria-label={`${label} ${filters[key].join(", ")} 해제`}
+                  onClick={() => update({ [key]: [] })}
                   className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[#f1f1ee] px-2.5 text-xs text-[#1c1d22] hover:bg-[#ececea]"
                 >
-                  {filters[key]}
+                  {filters[key].join(", ")}
                   <X aria-hidden className="size-3.5" />
                 </button>
               ),
@@ -266,7 +271,7 @@ function PostingResults({
                   posting={posting}
                   returnHref={postingSearchHref({ ...search, page: currentPage })}
                   matchedPositions={
-                    filters.category || filters.employmentType
+                    filters.categories.length || filters.employmentTypes.length
                       ? posting.positions.filter((position) => matchesPosition(position, filters))
                       : undefined
                   }

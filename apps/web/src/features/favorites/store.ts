@@ -56,7 +56,7 @@ export function createFavoriteStore(api: Api) {
           ? { items: [], ids: new Set<string>() }
           : {}),
         status: "error",
-        error: error instanceof Error ? error.message : "즐겨찾기를 불러오지 못했습니다.",
+        error: error instanceof Error ? error.message : "관심 공고를 불러오지 못했습니다.",
       });
     }
   };

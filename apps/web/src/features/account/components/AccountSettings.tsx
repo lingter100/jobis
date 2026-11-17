@@ -501,7 +501,8 @@ export function AccountSettings() {
         </div>
         <p className="mt-4 flex items-start gap-2 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
           <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[#8a8c95]" />
-          Google 연결은 이메일이 아니라 검증된 Google 계정 식별자로 관리합니다.
+          Google 계정은 이메일 주소가 같아도 자동으로 연결되지 않습니다. 연결한 Google 계정으로만
+          로그인할 수 있습니다.
         </p>
       </section>
 
@@ -514,7 +515,8 @@ export function AccountSettings() {
         <div className="mt-4 flex items-start gap-3">
           <UserRoundX aria-hidden className="mt-0.5 size-4 shrink-0 text-[#b0452f]" />
           <p className="text-[13px] leading-6 text-[#5c5e68]">
-            탈퇴 전에 계정과 중앙 개인 자료·파일·사이트 세션에 미치는 영향을 확인해야 합니다.
+            탈퇴하면 계정과 저장한 자료·파일이 삭제되고 모든 기기에서 로그아웃됩니다. 탈퇴 전에
+            내용을 확인해 주세요.
           </p>
         </div>
         <Link

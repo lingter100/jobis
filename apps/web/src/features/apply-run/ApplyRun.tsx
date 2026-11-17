@@ -115,12 +115,15 @@ export function ApplyRun() {
 function Run({ ownerId }: { ownerId: string }) {
   const params = useSearchParams();
   const postingId = params.get("jobId") ?? "";
-  const [positionId, setPositionId] = useState(params.get("positionId") ?? "");
+  const [pickedPositionId, setPositionId] = useState(params.get("positionId") ?? "");
   const postings = useJobPostings();
   const posting =
     postings.status === "ready"
       ? postings.data.items.find((item) => item.id === postingId)
       : undefined;
+  // 직무가 하나뿐인 공고는 고를 것이 없으므로 그 직무로 정한다.
+  const positionId =
+    pickedPositionId || (posting?.positions.length === 1 ? posting.positions[0].id : "");
   const position = posting?.positions.find((item) => item.id === positionId);
 
   const [states, setStates] = useState<Record<StepKey, StepState>>({

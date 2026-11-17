@@ -509,7 +509,7 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-1 flex-col bg-white">
-      <PageHead title="이력 · 첨부" />
+      <PageHead title="관심 직무 · 기업" />
       <div className="flex flex-1 px-5 pt-5 pb-28 md:pb-20">{children}</div>
     </div>
   );
@@ -518,7 +518,7 @@ function Shell({ children }: { children: ReactNode }) {
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-1 flex-col bg-white">
-      <PageHead title="이력 · 첨부" />
+      <PageHead title="관심 직무 · 기업" />
       <div className="flex flex-1 items-center justify-center px-5 pb-24">
         <section className="w-full max-w-[420px] text-center text-[13px] leading-6 text-[#5c5e68]">
           <h2 className="mb-2 text-[15px] font-semibold text-[#1c1d22]">{title}</h2>

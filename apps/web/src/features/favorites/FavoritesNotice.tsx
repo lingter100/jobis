@@ -18,7 +18,7 @@ export function FavoritesNotice() {
           className="font-semibold underline underline-offset-[3px]"
           onClick={() => void state.refresh()}
         >
-          즐겨찾기 새로고침
+          관심 공고 새로고침
         </button>
         <Link href={ROUTES.auth} className="font-semibold underline underline-offset-[3px]">
           로그인 확인
@@ -28,7 +28,7 @@ export function FavoritesNotice() {
   if (state.authStatus === "loading" || state.status === "loading")
     return (
       <p role="status" className="px-5 py-2 text-[13px] text-[#8a8c95]">
-        즐겨찾기 상태를 확인하는 중입니다…
+        관심 공고를 확인하는 중입니다…
       </p>
     );
   return null;

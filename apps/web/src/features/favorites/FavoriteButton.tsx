@@ -26,12 +26,12 @@ export function FavoriteButton({
     return (
       <Link
         href={ROUTES.auth}
-        aria-label="로그인하고 즐겨찾기"
-        title="로그인하고 즐겨찾기"
+        aria-label="로그인하고 담기"
+        title="로그인하고 담기"
         className={classes}
       >
         <Star aria-hidden className="size-4" />
-        {!compact && "즐겨찾기"}
+        {!compact && "담기"}
       </Link>
     );
   }
@@ -39,7 +39,7 @@ export function FavoriteButton({
     <span className="relative inline-flex">
       <button
         type="button"
-        aria-label={selected ? "즐겨찾기 해제" : "즐겨찾기"}
+        aria-label={selected ? "담기 해제" : "담기"}
         aria-pressed={selected}
         aria-busy={pending}
         disabled={
@@ -47,10 +47,10 @@ export function FavoriteButton({
         }
         onClick={() => void favorites.toggle(postingId)}
         className={classes}
-        title={pending ? "저장 중" : selected ? "즐겨찾기 해제" : "즐겨찾기"}
+        title={pending ? "저장 중" : selected ? "담기 해제" : "담기"}
       >
         <Star aria-hidden className={cn("size-4", selected && "fill-[#f5c242] text-[#d4a213]")} />
-        {!compact && (pending ? "저장 중…" : selected ? "즐겨찾기 해제" : "즐겨찾기")}
+        {!compact && (pending ? "저장 중…" : selected ? "담기 해제" : "담기")}
       </button>
     </span>
   );

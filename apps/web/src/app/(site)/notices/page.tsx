@@ -1,20 +1,12 @@
 import type { Metadata } from "next";
 
-import { PageHead } from "@/components/layout/PageHead";
-import { NoticeList } from "@/features/notice/components/NoticeList";
+import { SupportRedirect } from "@/features/support/components/SupportRedirect";
 
 export const metadata: Metadata = {
   title: "공지사항",
 };
 
+/** 이 주소의 화면은 고객센터(/support)로 합쳤다. 옛 링크가 끊기지 않도록 주소만 남긴다. */
 export default function NoticesPage() {
-  return (
-    <div className="flex w-full flex-1 flex-col bg-white">
-      <PageHead title="고객센터" />
-      <div className="w-full max-w-[768px] flex-1 px-5 pt-5 pb-20">
-        <h2 className="mb-3 text-[15px] font-semibold text-[#1c1d22]">공지사항</h2>
-        <NoticeList />
-      </div>
-    </div>
-  );
+  return <SupportRedirect tab="notice" />;
 }

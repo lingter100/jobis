@@ -6,14 +6,13 @@ import { Copy, Download, ExternalLink, FilePenLine } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { getCompanyProfile } from "@/features/company/company-profiles";
 import type { Company } from "@/features/company/api";
+import { formatDateKey } from "@/lib/date";
 
 type Subsidiary = { name: string; business: string | null; address: string | null };
 const sourceUrl = "https://www.data.go.kr/data/15043184/openapi.do";
 
 function formatDate(value: string | null) {
-  return value && /^\d{8}$/.test(value)
-    ? `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`
-    : "미제공";
+  return value && /^\d{8}$/.test(value) ? formatDateKey(value) : "미제공";
 }
 
 export function CompanyPreparation({

@@ -19,7 +19,8 @@ import {
 } from "@/features/membership/api";
 import { TestPaymentNotice } from "@/features/membership/components/TestPaymentNotice";
 import { TossCheckout } from "@/features/membership/components/TossCheckout";
-import { KST_DATE_TIME, WON } from "@/features/membership/format";
+import { WON } from "@/features/membership/format";
+import { formatDateTime } from "@/lib/date";
 
 const CARD = "rounded-md border border-[#ececea] bg-white px-5 py-5";
 
@@ -145,8 +146,8 @@ export function MembershipPage() {
           <section aria-label="PLUS 이용권 구매" className={`${CARD} mt-3`}>
             {current?.plan === "PLUS" && current.plusEndsAt && (
               <p className="mb-4 text-[13px] text-[#5c5e68]">
-                지금 PLUS를 이용 중입니다. {KST_DATE_TIME.format(new Date(current.plusEndsAt))}까지
-                이용할 수 있습니다.
+                지금 PLUS를 이용 중입니다. {formatDateTime(current.plusEndsAt)}까지 이용할 수
+                있습니다.
               </p>
             )}
             {status === "loading" && (

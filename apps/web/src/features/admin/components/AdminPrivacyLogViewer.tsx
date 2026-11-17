@@ -9,7 +9,13 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ROUTES } from "@/constants/routes";
 import { adminErrorMessage } from "@/features/admin/api";
-import { adminAccountApi, type AdminAccount } from "@/features/admin/member-api";
+import {
+  MEMBER_STATUS_LABEL,
+  adminAccountApi,
+  type AdminAccount,
+  type MemberStatus,
+} from "@/features/admin/member-api";
+import { AI_TASK_LABEL } from "@/features/admin/membership-api";
 import {
   PRIVACY_ACCESS_ACTION_LABEL,
   privacyLogApi,
@@ -18,7 +24,8 @@ import {
   type PrivacyAccessLogFilter,
 } from "@/features/admin/privacy-log-api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
-import { formatDateTime } from "@/lib/date";
+import type { AiTaskType } from "@/features/membership/api";
+import { formatDateKey, formatDateTime } from "@/lib/date";
 
 const ACTIONS = Object.keys(PRIVACY_ACCESS_ACTION_LABEL) as PrivacyAccessAction[];
 
@@ -52,10 +59,14 @@ function describeDetail(log: PrivacyAccessLog): string | null {
     const parts: string[] = [];
     // AI 이용 현황(SC-33)도 회원 목록 조회로 남기고 screen으로 구분한다.
     if (detail.screen === "AI_USAGE") parts.push("AI 이용 현황");
-    if (detail.from && detail.to) parts.push(`${detail.from}~${detail.to}`);
-    if (detail.taskType) parts.push(`작업 ${detail.taskType}`);
+    if (detail.from && detail.to)
+      parts.push(`${formatDateKey(detail.from)} ~ ${formatDateKey(detail.to)}`);
+    // 기록에는 내부 값(ACTIVE, DRAFT 등)이 남으므로 화면에 쓰는 이름으로 바꿔 보여 준다.
+    if (detail.taskType)
+      parts.push(`작업 ${AI_TASK_LABEL[detail.taskType as AiTaskType] ?? detail.taskType}`);
     if (detail.query) parts.push(`검색어 "${detail.query}"`);
-    if (detail.status) parts.push(`상태 ${detail.status}`);
+    if (detail.status)
+      parts.push(`상태 ${MEMBER_STATUS_LABEL[detail.status as MemberStatus] ?? detail.status}`);
     if (detail.page !== undefined) parts.push(`${detail.page + 1}쪽`);
     if (detail.memberIds) parts.push(`회원 ${detail.memberIds.length}명`);
     if (detail.memberId !== undefined) parts.push(`문의한 회원 #${detail.memberId}`);

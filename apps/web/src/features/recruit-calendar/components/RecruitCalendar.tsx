@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Bookmark, Search, Sparkles } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { useJobPostings } from "@/features/job-posting/api";
@@ -24,6 +25,7 @@ import { CalendarMonthView } from "@/features/recruit-calendar/components/Calend
 import { CalendarSidePanel } from "@/features/recruit-calendar/components/CalendarSidePanel";
 import { JobPostingDialog } from "@/features/recruit-calendar/components/JobPostingDialog";
 import { MobileRecruitCalendar } from "@/features/recruit-calendar/components/MobileRecruitCalendar";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 import { useFavorites } from "@/features/favorites/FavoritesProvider";
 import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 
@@ -49,6 +51,8 @@ export function RecruitCalendar({ bare = false }: { bare?: boolean }) {
 
   const [viewMonth, setViewMonth] = useState<{ year: number; month: number } | null>(null);
   const [filters, setFilters] = useState<CalendarFilters>(INITIAL_CALENDAR_FILTERS);
+  const router = useRouter();
+  const auth = useAuth();
   const favorites = useFavorites();
   const starred = favorites.ids;
   const [openPostingId, setOpenPostingId] = useState<string | null>(null);
@@ -149,11 +153,15 @@ export function RecruitCalendar({ bare = false }: { bare?: boolean }) {
             <button
               type="button"
               aria-pressed={filters.starredOnly}
-              onClick={() => updateFilters({ starredOnly: !filters.starredOnly })}
+              onClick={() => {
+                // 관심 공고는 계정에 저장된다. 로그인하지 않았으면 빈 달력 대신 로그인 화면으로 보낸다.
+                if (auth.status === "guest") router.push(ROUTES.auth);
+                else updateFilters({ starredOnly: !filters.starredOnly });
+              }}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold whitespace-nowrap hover:bg-[#f6f6f4] aria-pressed:bg-[#f1f1ee]"
             >
               <Bookmark aria-hidden className="size-3.5 text-[#5c5e68]" />
-              관심 공고
+              관심 공고만 보기
             </button>
           </div>
         </header>

@@ -21,6 +21,7 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { experienceApi, ExperienceApiError, type Experience, type ExperienceInput } from "../api";
 import { ROUTES } from "@/constants/routes";
 import { experienceValidationError } from "../validation";
+import { formatDate, formatDateKey } from "@/lib/date";
 
 const empty: ExperienceInput = {
   id: "",
@@ -426,7 +427,7 @@ function ExperienceEditor({
                       </span>
                     )}
                     <span className="mt-0.5 block text-xs text-[#8a8c95]">
-                      {new Date(entry.updatedAt).toLocaleDateString("ko-KR")}
+                      {formatDate(entry.updatedAt)}
                     </span>
                   </button>
                 ))}
@@ -516,8 +517,9 @@ function ExperienceEditor({
                           ["상황·과제", latest.content],
                           [
                             "기간",
-                            [latest.startYm?.slice(0, 10), latest.endYm?.slice(0, 10)]
-                              .filter(Boolean)
+                            [latest.startYm, latest.endYm]
+                              .filter((value): value is string => Boolean(value))
+                              .map(formatDateKey)
                               .join(" ~ "),
                           ],
                           ["역할", latest.role],
@@ -574,8 +576,8 @@ function ExperienceEditor({
                   </h3>
                   {(form.startYm || form.endYm) && (
                     <p className="mt-2 text-xs text-[#82909f]">
-                      {form.startYm?.slice(0, 10) || "시작일 미입력"} —{" "}
-                      {form.endYm?.slice(0, 10) || "종료일 미입력"}
+                      {form.startYm ? formatDateKey(form.startYm) : "시작일 미입력"} —{" "}
+                      {form.endYm ? formatDateKey(form.endYm) : "종료일 미입력"}
                     </p>
                   )}
                   <div className="mt-6 space-y-6">

@@ -8,17 +8,53 @@ export type PcJob = {
   errorCode?: string;
 };
 const base = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080").replace(/\/+$/, "");
+
+/** 한 계정에 연결할 수 있는 PC 수. 서버의 PC_DEVICE_LIMIT 기준과 같다. */
+export const PC_DEVICE_MAX = 5;
+
+/** 화면이 원인별로 안내할 수 있게 서버 오류 코드와 상태를 함께 싣는다. 응답을 받지 못했으면 status가 0이다. */
+export class PcApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "PcApiError";
+  }
+}
+
+const SERVER_MESSAGE = "Jobis 서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.";
+
+/** 응답을 받지 못했을 때의 안내. 기기가 오프라인이라고 알려 줄 때만 인터넷 문제로 본다. */
+export function pcUnreachableMessage() {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+    ? "인터넷에 연결되지 않았어요. 연결을 확인한 뒤 다시 시도해 주세요."
+    : SERVER_MESSAGE;
+}
+
+async function send(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new PcApiError(pcUnreachableMessage(), "NETWORK_ERROR", 0);
+  }
+}
+
 export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) {
-    const csrf = await fetch(base + "/api/v1/auth/csrf", {
+    const response = await send(base + "/api/v1/auth/csrf", {
       credentials: "include",
       cache: "no-store",
-    }).then((r) => r.json());
+    });
+    const csrf = await response.json().catch(() => null);
+    if (!response.ok || typeof csrf?.headerName !== "string")
+      throw new PcApiError(SERVER_MESSAGE, "SERVER_ERROR", response.status);
     headers[csrf.headerName] = csrf.token;
     headers["Content-Type"] = "application/json";
   }
-  const r = await fetch(base + "/api/v1/" + path, {
+  const r = await send(base + "/api/v1/" + path, {
     method: body === undefined ? "GET" : "POST",
     credentials: "include",
     cache: "no-store",
@@ -30,7 +66,7 @@ export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
     const errors: Record<string, string> = {
       PC_CONNECTION_CODE_INVALID:
         "연결 코드가 없거나 만료됐습니다. PC 앱의 코드를 다시 확인해 주세요.",
-      PC_DEVICE_LIMIT: "연결된 PC가 5개입니다. 사용하지 않는 연결을 먼저 해제해 주세요.",
+      PC_DEVICE_LIMIT: `연결된 PC가 ${PC_DEVICE_MAX}대입니다. 사용하지 않는 연결을 먼저 해제해 주세요.`,
       PC_DEVICE_NOT_FOUND: "이 PC 연결이 해제되거나 만료됐습니다. 다시 연결해 주세요.",
       PC_DEVICE_REQUIRED:
         "새 문항을 확인하려면 PC 앱을 연결해 주세요. 저장된 문항은 계속 볼 수 있습니다.",
@@ -45,8 +81,16 @@ export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
         "공고의 직무나 지원 주소가 바뀌었습니다. 공고에서 다시 시작해 주세요.",
       FORM_WORKSPACE_RATE_LIMITED: "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
     };
-    throw new Error(
-      errors[value.code] || "PC 연결 요청을 처리하지 못했습니다. 잠시 후 다시 확인해 주세요.",
+    const code = typeof value.code === "string" ? value.code : "";
+    // 서버가 답하지 못한 것(점검·장애)과 요청이 거절된 것을 나눠 안내한다.
+    const fallback =
+      r.status >= 500
+        ? SERVER_MESSAGE
+        : "PC 연결 요청을 처리하지 못했습니다. 잠시 후 다시 확인해 주세요.";
+    throw new PcApiError(
+      errors[code] || fallback,
+      code || (r.status >= 500 ? "SERVER_ERROR" : "REQUEST_FAILED"),
+      r.status,
     );
   }
   return value as T;

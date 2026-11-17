@@ -233,7 +233,7 @@ export function AdminNoticeManager() {
                 </p>
               )}
               <p className="text-sm text-[#5c5e68]">
-                왼쪽에서 공지를 고르거나 새 공지를 작성해 주세요.
+                목록에서 공지를 고르거나 새 공지를 작성해 주세요.
               </p>
             </div>
           ) : (
