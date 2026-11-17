@@ -1,0 +1,17 @@
+EXP-0195 결과 요약 (식별자 값·계정·자격·공고 원문 제외)
+기준선: 새 핵심3건0pass3fail; IPC처리기undefined, 현재 앱/미연결 기본 선택 두 검사timeout
+최종: 웹동적29pass0fail, IPC/세션13pass0fail, 웹정적1pass0fail =43pass0fail skip0
+보호: 다른PC직접선택 유지, 같은 요청ID/기기 재시도 유지, 기기변경시동의초기화, 다른계정기기거부
+IPC: 게스트/iframe/다른창/인자추가/허용밖화면/불일치소유자거부, 반환키deviceId/ownerId만
+초기확장29건중27pass2fail: FavoritesProvider fixture누락과 비동기 선택 단정시점 수정후29pass
+정적검사 최초 빌드출력변경중30000ms단추대기timeout -> 빌드종료후 분리재실행1pass
+웹/데스크톱TypeScript, 변경웹4파일ESLint, diff check 통과
+빌드: 최초 기존Next SecurityFatalError61페이지후exit1 -> 동일명령재시도기존경고유지exit0,46288ms
+소스:863af6ea28cc3cd32b3fab84b16514a34958204c / preview.430 / FileVersion0.1.0.430
+exe249798144바이트 / SHA2560e2dc17e7149ff4c693d76c2e8a1c2ce1086ef58384717ef7fd7eb53e9438a52
+실제기존프로필: 로그인유지, 본인기기목록일치=true, 현재기기online=true, 반환키2개
+공통선택모듈: 현재기기선택=true, 온라인목록에서도현재기기선택=true
+기존작업id/state/device 조합전후동일=true, 새지원생성요청0
+네이티브CDP요청차단표식미적용을확인해쓰기단추검사는실행하지않음; UI/요청기기검사는분리브라우저합성회귀로검증
+기존실행/바탕화면바로가기430갱신, 일반실행재시작, 실제지원중창/지정계정로그인표시확인
+기존지원의PC이동없음. 서버코드/설정/스키마/공개다운로드/MR병합/배포변경없음
