@@ -237,6 +237,16 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       genericRequire(held===row&&!row.session.page.isClosed()&&now()<row.journal.pause.expiresAt,'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
       held=null;if(timer)clearTimeout(timer);timer=null;return row;
     },
+    /**
+     * 사용자가 지원을 닫았으면(중앙 상태가 그만둠·지원 완료 표시) 보관한 지원서 창을 닫아 다음 작업을 받을 수 있게 한다.
+     * 중앙에서 읽은 작업 상태가 닫힘일 때만 닫는다. 다른 작업·다른 계정의 창은 건드리지 않는다.
+     */
+    async discard({device,job,assertOwner}){
+      await assertOwner();
+      if(!held||held.job.id!==job.id||held.device.ownerId!==device.ownerId||held.device.deviceId!==device.deviceId||
+        job.ownerId!==device.ownerId||!['cancelled','submitted'].includes(job.state))return {closed:false};
+      await close('closed_by_user');return {closed:true};
+    },
     close,
   };
 }
