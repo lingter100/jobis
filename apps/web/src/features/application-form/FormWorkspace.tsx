@@ -8,7 +8,18 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { LgSectorQuestions } from "./LgSectorQuestions";
 import { GenericQuestionResults } from "./GenericQuestionResults";
 import { AutomationWorkPreview } from "@/features/auto-apply/components/AutomationWorkPreview";
-import { pcCall, pcDevices, pcJobMessage, activePcJob, type PcDevice, type PcJob } from "./pc-api";
+import {
+  pcCall,
+  pcDevices,
+  pcJobMessage,
+  activePcJob,
+  pcDeviceName,
+  pcLastSeen,
+  preferredPc,
+  thisPcDeviceId,
+  type PcDevice,
+  type PcJob,
+} from "./pc-api";
 import {
   createWorkspace,
   readWorkspace,
@@ -89,6 +100,7 @@ function OwnedWorkspace({
   const connected = useSyncExternalStore(subscribe, collectorAvailable, () => false);
   const [devices, setDevices] = useState<PcDevice[]>([]);
   const [deviceId, setDeviceId] = useState("");
+  const [thisPc, setThisPc] = useState("");
   const [job, setJob] = useState<PcJob | null>(null);
   const [sector, setSector] = useState("");
   const id = embedded ? null : params.get("id"),
@@ -120,9 +132,15 @@ function OwnedWorkspace({
         .then((v) => {
           if (active) {
             setDevices(v);
-            setDeviceId((prior) =>
-              v.some((d) => d.deviceId === prior) ? prior : v[0]?.deviceId || "",
-            );
+            void thisPcDeviceId().then((mine) => {
+              if (!active) return;
+              setThisPc(mine);
+              setDeviceId((prior) =>
+                v.some((d) => d.deviceId === prior)
+                  ? prior
+                  : (preferredPc(v, mine)?.deviceId ?? v[0]?.deviceId ?? ""),
+              );
+            });
           }
         })
         .catch(() => {});
@@ -316,7 +334,7 @@ function OwnedWorkspace({
           >
             {devices.map((d) => (
               <option key={d.deviceId} value={d.deviceId}>
-                {d.label} · {d.deviceId.slice(0, 8)} · {d.online ? "온라인" : "오프라인"}
+                {pcDeviceName(d, thisPc, devices)} · {pcLastSeen(d)}
               </option>
             ))}
           </select>{" "}

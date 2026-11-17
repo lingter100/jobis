@@ -79,6 +79,8 @@ export type AutomationState = {
   connectionCode: string;
   ownerId: string;
   lastJob: string;
+  /** 이 앱의 기기 번호. 예전 앱은 주지 않는다. */
+  deviceId?: string;
 };
 
 /** 앱이 미저장 지원서 화면을 보관하고 있어 새 작업(문항 확인·자동 입력)을 받지 않는 상태인지 본다. 앱 밖에서는 false. */

@@ -16,10 +16,10 @@ export function assertAutomationCaller(event, window, origin, args, paths = PATH
 }
 
 export function publicAutomationState(agent, failure = null) {
-  if (failure) return {state: "unavailable", message: failure, connectionCode: "", ownerId: "", lastJob: ""};
+  if (failure) return {state: "unavailable", message: failure, connectionCode: "", ownerId: "", lastJob: "", deviceId: ""};
   const state = agent?.status() || {state: "starting", message: "자동화 연결을 준비하고 있어요."};
   // 실행기 내부 객체를 그대로 반환하지 않는다. 나중에 자격 필드가 추가돼도 노출되지 않는다.
-  return Object.fromEntries(["state", "message", "connectionCode", "ownerId", "lastJob"].map(
+  return Object.fromEntries(["state", "message", "connectionCode", "ownerId", "lastJob", "deviceId"].map(
     key => [key, typeof state[key] === "string" ? state[key] : ""],
   ));
 }

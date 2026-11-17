@@ -3,7 +3,15 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHead } from "@/components/layout/PageHead";
 import { LoginGate } from "@/features/application-status/components/LoginGate";
 import { useAuth } from "@/features/auth/components/AuthProvider";
-import { PC_DEVICE_MAX, pcCall, pcDevices, type PcDevice } from "./pc-api";
+import {
+  PC_DEVICE_MAX,
+  pcCall,
+  pcDeviceName,
+  pcDevices,
+  pcLastSeen,
+  thisPcDeviceId,
+  type PcDevice,
+} from "./pc-api";
 import { LocalAutomationPanel } from "@/features/auto-apply/components/LocalAutomationPanel";
 import { DesktopAppStatus } from "@/features/auto-apply/components/DesktopAppStatus";
 import { useIsDesktop } from "@/lib/desktop";
@@ -28,14 +36,19 @@ function Connection() {
   const [busy, setBusy] = useState(false);
   // 꺼진 PC는 접어 둔다. 잃어버리거나 안 쓰는 PC를 끊을 수 있게 펼치면 연결 해제를 그대로 쓸 수 있다.
   const [showOffline, setShowOffline] = useState(false);
+  // 지금 이 앱의 PC. 목록에서 "이 PC"로 표시한다.
+  const [thisPc, setThisPc] = useState("");
+  // 이름을 바꾸는 중인 PC와 입력 중인 이름.
+  const [renaming, setRenaming] = useState<{ deviceId: string; label: string } | null>(null);
   const online = (devices ?? []).filter((d) => d.online);
   const offline = (devices ?? []).filter((d) => !d.online);
   const refresh = useCallback(
     () =>
       pcDevices().then(
-        (v) => {
+        async (v) => {
           setDevices(v);
           setListError("");
+          setThisPc(await thisPcDeviceId());
         },
         (e) => setListError(e instanceof Error ? e.message : "연결된 PC를 확인하지 못했어요."),
       ),
@@ -63,13 +76,60 @@ function Connection() {
       key={d.deviceId}
       className="flex items-center justify-between gap-3 border-t border-[#f0f0ee] py-2.5"
     >
-      <p className="font-semibold">
-        {d.label} · {d.deviceId.slice(0, 8)}
-        <br />
-        <span className="text-xs font-normal text-[#8a8c95]">
-          {d.online ? "온라인" : "오프라인 · 앱을 켜 주세요"}
-        </span>
-      </p>
+      {renaming?.deviceId === d.deviceId ? (
+        <form
+          className="flex min-w-0 flex-1 items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const label = renaming.label.trim();
+            if (!label) return;
+            void action(
+              () => pcCall(`pc-question-devices/${d.deviceId}/label`, { label }),
+              "PC 이름을 바꿨습니다.",
+            ).then(() => setRenaming(null));
+          }}
+        >
+          <input
+            aria-label="PC 이름"
+            autoFocus
+            maxLength={64}
+            value={renaming.label}
+            onChange={(event) => setRenaming({ deviceId: d.deviceId, label: event.target.value })}
+            className="h-8 min-w-0 flex-1 rounded-md border border-[#d8d8d4] px-2"
+          />
+          <button
+            type="submit"
+            disabled={busy || !renaming.label.trim()}
+            className="inline-flex h-8 shrink-0 items-center rounded-md bg-[#1c1d22] px-3 text-[13px] font-semibold text-white disabled:opacity-40"
+          >
+            저장
+          </button>
+          <button
+            type="button"
+            onClick={() => setRenaming(null)}
+            className="inline-flex h-8 shrink-0 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-medium text-[#3c3e47]"
+          >
+            취소
+          </button>
+        </form>
+      ) : (
+        <p className="min-w-0 font-semibold">
+          {pcDeviceName(d, thisPc, devices ?? [])}
+          <br />
+          <span className="text-xs font-normal text-[#8a8c95]">
+            {d.online ? "온라인" : `${pcLastSeen(d)} · 앱을 켜 주세요`}
+          </span>
+        </p>
+      )}
+      {renaming?.deviceId !== d.deviceId && (
+        <button
+          disabled={busy}
+          className="ml-auto inline-flex h-8 shrink-0 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-medium text-[#3c3e47] hover:bg-[#f6f6f4] disabled:opacity-40"
+          onClick={() => setRenaming({ deviceId: d.deviceId, label: d.label })}
+        >
+          이름 바꾸기
+        </button>
+      )}
       <button
         disabled={busy}
         className="inline-flex h-8 shrink-0 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-medium text-[#3c3e47] hover:bg-[#f6f6f4] disabled:opacity-40"
