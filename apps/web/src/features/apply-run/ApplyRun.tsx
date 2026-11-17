@@ -19,6 +19,7 @@ import {
   type Workspace,
 } from "@/features/application-form/workspace-api";
 import { applicationProfileApi } from "@/features/application-profile/api";
+import { inputInfo, type StepState } from "@/features/apply-run/input-states";
 import { matchNeeds, type Need } from "@/features/apply-run/needs";
 import { writeRun, type RunMotion } from "@/features/apply-run/run-store";
 import { PageHead, Ring } from "@/features/application-status/components/ApplicationBoard";
@@ -39,7 +40,6 @@ import { cn } from "@/lib/utils";
  * 사람이 봐야 하는 두 곳(문항 확정, 채용 사이트에 넣는 것의 승인)에서만 멈춘다. 승인은 기존 자동 입력 화면에서 한다.
  */
 type StepKey = "pc" | "questions" | "info" | "confirm" | "draft" | "approve" | "input";
-type StepState = "todo" | "run" | "wait" | "done" | "fail";
 const STEPS: { key: StepKey; label: string }[] = [
   { key: "pc", label: "PC 연결 확인" },
   { key: "questions", label: "지원서 문항 확인" },
@@ -64,18 +64,6 @@ type InputJob = {
   positionId: string;
   state: string;
   expiresAt: string;
-};
-/** 자동 입력 작업 상태 → 이 화면의 안내 */
-const INPUT: Record<string, { state: StepState; text: string }> = {
-  queued: { state: "run", text: "PC가 작업을 받는 중입니다." },
-  observing: { state: "run", text: "PC가 지원 페이지의 입력칸을 확인하고 있습니다." },
-  input_queued: { state: "run", text: "승인한 자료의 입력을 시작합니다." },
-  applying: { state: "run", text: "PC가 지원서를 채우고 있습니다." },
-  awaiting_approval: { state: "wait", text: "문항과 자료 연결을 승인해 주세요." },
-  waiting_auth: { state: "wait", text: "PC 앱이 연 채용 사이트 창에서 로그인해 주세요." },
-  needs_review: { state: "wait", text: "작업이 멈췄습니다. 입력 내용을 확인해 주세요." },
-  expired: { state: "wait", text: "기한이 끝났습니다. 다시 시작해 주세요." },
-  input_verified: { state: "done", text: "입력값을 확인했습니다. 저장과 제출은 직접 해 주세요." },
 };
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -147,6 +135,8 @@ function Run({ ownerId }: { ownerId: string }) {
   const [extra, setExtra] = useState("");
   const [letter, setLetter] = useState<StoredDraft | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // 그만둔 작업에는 ‘확인하러 가기’를 보이지 않는다 (다음 할 일은 다시 시작이다).
+  const [inputLink, setInputLink] = useState(true);
   const confirmed = useRef<((value: Question[]) => void) | null>(null);
   const [needs, setNeeds] = useState<Need[]>([]);
   const infoGate = useRef<((value: "recheck" | "skip") => void) | null>(null);
@@ -444,18 +434,22 @@ function Run({ ownerId }: { ownerId: string }) {
           .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0];
         if (!mine || seenBefore.has(mine.id)) continue;
         mark("approve", "done", "입력을 승인했어요.");
-        const info = INPUT[mine.state] ?? {
-          state: "run" as const,
-          text: "PC 작업을 확인하고 있어요.",
-        };
+        const info = inputInfo(mine.state);
+        setInputLink(mine.state !== "cancelled");
+        if (info.end) {
+          // 끝난 작업(완료·실패·그만둠)은 다람쥐 안내를 남기지 않는다. 이후 상태는 다람쥐가 작업 목록에서 직접 읽는다.
+          last = null;
+          mark("input", info.state, info.text);
+          writeRun(null);
+          return;
+        }
         say(
           "input",
           info.state,
           info.text,
-          info.state === "done" ? "done" : info.state === "wait" ? "check" : "filling",
+          info.state === "wait" ? "check" : "filling",
           approveHref,
         );
-        if (info.state === "done") return;
       }
     })()
       .catch((error) => {
@@ -489,6 +483,7 @@ function Run({ ownerId }: { ownerId: string }) {
       input: "todo",
     });
     setNotes({});
+    setInputLink(true);
     setStarted(true);
     setAttempt((value) => value + 1);
   };
@@ -716,11 +711,13 @@ function Run({ ownerId }: { ownerId: string }) {
                       자료 확인하고 입력 승인
                     </Link>
                   )}
-                  {step.key === "input" && ["wait", "done"].includes(states.input) && (
-                    <Link href={approveHref} className={next}>
-                      {states.input === "done" ? "입력 결과 보기" : "확인하러 가기"}
-                    </Link>
-                  )}
+                  {step.key === "input" &&
+                    inputLink &&
+                    ["wait", "done", "fail"].includes(states.input) && (
+                      <Link href={approveHref} className={next}>
+                        {states.input === "done" ? "입력 결과 보기" : "확인하러 가기"}
+                      </Link>
+                    )}
                 </div>
               </li>
             ))}
