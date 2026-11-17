@@ -146,6 +146,7 @@
 | [TS-0122](troubleshooting/0122-application-entry-read-retry.md) | 지원 시작 후 빈 양식 중단과 재시도 경로 누락 | web·desktop | 진행 중 |
 | [TS-0123](troubleshooting/0123-hanwha-login-session-loss.md) | 한화인 소셜 이동 차단과 API 인증 쿠키 유실 | desktop | 해결·실계정 후속 미검증 |
 | [TS-0124](troubleshooting/0124-naver-manual-captcha.md) | 네이버 수동 인증의 CAPTCHA 통신 차단 | desktop | 진행 중 |
+| [TS-0125](troubleshooting/0125-windows-deploy-ssh-key-permissions.md) | Windows SSH 키 권한으로 인한 배포 인증 거부 | infra | 완료 |
 
 ## 실험
 
