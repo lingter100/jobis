@@ -241,7 +241,16 @@ function useScene(): Scene {
       },
     };
   }
-  if (run && signedIn)
+  // 자동 지원 화면이 남긴 "사람을 기다리는" 신호는 그 화면을 떠나면 지워 줄 곳이 없다. 같은 공고의 입력이 이미 시작됐거나
+  // 방금 끝났으면 그 신호는 지난 것이므로 작업 상태를 대신 알린다(2026-11-17: 승인·입력이 끝난 뒤에도 "승인해 주세요"가 30분 남음).
+  const runPassed =
+    !!run &&
+    run.motion !== "filling" &&
+    !!top &&
+    top.postingId === run.postingId &&
+    top.positionId === run.positionId &&
+    (top.id === endedId || top.state === "input_queued" || top.state === "applying");
+  if (run && signedIn && !runPassed)
     return { motion: run.motion, say: { title: run.title, text: run.text, href: run.href } };
   if (demo) return DEMO_SCENES[step % DEMO_SCENES.length][0];
   if (!top) return IDLE;
