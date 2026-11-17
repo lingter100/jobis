@@ -20,6 +20,7 @@ import {
 } from "../input-review";
 import { categoryLabel } from "@/features/career-profile/types";
 import {useIsDesktop} from '@/lib/desktop';
+import { pcDeviceName, thisPcDeviceId } from '@/features/application-form/pc-api';
 import { GenericCompletionSummary, type GenericCompletion } from './GenericCompletionSummary';
 import { GenericPauseNotice } from './GenericPauseNotice';
 
@@ -105,6 +106,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
   const isDesktop=useIsDesktop();
   const [devices, setDevices] = useState<Device[]>([]),
     [deviceId, setDeviceId] = useState("");
+  const [thisPc, setThisPc] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -160,7 +162,12 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
         setDevices(pc);
         // 켜져 있는 PC가 하나뿐이면 그 PC를 기본으로 고른다. 이름이 같은 꺼진 기기가 남아 있어도 잘못 고르지 않게 한다.
         const online = pc.filter((device) => device.online);
-        if (online.length === 1) setDeviceId((value) => value || online[0].deviceId);
+        // 이 앱의 PC가 켜져 있으면 그 PC를 기본으로 고른다. PC가 여러 대면 아무것도 고르지 않아 시작할 수 없었다.
+        const mine = await thisPcDeviceId();
+        if (controller.signal.aborted) return;
+        setThisPc(mine);
+        const preferred = online.find((device) => device.deviceId === mine) ?? (online.length === 1 ? online[0] : null);
+        if (preferred) setDeviceId((value) => value || preferred.deviceId);
         setPreparedJobs(drafts.map(d=>d.preparation.inputJobId));
         const programStates = await Promise.all(
           current.filter((row) => row.executionMode === "generic-action.v1").map(async (row) => {
@@ -364,7 +371,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
           <option value="">연결한 PC를 선택하세요</option>
           {devices.map((pc) => (
             <option key={pc.deviceId} value={pc.deviceId}>
-              {pc.label} · {pc.online ? "연결됨" : "앱 실행 대기"}
+              {pcDeviceName(pc, thisPc, devices)} · {pc.online ? "연결됨" : "앱 실행 대기"}
             </option>
           ))}
         </select>

@@ -1,4 +1,59 @@
-export type PcDevice = { deviceId: string; label: string; online: boolean; expiresAt: string };
+export type PcDevice = {
+  deviceId: string;
+  label: string;
+  online: boolean;
+  expiresAt: string;
+  lastSeenAt?: string | null;
+};
+
+/** 지금 이 앱의 기기 번호. 브라우저나 예전 앱에서는 빈 값이다. */
+export async function thisPcDeviceId() {
+  const state = await window.jobisAutomation?.status().catch(() => null);
+  return state?.deviceId ?? "";
+}
+
+/**
+ * 작업을 보낼 PC의 기본값. 지금 이 앱의 PC가 목록에 있으면 그것을 고른다.
+ * 온라인인 첫 PC를 고르면 PC가 여러 대일 때 작업이 다른 PC로 갔다(2026-11-17).
+ */
+export function preferredPc<T extends { deviceId: string; online: boolean }>(
+  devices: T[],
+  thisId: string,
+): T | undefined {
+  return (
+    devices.find((device) => device.deviceId === thisId) ?? devices.find((device) => device.online)
+  );
+}
+
+/** 목록에 보일 PC 이름. 이 PC는 표시하고, 이름이 같은 PC가 있으면 번호 앞자리로 가린다. */
+export function pcDeviceName(
+  device: { deviceId: string; label: string },
+  thisId: string,
+  all: { deviceId: string; label: string }[] = [],
+) {
+  const same = all.filter((other) => other.label === device.label).length > 1;
+  return [
+    device.label,
+    same ? device.deviceId.slice(0, 8) : "",
+    device.deviceId === thisId ? "이 PC" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** 꺼진 PC가 마지막으로 접속한 때. 안 쓰는 PC를 가려 연결을 끊기 쉽게 한다. */
+export function pcLastSeen(
+  device: { online: boolean; lastSeenAt?: string | null },
+  now = Date.now(),
+) {
+  if (device.online) return "온라인";
+  const seen = device.lastSeenAt ? Date.parse(device.lastSeenAt) : NaN;
+  if (!Number.isFinite(seen)) return "오프라인";
+  const minutes = Math.max(1, Math.round((now - seen) / 60000));
+  if (minutes < 60) return `${minutes}분 전 접속`;
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}시간 전 접속`;
+  return `${Math.round(minutes / (60 * 24))}일 전 접속`;
+}
 export type PcJob = {
   jobId: string;
   deviceId: string;
@@ -67,6 +122,7 @@ export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
       PC_CONNECTION_CODE_INVALID:
         "연결 코드가 없거나 만료됐습니다. PC 앱의 코드를 다시 확인해 주세요.",
       PC_DEVICE_LIMIT: `연결된 PC가 ${PC_DEVICE_MAX}대입니다. 사용하지 않는 연결을 먼저 해제해 주세요.`,
+      PC_DEVICE_LABEL_INVALID: "PC 이름은 1~64자로 적어 주세요.",
       PC_DEVICE_NOT_FOUND: "이 PC 연결이 해제되거나 만료됐습니다. 다시 연결해 주세요.",
       PC_DEVICE_REQUIRED:
         "새 문항을 확인하려면 PC 앱을 연결해 주세요. 저장된 문항은 계속 볼 수 있습니다.",
