@@ -144,6 +144,7 @@
 | [TS-0120](troubleshooting/0120-progress-close-double-click.md) | 지원 종료 연속 클릭 중복 요청 | web | 완료 |
 | [TS-0121](troubleshooting/0121-local-preview-window-hidden.md) | 격리 로컬 시험 앱 첫 창 숨김과 API 일시 장애 | desktop | 해결 |
 | [TS-0122](troubleshooting/0122-application-entry-read-retry.md) | 지원 시작 후 빈 양식 중단과 재시도 경로 누락 | web·desktop | 진행 중 |
+| [TS-0123](troubleshooting/0123-hanwha-login-session-loss.md) | 한화인 소셜 이동 차단과 API 인증 쿠키 유실 | desktop | 해결·실계정 후속 미검증 |
 
 ## 실험
 
@@ -336,3 +337,4 @@
 | [EXP-0193](experiments/0193-local-preview-launch-recovery.md) | 로컬 시험 앱 단일 실행과 개발 API 연결 복구 | desktop | 완료 |
 | [EXP-0194](experiments/0194-live-start-progress-flow.md) | 실제 개발 API로 지원 시작과 중단 후속 흐름 재현 | web·desktop | 진행 중 |
 | [EXP-0195](experiments/0195-current-app-device-selection.md) | 현재 PC 앱 우선 선택과 기기 소유권 검증 | web·desktop | 완료 |
+| [EXP-0196](experiments/0196-hanwha-login-context.md) | 한화인 로그인 팝업과 인증 세션 복귀 검증 | desktop | 완료·실계정 후속 미검증 |
