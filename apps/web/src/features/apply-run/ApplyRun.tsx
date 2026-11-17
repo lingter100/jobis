@@ -95,6 +95,7 @@ function questionsOf(workspace: Workspace): Question[] {
 
 export function ApplyRun() {
   const auth = useAuth();
+  const [reload, setReload] = useState(0);
   if (auth.status === "loading") return <PageHead title="자동 지원" />;
   if (auth.status !== "authenticated" || !auth.user)
     return (
@@ -103,10 +104,17 @@ export function ApplyRun() {
         자료로 시작할 수 있어요.
       </LoginGate>
     );
-  return <Run key={auth.user.id} ownerId={String(auth.user.id)} />;
+  // 공고 목록을 불러오지 못했을 때 화면을 새로 만들어 다시 읽는다.
+  return (
+    <Run
+      key={`${auth.user.id}:${reload}`}
+      ownerId={String(auth.user.id)}
+      onReload={() => setReload((value) => value + 1)}
+    />
+  );
 }
 
-function Run({ ownerId }: { ownerId: string }) {
+function Run({ ownerId, onReload }: { ownerId: string; onReload: () => void }) {
   const params = useSearchParams();
   const postingId = params.get("jobId") ?? "";
   const [pickedPositionId, setPositionId] = useState(params.get("positionId") ?? "");
@@ -503,9 +511,19 @@ function Run({ ownerId }: { ownerId: string }) {
                 ? "선택한 공고가 없어요"
                 : postings.status === "loading"
                   ? "공고를 불러오는 중"
-                  : "공고를 찾지 못했어요")}
+                  : postings.status === "error"
+                    ? "공고를 불러오지 못했어요"
+                    : "공고를 찾지 못했어요")}
           </p>
-          {(!postingId || (postings.status !== "loading" && !posting)) && (
+          {postingId && postings.status === "error" && (
+            <p role="alert" className="mt-2 text-[13px] text-[#5c5e68]">
+              {postings.message}{" "}
+              <button type="button" onClick={onReload} className="underline underline-offset-2">
+                다시 시도
+              </button>
+            </p>
+          )}
+          {(!postingId || (postings.status === "ready" && !posting)) && (
             <p className="mt-2 text-[13px] text-[#5c5e68]">
               공고 담기에서 지원할 공고를 고른 뒤 자동 지원을 시작해 주세요.{" "}
               <Link href={ROUTES.jobs} className="underline underline-offset-2">
@@ -514,7 +532,11 @@ function Run({ ownerId }: { ownerId: string }) {
             </p>
           )}
           <h2 className="mt-1 text-[22px] leading-[1.3] font-bold tracking-[-0.02em]">
-            {position?.name ?? posting?.title ?? "지원할 직무를 골라 주세요"}
+            {position?.name ??
+              posting?.title ??
+              (postingId && postings.status === "error"
+                ? "공고 정보를 확인하지 못했어요"
+                : "지원할 직무를 골라 주세요")}
           </h2>
 
           {posting && posting.positions.length > 1 && !started && (
