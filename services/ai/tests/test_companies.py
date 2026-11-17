@@ -70,6 +70,33 @@ def test_empty_result():
     )
 
 
+@pytest.mark.parametrize("keyword", ["lg전자", "엘지 전자"])
+def test_company_search_falls_back_to_verified_legal_id(keyword):
+    company_id = "1101112487050"
+    requested = []
+
+    def provider(request):
+        requested.append(dict(request.url.params))
+        items = [{"crno": company_id, "corpNm": "엘지전자(주)"}] if "crno" in request.url.params else []
+        return httpx.Response(200, json={"response": {
+            "header": {"resultCode": "00"},
+            "body": {"totalCount": len(items), "items": {"item": items}},
+        }})
+
+    transport = httpx.MockTransport(provider)
+    real_client = httpx.AsyncClient
+    with (
+        patch.object(companies, "load_env", return_value={"FSC_API_KEY": "test-secret"}),
+        patch.object(companies.httpx, "AsyncClient", side_effect=lambda **kw: real_client(transport=transport, **kw)),
+        patch.object(companies, "EMPLOYERS", {company_id: "LG전자"}),
+    ):
+        result = asyncio.run(companies.companies(keyword, 1))
+
+    assert requested[0]["corpNm"] == keyword
+    assert requested[1]["crno"] == company_id
+    assert [item["id"] for item in result["items"]] == [company_id]
+
+
 def test_provider_error_does_not_leak_key():
     with pytest.raises(HTTPException) as error:
         run_query({"response": {"header": {"resultCode": "30", "resultMsg": "test-secret"}}})
