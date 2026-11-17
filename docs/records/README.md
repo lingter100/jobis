@@ -143,6 +143,7 @@
 | [TS-0119](troubleshooting/0119-cicd-membership-fixture-target.md) | CI 멤버십 AI 합성 응답 목표 분량 불일치 | api | 완료 |
 | [TS-0120](troubleshooting/0120-progress-close-double-click.md) | 지원 종료 연속 클릭 중복 요청 | web | 완료 |
 | [TS-0121](troubleshooting/0121-local-preview-window-hidden.md) | 격리 로컬 시험 앱 첫 창 숨김과 API 일시 장애 | desktop | 해결 |
+| [TS-0122](troubleshooting/0122-application-entry-read-retry.md) | 지원 시작 후 빈 양식 중단과 재시도 경로 누락 | web·desktop | 진행 중 |
 
 ## 실험
 
@@ -333,3 +334,4 @@
 | [EXP-0191](experiments/0191-start-progress-develop-integration.md) | 지원 시작과 최신 develop 통합 회귀 검증 | web | 완료 |
 | [EXP-0192](experiments/0192-application-progress-accordion.md) | 지원중 7단계 펼침 화면 회귀 검증 | web | 완료 |
 | [EXP-0193](experiments/0193-local-preview-launch-recovery.md) | 로컬 시험 앱 단일 실행과 개발 API 연결 복구 | desktop | 완료 |
+| [EXP-0194](experiments/0194-live-start-progress-flow.md) | 실제 개발 API로 지원 시작과 중단 후속 흐름 재현 | web·desktop | 진행 중 |
