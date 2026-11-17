@@ -21,6 +21,7 @@ verify_http() {
 }
 if bash infra/deploy/publish-web-preview.sh "$result/Jobis-Web-Preview-$version-${revision:0:8}-x64.exe" "$hash" "$result/latest.json" \
   && verify_http; then
+  python3 infra/desktop/inputs.py published "$revision" "$result" "$state" "${JOBIS_ENV_ROOT:-/etc/jobis}/dev.env"
   printf '데스크톱 최신 버전 게시 완료: %s %s\n' "$version" "$revision"
   exit 0
 fi

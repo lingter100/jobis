@@ -45,6 +45,7 @@ import {
 import { MaterialFormDialog } from "./MaterialFormDialog";
 import { MaterialDetailDialog } from "./MaterialDetailDialog";
 import { createThumbnailQueue, waitForThumbnailRetry } from "../thumbnail-queue";
+import { formatDate } from "@/lib/date";
 
 const queueThumbnail = createThumbnailQueue();
 
@@ -64,7 +65,7 @@ const icons = {
   EDUCATION: BookOpen,
   OTHER: FileText,
 };
-const date = (value: string) => new Date(value).toLocaleDateString("ko-KR");
+const date = formatDate;
 type FormState = {
   mode: "create" | "edit" | "replace";
   item?: CareerMaterial;

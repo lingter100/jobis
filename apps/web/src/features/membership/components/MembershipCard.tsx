@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { fetchMembership, type AiTaskType, type Membership } from "@/features/membership/api";
 import { MembershipOrders } from "@/features/membership/components/MembershipOrders";
+import { formatDateTime } from "@/lib/date";
 
 const CARD = "w-full max-w-[640px] border-b border-[#ececea] px-5 py-6";
 
@@ -15,15 +16,6 @@ const TASK_LABELS: Record<AiTaskType, string> = {
   DRAFT: "AI 초안",
   REVISION: "AI 첨삭",
 };
-
-const DATE_TIME = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 /**
  * 내 계정의 멤버십: 등급·PLUS 만료·오늘 AI 사용량(WF-MEM-01)과 PLUS 이용권 구매·결제 내역(WF-MEM-02·03, ADR-0149).
@@ -99,7 +91,7 @@ export function MembershipCard({ memberId }: { memberId: number }) {
         <>
           <p className="mt-3 text-[13px] text-[#5c5e68]">
             {membership.plan === "PLUS" && membership.plusEndsAt
-              ? `PLUS 이용 중입니다. ${DATE_TIME.format(new Date(membership.plusEndsAt))}까지 이용할 수 있습니다.`
+              ? `PLUS 이용 중입니다. ${formatDateTime(membership.plusEndsAt)}까지 이용할 수 있습니다.`
               : "FREE 등급입니다. 아래 횟수만큼 매일 AI 초안·첨삭을 사용할 수 있습니다."}
           </p>
 
@@ -136,9 +128,9 @@ export function MembershipCard({ memberId }: { memberId: number }) {
           </ul>
 
           <p className="mt-4 text-xs leading-5 text-[#8a8c95]">
-            오늘 사용량은 한국 시간 0시({DATE_TIME.format(new Date(membership.resetsAt))})에
-            초기화됩니다. AI 결과를 받은 요청과, AI가 답했지만 분량·형식 조건에 맞지 않아 실패한
-            요청이 횟수에 포함됩니다. 연결 실패처럼 AI에 닿지 못한 요청은 포함되지 않습니다.
+            오늘 사용량은 한국 시간 0시({formatDateTime(membership.resetsAt)})에 초기화됩니다. AI
+            결과를 받은 요청과, AI가 답했지만 분량·형식 조건에 맞지 않아 실패한 요청이 횟수에
+            포함됩니다. 연결 실패처럼 AI에 닿지 못한 요청은 포함되지 않습니다.
           </p>
 
           <Button asChild className="mt-4 h-9">

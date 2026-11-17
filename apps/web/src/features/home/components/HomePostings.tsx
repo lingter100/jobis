@@ -117,7 +117,7 @@ export function HomePostings() {
   return (
     <div className="flex flex-col gap-10">
       <section aria-label="최근 채용공고" className="space-y-3">
-        <Heading title="최근 채용공고" href={ROUTES.jobs} />
+        <Heading title="최근 채용공고" href={`${ROUTES.jobs}/?sort=latest`} />
         <PostingCards items={latest} now={now} />
       </section>
       <section aria-label="마감이 가까운 채용공고" className="space-y-3">

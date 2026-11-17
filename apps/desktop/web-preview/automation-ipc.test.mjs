@@ -7,6 +7,23 @@ function fixture() {
   const window = {webContents: {mainFrame: frame}};
   return {window, event: {sender: window.webContents, senderFrame: frame}};
 }
+
+test('현재 앱 식별은 본인 로그인과 허용된 최상위 화면만 허용하고 식별자만 반환한다',async()=>{
+  const {window,event}=fixture(),handlers=new Map(),id='22222222-2222-4222-8222-222222222222';let signedIn=false,owner='1',reads=0,stale=false;
+  const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+    requireLogin:async()=>{if(!signedIn)throw Error('LOGIN_REQUIRED');return owner;},
+    getAgent:()=>({currentDevice:expected=>{reads++;return expected==='1'||stale?{deviceId:id,ownerId:'1',credential:'private'}:null;}})});
+  const read=handlers.get('jobis:automation:current-device');assert.equal(typeof read,'function');
+  await assert.rejects(()=>read(event));assert.equal(reads,0);signedIn=true;
+  for(const path of ['/auto-apply/','/jobs/','/jobs/view/','/today/in-progress/']){
+    event.senderFrame.url=origin+path;assert.deepEqual(await read(event),{deviceId:id,ownerId:'1'});
+  }
+  const before=reads;
+  for(const invalid of [{...event,senderFrame:{...event.senderFrame}},{...event,sender:{}}])await assert.rejects(()=>read(invalid));
+  await assert.rejects(()=>read(event,'extra'));event.senderFrame.url=origin+'/cover-letters/';await assert.rejects(()=>read(event));assert.equal(reads,before);
+  event.senderFrame.url=origin+'/jobs/';await assert.rejects(()=>handlers.get('jobis:automation:connect')(event));
+  owner='2';assert.equal(await read(event),null);stale=true;await assert.rejects(()=>read(event));stop();assert.equal(handlers.size,0);
+});
 test("허용된 앱 최상위 화면의 인자 없는 요청만 허용", () => {
   const {window, event} = fixture();
   assert.doesNotThrow(() => assertAutomationCaller(event, window, origin, []));
@@ -23,7 +40,7 @@ test("같은 출처라도 iframe·다른 창·추가 인자는 거부", () => {
 });
 test("내부 자격과 세션은 공개 상태에서 제외", () => {
   const result = publicAutomationState({status: () => ({state: "ready", credential: "secret", storageState: {cookies: ["private"]}})});
-  assert.deepEqual(Object.keys(result), ["state", "message", "connectionCode", "ownerId", "lastJob"]);
+  assert.deepEqual(Object.keys(result), ["state", "message", "connectionCode", "ownerId", "lastJob", "deviceId"]);
   assert.equal(JSON.stringify(result).includes("secret"), false);
 });
 test("기기 연결은 서버 로그인 확인 뒤에만 실행하고 종료 시 처리기 해제", async () => {
@@ -72,11 +89,11 @@ test('중단 복구는 로그인한 앱의 중앙 작업만 넘기며 외부 프
 });
 
 test('범용 미저장 재개는 같은 앱의 중앙 작업만 받고 임의 값·외부 프레임은 거부한다',async()=>{
- const {window,event}=fixture(),handlers=new Map(),id='11111111-1111-4111-8111-111111111111';let loggedIn=false,reads=0,resumes=0;
+ const {window,event}=fixture(),handlers=new Map(),id='11111111-1111-4111-8111-111111111111';let loggedIn=false,reads=0,resumes=0,closes=0;
  const job={id,ownerId:'1',state:'needs_review',executionMode:'generic-action.v1'};
  const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
   getAgent:()=>({status:()=>({state:'paused_unsaved'}),readGenericPause:async value=>{assert.equal(value,job);reads++;return{available:true};},
-   resumeGenericInput:async value=>{assert.equal(value,job);resumes++;}}),
+   resumeGenericInput:async value=>{assert.equal(value,job);resumes++;},closeGenericPause:async value=>{assert.equal(value,job);closes++;return{closed:true};}}),
   requireLogin:async()=>{if(!loggedIn)throw Error('LOGIN_REQUIRED');},readInputJob:async key=>{assert.equal(key,id);return job;}});
  const read=handlers.get('jobis:automation:generic-pause'),resume=handlers.get('jobis:automation:resume-generic');
  await assert.rejects(()=>resume(event,id),/LOGIN_REQUIRED/);loggedIn=true;
@@ -84,6 +101,20 @@ test('범용 미저장 재개는 같은 앱의 중앙 작업만 받고 임의 �
  await assert.rejects(()=>read({...event,senderFrame:{...event.senderFrame}},id));
  assert.deepEqual(await read(event,id),{available:true});assert.equal(reads,1);assert.equal(resumes,0);
  assert.equal((await resume(event,id)).state,'paused_unsaved');assert.equal(resumes,1);
+ // 닫은 지원의 보관 화면 닫기도 같은 검사를 거친다.
+ const closeHeld=handlers.get('jobis:automation:close-generic');
+ for(const args of [[],['file:///private'],[id,{replay:true}]])await assert.rejects(()=>closeHeld(event,...args));
+ assert.equal((await closeHeld(event,id)).state,'paused_unsaved');assert.equal(closes,1);
+ // 닫기 단추가 있는 지원중 화면에서는 닫기와 상태 조회만 받고, 재개 같은 다른 요청은 받지 않는다.
+ event.senderFrame.url=origin+'/today/in-progress/';
+ assert.equal((await closeHeld(event,id)).state,'paused_unsaved');assert.equal(closes,2);
+ await assert.rejects(()=>resume(event,id),/PC_IPC_REJECTED/);await assert.rejects(()=>read(event,id),/PC_IPC_REJECTED/);
+ const status=handlers.get('jobis:automation:status');
+ assert.equal((await status(event)).state,'paused_unsaved');
+ // 작업을 시작하는 화면은 상태만 조회할 수 있다.
+ event.senderFrame.url=origin+'/apply-run/';
+ assert.equal((await status(event)).state,'paused_unsaved');await assert.rejects(()=>closeHeld(event,id),/PC_IPC_REJECTED/);
+ event.senderFrame.url=origin+'/jobs/';await assert.rejects(async()=>status(event),/PC_IPC_REJECTED/);
  stop();assert.equal(handlers.size,0);
 });
 

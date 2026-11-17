@@ -1,0 +1,222 @@
+[
+  {
+    "branch": "bugfix/S15P31B103-409-develop-cicd",
+    "sha": "2b39c20abccef35832a0367cb73846447110b63a",
+    "remoteSha": "2b39c20abccef35832a0367cb73846447110b63a",
+    "mrs": [
+      339
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-396-sync-latest-log",
+    "sha": "07f0e618063e8660844d4b888875f219e72a0b3c",
+    "remoteSha": "07f0e618063e8660844d4b888875f219e72a0b3c",
+    "mrs": [
+      326
+    ],
+    "states": [
+      "closed"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-397-ci-failure-analysis",
+    "sha": "0837c91e0e69b51153e5056980f2d13bd0e4e3ba",
+    "remoteSha": "0837c91e0e69b51153e5056980f2d13bd0e4e3ba",
+    "mrs": [
+      327
+    ],
+    "states": [
+      "closed"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-398-ci-retention",
+    "sha": "6d1a721f0ed8b9f8dc6896e92fedfa079bbfb48b",
+    "remoteSha": null,
+    "mrs": [
+      328
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-398-ci-retention-verification",
+    "sha": "b38d7ced7b2e5fb427b003b3cd458fe8ce7ad1d7",
+    "remoteSha": "b38d7ced7b2e5fb427b003b3cd458fe8ce7ad1d7",
+    "mrs": [
+      329
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-400-greeting-manual-login",
+    "sha": "478b971087a04ba9f6f380643e28a5cbd5195e0c",
+    "remoteSha": null,
+    "mrs": [
+      332
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-402-application-progress",
+    "sha": "aee3c5977e83500b327d113d541c3c48732e8cd2",
+    "remoteSha": null,
+    "mrs": [
+      334
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-405-production-promotion",
+    "sha": "f8618f707210ad224aced5376a3b84a1b361e3ae",
+    "remoteSha": "f8618f707210ad224aced5376a3b84a1b361e3ae",
+    "mrs": [
+      337
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-409-cicd-speed-analysis",
+    "sha": "ed69a058eb5b7eec2e76dba3361a8fbd3074a865",
+    "remoteSha": "ed69a058eb5b7eec2e76dba3361a8fbd3074a865",
+    "mrs": [
+      null
+    ],
+    "states": [
+      null
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-411-remaining-mr-integration",
+    "sha": "0d5ebb0197890e51ba7fba8819be0fc7926721e3",
+    "remoteSha": "0d5ebb0197890e51ba7fba8819be0fc7926721e3",
+    "mrs": [
+      342
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-413-cicd-cache",
+    "sha": "2ccbd04398d72a606dcadc2f6b234d1bd5955424",
+    "remoteSha": "2ccbd04398d72a606dcadc2f6b234d1bd5955424",
+    "mrs": [
+      341
+    ],
+    "states": [
+      "closed"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-416-cicd-four-improvements",
+    "sha": "5e6a24620635ad9254f1a52f0303e046b2950ea1",
+    "remoteSha": null,
+    "mrs": [
+      343
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/S15P31B103-426-cicd-merge-verification",
+    "sha": "3f02227df57795574e5b7595f3347d5adf852bf3",
+    "remoteSha": "3f02227df57795574e5b7595f3347d5adf852bf3",
+    "mrs": [
+      null
+    ],
+    "states": [
+      null
+    ]
+  },
+  {
+    "branch": "feature/posting-form-8b-local",
+    "sha": "6b048a60d0aa88110b01c30e4221241fe434141d",
+    "remoteSha": null,
+    "mrs": [
+      null
+    ],
+    "states": [
+      null
+    ]
+  },
+  {
+    "branch": "feature/posting-gpu-rollout-final",
+    "sha": "c36e60a32f9db1b89c69320cee10878f4b35bb21",
+    "remoteSha": null,
+    "mrs": [
+      null
+    ],
+    "states": [
+      null
+    ]
+  },
+  {
+    "branch": "feature/posting-gpu-rollout-results",
+    "sha": "25c6e75420d1aa1b6da449c77e90be34f2c35c82",
+    "remoteSha": null,
+    "mrs": [
+      153
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/posting-gpu-v4-rollout",
+    "sha": "3d5028d2fb7c2fa384c58cc4cfb1331e050ac589",
+    "remoteSha": null,
+    "mrs": [
+      152
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/posting-qwen-local-validation",
+    "sha": "5546796b06f39fa2ae85fa2a753b442b59759852",
+    "remoteSha": "5546796b06f39fa2ae85fa2a753b442b59759852",
+    "mrs": [
+      null
+    ],
+    "states": [
+      null
+    ]
+  },
+  {
+    "branch": "feature/posting-work-conditions",
+    "sha": "9fba996089e328543942c617824c46c4c7c6ae43",
+    "remoteSha": "9fba996089e328543942c617824c46c4c7c6ae43",
+    "mrs": [
+      146
+    ],
+    "states": [
+      "merged"
+    ]
+  },
+  {
+    "branch": "feature/sync-latest-20261112",
+    "sha": "c64834a1c36427b75a50226053856fee12b8b148",
+    "remoteSha": null,
+    "mrs": [
+      null
+    ],
+    "states": [
+      null
+    ]
+  }
+]

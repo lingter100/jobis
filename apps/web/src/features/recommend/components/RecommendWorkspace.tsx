@@ -23,9 +23,13 @@ import {
   type RecommendProfile,
   type RecommendResult,
 } from "@/features/recommend/api";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 
 /** 희망 조건·기술은 이 브라우저에만 저장한다 (서버 저장은 개인 자료 표 구현 뒤, ADR-0063) */
 const STORAGE_KEY = "jobis.recommend.v1";
+/** 고른 조건은 계정마다 따로 둔다. 같은 브라우저에서 다른 계정으로 로그인해도 앞사람의 조건이 보이지 않는다. */
+const GUEST = "guest";
+const storageKey = (owner: string) => (owner === GUEST ? STORAGE_KEY : `${STORAGE_KEY}:${owner}`);
 const EMPTY: RecommendConditions = {
   categories: [],
   employmentTypes: [],
@@ -35,18 +39,18 @@ const EMPTY: RecommendConditions = {
 
 type Saved = { conditions: RecommendConditions; skills: string[]; useExperiences: boolean };
 
-function loadSaved(): Saved | null {
+function loadSaved(owner: string): Saved | null {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey(owner));
     return raw ? (JSON.parse(raw) as Saved) : null;
   } catch {
     return null;
   }
 }
 
-function save(value: Saved) {
+function save(owner: string, value: Saved) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    window.localStorage.setItem(storageKey(owner), JSON.stringify(value));
   } catch {
     // 저장소를 쓸 수 없어도 추천은 동작한다
   }
@@ -118,7 +122,15 @@ function shown(result: RecommendResult, items: RecommendedPosting[]): RecommendR
 }
 
 export function RecommendWorkspace() {
-  const [saved] = useState(loadSaved);
+  const auth = useAuth();
+  // 누구의 조건을 불러올지 정해진 뒤에 그린다. 계정이 바뀌면 화면 상태도 새로 시작한다.
+  if (auth.status === "loading") return <div className="flex-1" aria-busy="true" />;
+  const owner = auth.status === "authenticated" && auth.user ? String(auth.user.id) : GUEST;
+  return <Workspace key={owner} owner={owner} />;
+}
+
+function Workspace({ owner }: { owner: string }) {
+  const [saved] = useState(() => loadSaved(owner));
   const [conditions, setConditions] = useState<RecommendConditions>({
     ...EMPTY,
     ...saved?.conditions,
@@ -175,7 +187,7 @@ export function RecommendWorkspace() {
   ) {
     setState("loading");
     setError("");
-    save({ conditions: nextConditions, skills: nextSkills, useExperiences });
+    save(owner, { conditions: nextConditions, skills: nextSkills, useExperiences });
     const chosen = useExperiences && experiences ? experiences : [];
     const profile = {
       skills: Array.from(new Set([...nextSkills, ...chosen.flatMap((e) => e.skills)])).slice(0, 50),
@@ -296,7 +308,7 @@ export function RecommendWorkspace() {
     setState("idle");
     setError("");
     setPanel(null);
-    save({ conditions: EMPTY, skills: [], useExperiences });
+    save(owner, { conditions: EMPTY, skills: [], useExperiences });
   };
   const open = GROUPS.find((group) => group.key === panel);
 

@@ -1,0 +1,18 @@
+S15P31B103-425 / MR349 develop merge integration
+User authorization: commit/push/merge requested; develop automatic deployment result to be verified; no master scope.
+Target before integration: 8fd2af28f875318055fa6ee973298b0588f6bb3c
+Integrated commit: 31ee1ebb349d8bc7ccb1d7ed947b4ce333d15157
+Conflicts: 5 files; retained target PC naming/status and source current-device ownership/manual choice/retry/accordion behavior.
+Web dynamic regression: 32 pass / 0 fail.
+Navigation regression: 1 pass / 0 fail.
+Desktop authentication/session/IPC/owner regression: 85 pass / 0 fail.
+Static app desktop/mobile regression: 1 pass / 0 fail.
+Final unique test total: 119 pass / 0 fail / 0 skip.
+Web + desktop TypeScript, desktop bundle, web ESLint (5 files), progress formatting, 8 document links, diff checks: pass.
+Initial git stage and ESLint cwd errors: corrected cwd, rerun successful.
+Static initial failure: missing existing AI API build setting, start button timeout.
+Static subsequent failure: removed mobile menu-toggle expectation, updated to visible current menu and passed.
+Next build notification failures: identical-command retry completed 61 pages; dependencies and warning settings unchanged.
+No new employer application job, credentials, CAPTCHA solution or employer submission performed during merge preparation.
+Naver CAPTCHA: baseline records only; implementation and success unverified.
+Pre-merge develop deploy301 and post-deploy6: SUCCESS for prior target revision, not evidence for MR349.

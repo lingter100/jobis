@@ -8,22 +8,24 @@ export type PostingQuery = {
   page: number;
 };
 
-/** 주소를 공유하거나 다시 열어도 허용된 검색 조건만 복원한다. */
-export function parsePostingQuery(params: Pick<URLSearchParams, "get">): PostingQuery {
-  const pick = (key: string, values: readonly string[]) => {
-    const value = params.get(key) ?? "";
-    return values.includes(value) ? value : "";
+/** 주소를 공유하거나 다시 열어도 허용된 검색 조건만 복원한다. 필터는 같은 이름을 되풀이해 여러 값을 싣는다. */
+export function parsePostingQuery(params: Pick<URLSearchParams, "get" | "getAll">): PostingQuery {
+  // 선택한 순서와 관계없이 같은 조건이 같은 주소가 되도록 정해진 순서로 정리한다.
+  const picks = (key: string, values: readonly string[]) => {
+    const wanted = new Set(params.getAll(key));
+    return values.filter((value) => wanted.has(value));
   };
+  const sort = params.get("sort") ?? "";
   const page = Number(params.get("page") ?? "1");
   return {
     keyword: (params.get("q") ?? "").trim().slice(0, 100),
     filters: {
-      category: pick("category", JOB_CATEGORIES),
-      companyType: pick("companyType", COMPANY_TYPES),
-      employmentType: pick("employmentType", EMPLOYMENT_TYPES),
+      categories: picks("category", JOB_CATEGORIES),
+      companyTypes: picks("companyType", COMPANY_TYPES),
+      employmentTypes: picks("employmentType", EMPLOYMENT_TYPES),
       excludeClosed: params.get("closed") !== "1",
     },
-    sort: (pick("sort", ["latest", "deadline", "company"]) || "latest") as PostingSort,
+    sort: (["latest", "deadline", "company"].includes(sort) ? sort : "deadline") as PostingSort,
     page: Number.isSafeInteger(page) && page >= 1 && page <= 100000 ? page : 1,
   };
 }
@@ -31,11 +33,11 @@ export function parsePostingQuery(params: Pick<URLSearchParams, "get">): Posting
 export function postingSearchHref(query: PostingQuery): string {
   const params = new URLSearchParams();
   if (query.keyword.trim()) params.set("q", query.keyword.trim().slice(0, 100));
-  if (query.filters.category) params.set("category", query.filters.category);
-  if (query.filters.companyType) params.set("companyType", query.filters.companyType);
-  if (query.filters.employmentType) params.set("employmentType", query.filters.employmentType);
+  query.filters.categories.forEach((value) => params.append("category", value));
+  query.filters.companyTypes.forEach((value) => params.append("companyType", value));
+  query.filters.employmentTypes.forEach((value) => params.append("employmentType", value));
   if (!query.filters.excludeClosed) params.set("closed", "1");
-  if (query.sort !== "latest") params.set("sort", query.sort);
+  if (query.sort !== "deadline") params.set("sort", query.sort);
   if (query.page > 1) params.set("page", String(query.page));
   return `/jobs/${params.size ? `?${params.toString()}` : ""}`;
 }

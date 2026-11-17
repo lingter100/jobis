@@ -373,12 +373,18 @@ public class WebActionProgramService {
           .stream().anyMatch(ref->ref.endsWith(":militaryStatus"));
       if(serviceType!=null&&statusUsed){resolveRecord=WebActionSourceGroups.recordRef(serviceType);fieldHint=new WebActionSourceInput.FieldHint(null,"기본정보","militaryServiceType");}
     }
+    // 같은 화면에 성 칸이 따로 있으면 이름 칸은 성을 뺀 이름이다. PC는 채워서 확인이 끝난 칸을 다음 관찰에서 빼므로,
+    // 지금 관찰만 보면 성 칸을 먼저 채운 뒤에는 성 칸이 없는 화면으로 보여 이름 칸에 성명 전체가 들어갔다(2026-11-17 토스: 성 '김', 이름 '김시연').
+    // 이 작업에서 이미 성(영문 성) 자료를 넣은 기록이 있으면 성 칸이 있는 화면으로 본다.
+    var pageNameParts=new HashSet<String>(observation.elements().stream().map(WebActionMaterialResolver::pageNamePart).filter(Objects::nonNull).toList());
+    for(String ref:work.jdbc.queryForList("SELECT material_ref FROM automation_action_lease WHERE program_id=? AND material_ref IS NOT NULL",String.class,program.id)) {
+      if(ref.endsWith(":lastName"))pageNameParts.add(WebActionMaterialResolver.SURNAME);
+      if(ref.endsWith(":englishLastName"))pageNameParts.add(WebActionMaterialResolver.ENGLISH_SURNAME);
+    }
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
-    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),resolveRecord,fieldHint,
-        observation.elements().stream().map(WebActionMaterialResolver::pageNamePart).filter(Objects::nonNull)
-            .collect(java.util.stream.Collectors.toSet()),modelTrace));
+    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),resolveRecord,fieldHint,pageNameParts,modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
       require(lease.get("material_ref") instanceof String,409,"WEB_ACTION_MATERIAL_CHANGED");
       selected=bindings(lease).stream().map(ref->{var material=chosen(preview,(String)ref.get("materialRef"));require(sourceHash(material).equals(ref.get("sourceSha256")),409,"MATERIAL_PREVIEW_CHANGED");return material;}).toList();}
@@ -560,7 +566,8 @@ public class WebActionProgramService {
         if(operation.equals("upload"))validateFiles(element,materials);
       } else require(prior.isEmpty()&&plan.get("materialRef")==null&&plan.get("sourceSha256")==null,409,"WEB_ACTION_LEASE_ALREADY_ISSUED");
       require(suggestions.bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash()).equals(observation),409,"WEB_ACTION_OBSERVATION_CHANGED");
-      Instant expires=now().plusSeconds(45);if(expires.isAfter(program.expires))expires=program.expires;
+      // 한 동작의 실행권 유효 시간. 달력에서 여러 해를 넘기거나 주소 검색 결과를 기다리는 동작은 45초를 넘길 수 있어, 넣는 도중 만료로 작업이 끝났다.
+      Instant expires=now().plusSeconds(120);if(expires.isAfter(program.expires))expires=program.expires;
       require(sourceScope==null||needsMaterial,422,"WEB_ACTION_SOURCE_BINDING_INVALID");
       var metadata=prior.isEmpty()?new LinkedHashMap<String,Object>():grantMetadata(prior.getFirst());
       if(sourceScope!=null){metadata.put("requests",List.of());metadata.put("sourceScopeKey",sourceScope);metadata.put("sourceRecordRef",selectedRecord);}

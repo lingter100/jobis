@@ -137,7 +137,15 @@
 | [TS-0112](troubleshooting/0112-generic-run-ends-early.md) | 자동 입력이 칸을 남기고 중간에 끝나는 문제 | desktop | 진행 중 |
 | [TS-0113](troubleshooting/0113-asked-despite-saved-value.md) | 저장 값이 있는 칸을 묻고 다른 묶음에 값이 들어가는 문제 | desktop | 해결 |
 | [TS-0114](troubleshooting/0114-ci-desktop-enospc-recurrence.md) | 개발 배포 후 Windows 앱 패키징의 저장 공간 부족 재발 | infra | 해결 |
+| [TS-0115](troubleshooting/0115-public-app-local-web-input-stop.md) | 공개 앱 갱신과 로컬 웹 지원 실행 중단 | desktop | 미해결 |
 | [TS-0116](troubleshooting/0116-greeting-manual-login-blocked.md) | 그리팅 공식 로그인 API 출처 누락 | desktop | 완료 |
+| [TS-0117](troubleshooting/0117-production-career-promotion-blocked.md) | 이력 첨부가 있는 개발 DB의 운영 승격 차단 | infra | 해결 |
+| [TS-0119](troubleshooting/0119-cicd-membership-fixture-target.md) | CI 멤버십 AI 합성 응답 목표 분량 불일치 | api | 완료 |
+| [TS-0120](troubleshooting/0120-progress-close-double-click.md) | 지원 종료 연속 클릭 중복 요청 | web | 완료 |
+| [TS-0121](troubleshooting/0121-local-preview-window-hidden.md) | 격리 로컬 시험 앱 첫 창 숨김과 API 일시 장애 | desktop | 해결 |
+| [TS-0122](troubleshooting/0122-application-entry-read-retry.md) | 지원 시작 후 빈 양식 중단과 재시도 경로 누락 | web·desktop | 진행 중 |
+| [TS-0123](troubleshooting/0123-hanwha-login-session-loss.md) | 한화인 소셜 이동 차단과 API 인증 쿠키 유실 | desktop | 해결·실계정 후속 미검증 |
+| [TS-0124](troubleshooting/0124-naver-manual-captcha.md) | 네이버 수동 인증의 CAPTCHA 통신 차단 | desktop | 진행 중 |
 
 ## 실험
 
@@ -321,3 +329,15 @@
 | [EXP-0186](experiments/0186-in-progress-monitor-regression.md) | 지원중 기본 진입과 기업별 진행 조회 회귀 | web | 완료 |
 | [EXP-0187](experiments/0187-cover-letter-gpt-6-1-sol.md) | 자소서 GPT-6.1 Sol Responses 전환 검증 | ai | 완료 |
 | [EXP-0188](experiments/0188-cover-letter-requirement-selection.md) | 자소서 AI 공고 항목·경험 선택 지시·목표 분량 95%와 1차 계약 충족 | ai | 계획 |
+| [EXP-0189 · jobs-start-progress](experiments/0189-jobs-start-progress-regression.md) | 공고 자동지원 시작과 지원중 연결 회귀 검증 | web | 완료 |
+| [EXP-0189 · database-career-promotion](experiments/0189-database-career-promotion.md) | 개발 DB와 암호화 첨부의 운영 전체 이관 검증 | infra | 완료 |
+| [EXP-0189 · cicd-web-cache](experiments/0189-cicd-web-cache-and-docs-skip.md) | CI 웹 SHA 계층 분리와 문서 변경 배포 생략 | infra | 완료 |
+| [EXP-0190](experiments/0190-cicd-four-improvements.md) | CI CD 네 가지 개선의 격리 검증 | infra | 완료 |
+| [EXP-0191](experiments/0191-start-progress-develop-integration.md) | 지원 시작과 최신 develop 통합 회귀 검증 | web | 완료 |
+| [EXP-0192](experiments/0192-application-progress-accordion.md) | 지원중 7단계 펼침 화면 회귀 검증 | web | 완료 |
+| [EXP-0193](experiments/0193-local-preview-launch-recovery.md) | 로컬 시험 앱 단일 실행과 개발 API 연결 복구 | desktop | 완료 |
+| [EXP-0194](experiments/0194-live-start-progress-flow.md) | 실제 개발 API로 지원 시작과 중단 후속 흐름 재현 | web·desktop | 진행 중 |
+| [EXP-0195](experiments/0195-current-app-device-selection.md) | 현재 PC 앱 우선 선택과 기기 소유권 검증 | web·desktop | 완료 |
+| [EXP-0196](experiments/0196-hanwha-login-context.md) | 한화인 로그인 팝업과 인증 세션 복귀 검증 | desktop | 완료·실계정 후속 미검증 |
+| [EXP-0197](experiments/0197-hanwha-naver-captcha.md) | 한화인 네이버 수동 보안 확인 통신 검증 | desktop | 기준선 확인·수정 미실행 |
+| [EXP-0198](experiments/0198-closed-position-exclusion-and-relay-fail-fast.md) | 마감 직무 추천 제외와 작업자 없는 중계 즉시 실패 전후 비교 | ai | 완료 |

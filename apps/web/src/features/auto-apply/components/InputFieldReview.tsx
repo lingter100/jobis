@@ -16,6 +16,7 @@ import {
   type MaterialSuggestions,
   type InputTargetSummary,
 } from "../input-review";
+import { formatTime } from "@/lib/date";
 
 type ApprovalRequest = {
   id: string;
@@ -579,8 +580,7 @@ export function InputFieldReview({
               className="mt-1 flex min-h-[34px] items-center justify-between gap-3 text-[13px]"
             >
               <span>
-                {grant.approval.bindings.length}개 칸 ·{" "}
-                {new Date(grant.expiresAt).toLocaleTimeString("ko-KR")}까지
+                {grant.approval.bindings.length}개 칸 · {formatTime(grant.expiresAt)}까지
               </span>
               <button
                 type="button"

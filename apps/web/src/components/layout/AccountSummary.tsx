@@ -39,7 +39,7 @@ export function AccountSummary({
           >
             <Star aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
             <span>
-              <span className="block text-base text-[#333]">즐겨찾기한 공고</span>
+              <span className="block text-base text-[#333]">관심 공고</span>
               <span className="block text-sm text-[#777]">저장한 공고를 모아 보세요</span>
             </span>
           </Link>

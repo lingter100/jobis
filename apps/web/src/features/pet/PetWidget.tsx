@@ -133,8 +133,10 @@ function useScene(): Scene {
   const signedIn = auth.status === "authenticated";
   // 본 창의 자동 지원이 쓰는 진행 신호. 있으면 무엇보다 먼저 보여 준다 (지금 사용자가 지켜보는 일이므로).
   const [run, setRun] = useState<RunSignal | null>(null);
+  // 다른 계정이 남긴 신호(회사·직무 이름)는 읽지 않는다.
+  const runOwner = signedIn && auth.user ? String(auth.user.id) : "";
   useEffect(() => {
-    const sync = () => setRun(readRun());
+    const sync = () => setRun(readRun(runOwner));
     sync();
     const stop = subscribeRun(sync);
     const timer = setInterval(sync, 3000); // 오래된 신호를 치운다
@@ -142,7 +144,7 @@ function useScene(): Scene {
       stop();
       clearInterval(timer);
     };
-  }, []);
+  }, [runOwner]);
   // PC 앱이 알려 주는 확인 필요 칸(자료가 불확실해 건너뛴 칸). 있으면 가장 먼저 말한다.
   const [needs, setNeeds] = useState<NeedsInputSummary | null>(null);
   useEffect(() => window.jobisPet?.onNeedsInput((value) => setNeeds(value)), []);
@@ -207,8 +209,7 @@ function useScene(): Scene {
     const timer = setTimeout(() => setWatch(null), 60000);
     return () => clearTimeout(timer);
   }, [endedId]);
-  const top =
-    running ?? (signedIn && endedId ? jobs.find((job) => job.id === endedId) : undefined);
+  const top = running ?? (signedIn && endedId ? jobs.find((job) => job.id === endedId) : undefined);
   // 말풍선에 회사 이름을 쓰려고 그 공고 하나만 읽는다 (전체 공고 목록은 이 작은 창에서 받지 않는다).
   const posting = useJobPosting(top?.postingId ?? null);
 
@@ -264,10 +265,87 @@ export function PetWidget() {
   const scene = useScene();
   const pet = usePetWindow();
   const prefs = usePetPrefs();
+  const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [motion, setMotion] = useState<Motion>(scene.motion);
   const [blink, setBlink] = useState(false);
   const mini = pet.state?.mode === "mini";
+  const petDrag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const movedPet = useRef(false);
+
+  useEffect(() => {
+    const container = root.current;
+    const bridge = window.jobisDesktop?.pet;
+    if (!container || !bridge?.setInset) return;
+    const children = [...container.children];
+    if (!children.length) return;
+    const report = () => {
+      const bounds = children.map((child) => child.getBoundingClientRect());
+      const left = Math.max(0, Math.floor(Math.min(...bounds.map((item) => item.left))) - 8);
+      const tops = bounds.map((item, index) => {
+        const child = children[index];
+        const plainPetRow = child.matches(".pet-row") && !child.querySelector(".pet-mark");
+        return item.top + (plainPetRow ? 10 : 0);
+      });
+      const top = Math.max(0, Math.floor(Math.min(...tops)) - 2);
+      void bridge.setInset?.({ left, top }).catch(() => undefined);
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(container);
+    children.forEach((child) => observer.observe(child));
+    report();
+    return () => observer.disconnect();
+  }, [mini, pet.ready, scene.needs, scene.say, prefs.bubble, motion]);
+
+  useEffect(() => {
+    const container = root.current;
+    const bridge = window.jobisDesktop?.pet;
+    if (!container || !bridge?.setInteractive) return;
+    let interactive: boolean | undefined;
+    const setInteractive = (next: boolean) => {
+      if (next === interactive) return;
+      interactive = next;
+      void bridge.setInteractive?.(next).catch(() => undefined);
+    };
+    const row = container.querySelector(".pet-row");
+    const onMove = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const hit = target?.closest(
+        ".pet-bubble, .pet-tools button, .pet-grip, .pet-dot, .pet-stage svg *, .pet-mini-acorn svg *",
+      );
+      if (row) {
+        const bounds = row.getBoundingClientRect();
+        const inside =
+          event.clientX >= bounds.left &&
+          event.clientX < bounds.right &&
+          event.clientY >= bounds.top &&
+          event.clientY < bounds.bottom;
+        row.toggleAttribute(
+          "data-tools-open",
+          Boolean((hit && row.contains(hit)) || (inside && row.hasAttribute("data-tools-open"))),
+        );
+      }
+      setInteractive(Boolean(hit || petDrag.current));
+    };
+    const onLeave = () => {
+      row?.removeAttribute("data-tools-open");
+      setInteractive(Boolean(petDrag.current));
+    };
+    window.addEventListener("mousemove", onMove);
+    document.documentElement.addEventListener("mouseleave", onLeave);
+    setInteractive(false);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      document.documentElement.removeEventListener("mouseleave", onLeave);
+      void bridge.setInteractive?.(true).catch(() => undefined);
+    };
+  }, [mini, pet.ready]);
 
   // 상태가 바뀌면 한 번 튀어 오른 뒤 새 움직임으로 넘어간다.
   const previous = useRef(scene.motion);
@@ -338,15 +416,61 @@ export function PetWidget() {
   const miniNote = scene.needs
     ? "확인이 필요한 항목이 있어요"
     : scene.say && `${scene.say.title} · ${scene.say.text}`;
+  const bridge = window.jobisDesktop?.pet;
+  const moveWindow = bridge?.movePet ?? (mini ? bridge?.moveMini : undefined);
+  const dragHandlers = {
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      movedPet.current = false;
+      if (!moveWindow) return;
+      petDrag.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.screenX,
+        startY: event.screenY,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+      const drag = petDrag.current;
+      if (!drag || drag.id !== event.pointerId) return;
+      if (
+        !movedPet.current &&
+        Math.hypot(event.screenX - drag.startX, event.screenY - drag.startY) < 5
+      )
+        return;
+      movedPet.current = true;
+      void moveWindow?.({ x: drag.x, y: drag.y }).catch(() => undefined);
+    },
+    onLostPointerCapture: (event: React.PointerEvent<HTMLElement>) => {
+      if (petDrag.current?.id !== event.pointerId) return;
+      petDrag.current = null;
+      if (movedPet.current) {
+        void moveWindow?.(null).catch(() => undefined);
+      }
+    },
+  };
   if (mini)
     return (
-      <div className="pet-root pet-root-mini">
-        <div className="pet-grip" title="끌어서 옮기기" aria-hidden />
+      <div
+        ref={root}
+        className={
+          bridge?.setInteractive ? "pet-root pet-root-mini pet-hit-test" : "pet-root pet-root-mini"
+        }
+      >
+        <div className="pet-grip" title="끌어서 옮기기" aria-hidden {...dragHandlers} />
         <button
           type="button"
           className="pet-mini"
-          onClick={() => setMode("full")}
-          title={miniNote ? `${miniNote} · 눌러서 펴기` : "비스람쥐 펴기"}
+          draggable={false}
+          {...dragHandlers}
+          onClick={(event) => {
+            if (event.detail === 0 || !movedPet.current) setMode("full");
+          }}
+          title={
+            miniNote ? `${miniNote} · 눌러서 펴기, 끌어서 옮기기` : "눌러서 펴기, 끌어서 옮기기"
+          }
           aria-label={miniNote ? `${miniNote}. 비스람쥐 펴기` : "비스람쥐 펴기"}
         >
           <span
@@ -361,7 +485,7 @@ export function PetWidget() {
     );
 
   return (
-    <div className="pet-root">
+    <div ref={root} className={bridge?.setInteractive ? "pet-root pet-hit-test" : "pet-root"}>
       {scene.needs ? (
         <PetNeedsInput key={scene.needs.jobId} needs={scene.needs} />
       ) : (
@@ -381,7 +505,7 @@ export function PetWidget() {
           </button>
         )
       )}
-      <div className="pet-row">
+      <div className={moveWindow ? "pet-row pet-row-hover" : "pet-row"}>
         <div className="pet-tools">
           <button type="button" onClick={() => open(`${ROUTES.today}/`)}>
             열기
@@ -396,7 +520,7 @@ export function PetWidget() {
             </button>
           )}
         </div>
-        <div className="pet-stage" title="끌어서 옮기기">
+        <div className="pet-stage" title="끌어서 옮기기" {...dragHandlers}>
           <div
             ref={host}
             className={`st-${motion}`}

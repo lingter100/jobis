@@ -277,6 +277,24 @@ test('검토 기한과 쓰기 권한이 만료돼도 미저장 화면은 보존�
   await pauses.close('app_stopped');
   assert.equal(closed,1);assert.equal(cleaned,1);assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'app_stopped');
 });
+test('사용자가 닫은 지원의 보관 화면만 닫고 다음 작업을 받을 수 있게 한다',async()=>{
+  let closed=0;const entries=new Map(),expiresAt=new Date(Date.now()+60000).toISOString();
+  const device={ownerId:'7',deviceId:randomUUID(),expiresAt},job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'needs_review'};
+  const store={write:async(key,value)=>entries.set(key,structuredClone(value))},pauses=createGenericPausedSessions({store});
+  const row={job,device,program:{expiresAt},journal:{receipts:[]},receipts:[],coverage:{close:async()=>{}},
+    session:{page:{isClosed:()=>false},close:async()=>{closed++;}}};
+  await pauses.retain(row);const assertOwner=async()=>{};
+  // 중앙 상태가 닫힘이 아니거나, 다른 작업·다른 계정이면 보관 화면을 건드리지 않는다.
+  assert.deepEqual(await pauses.discard({device,job,assertOwner}),{closed:false});
+  assert.deepEqual(await pauses.discard({device,job:{...job,id:randomUUID(),state:'cancelled'},assertOwner}),{closed:false});
+  assert.deepEqual(await pauses.discard({device,job:{...job,ownerId:'8',state:'cancelled'},assertOwner}),{closed:false});
+  assert.equal(closed,0);assert.equal(pauses.occupied,true);
+  // 그만두기·지원 완료 표시로 닫힌 작업이면 보관 화면을 닫는다.
+  assert.deepEqual(await pauses.discard({device,job:{...job,state:'submitted'},assertOwner}),{closed:true});
+  assert.equal(closed,1);assert.equal(pauses.occupied,false);
+  assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'closed_by_user');
+  assert.deepEqual(await pauses.discard({device,job:{...job,state:'cancelled'},assertOwner}),{closed:false});
+});
 
 test('선택 전 검색어 ACK는 값 변경으로 오인하지 않고 재개하되 선택 완료로 승격하지 않는다',{timeout:15000},async()=>{
   let writes=0;const server=createServer((request,response)=>{if(request.method!=='GET')writes++;

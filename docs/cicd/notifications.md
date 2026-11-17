@@ -65,3 +65,7 @@
 4. 서버 재설치 후에는 credential을 별도로 복원한다. Jenkinsfile만 복원하면 비밀 값이 자동으로 생성되지 않는다.
 
 관련 결정: [ADR-0017](../adr/0017-mattermost-deployment-notifications.md). 공식 문서: [Incoming Webhook](https://docs.mattermost.com/developers/integrate/webhooks/incoming), [Pipeline 알림 단계](https://www.jenkins.io/doc/pipeline/steps/mattermost/).
+
+## 분리된 후속 검증의 알림 (ADR-0178)
+
+공통 알림·작성자 조회·새 커밋 감시는 `infra/jenkins/pipeline_steps.groovy`를 두 job에서 불러온다. main은 배포 직후 검사·앱 확인 진행 중 알림을 보내고, 별도 후속 job은 실패 때만 다시 알린다. 성공한 EXE 재사용도 앱 확인 완료로 취급한다. 문서 생략과 최신 커밋 인계는 배포 성공으로 꾸며 알리지 않는다. GitLab `jobis/post-deploy`는 pending/running/success/failed/canceled를 따로 표시한다. 상태 API는 기존 gitlab-api 토큰을 고정 API에만 보내고 리디렉션을 거부한다. 보고 실패가 실제 시험 결과를 바꾸지는 않으며 Jenkins 후속 job을 직접 확인한다.

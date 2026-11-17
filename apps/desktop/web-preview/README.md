@@ -26,6 +26,17 @@ node apps/desktop/web-preview/smoke.mjs
 
 ## 실행과 범위
 
+격리된 시험 프로필을 사람이 직접 확인할 때는 `--jobis-local-preview`를 함께 전달한다.
+창이 첫 실행부터 표시되며, 같은 프로필의 로그인·PC 연결 정보를 이어서 사용한다.
+프로필은 임시 폴더 아래 `jobis-native-174-`가 포함된 경로만 허용한다.
+
+```powershell
+& ".\Jobis Web Preview.exe" --jobis-local-preview "--jobis-test-user-data=$env:TEMP\jobis-native-174-local-preview"
+```
+
+이 선택은 API 출처·인증·연결 승인·자동화 권한을 바꾸지 않는다. 인터넷 연결과 개발 API의
+정상 응답이 필요하다. `--jobis-web-smoke`와 Google OAuth 단독 점검은 계속 숨김으로 시작한다.
+
 Google OAuth의 시스템 브라우저 인증과 PC 앱 복귀만 배포 전에 확인하려면 빌드한 exe에
 `--jobis-google-oauth-check`를 전달한다.
 
@@ -50,6 +61,8 @@ Google OAuth의 데스크톱 복귀만 증명하며 Jobis 서버 세션 생성�
 - portable 시험 앱이므로 설치 없이 실행하며, 서명되지 않은 파일에 Windows 경고가 나타날 수 있다.
 - Playwright와 맞는 Windows Chromium을 `resources/automation-browser`에 포함한다. `JOBIS_DESKTOP_BROWSER_DIR`로 이미 준비된 브라우저를 빌드에 재사용할 수 있다. 지정한 폴더에 맞는 revision이 없으면 실패한다. 기본 경로가 비어 있으면 공식 Playwright CLI로 빌드 시 준비한다. 사용자 실행 중에는 다운로드하지 않는다.
 - 기존 별도 연결 앱의 세션을 복사하지 않는다. 새 앱의 보호 저장소를 쓰며, 현재 Jobis 로그인 회원과 연결 회원이 다르거나 로그인 확인이 실패하면 작업을 받지 않는다. 앱을 종료하면 실행기를 중단한다.
+- 공고의 자동 지원 시작과 자동 입력의 기본 PC는 현재 실행한 앱의 본인 연결을 우선하고 `이 PC`로 표시한다. 본인 기기 목록과 일치하는 연결만 사용하며, 직접 고른 다른 PC와 이미 만든 작업·응답을 기다리는 요청의 기기는 유지한다. 웹·구버전 앱은 기존 온라인 한 대 기본 선택을 유지한다.
+- 현재 앱 연결 조회는 로그인한 소유자의 기기 ID·회원 ID만 반환한다. 고정 출처의 허용된 최상위 화면에서만 호출할 수 있으며, 다른 기기나 연결 자격·쿠키를 반환하지 않는다. 현재 앱의 연결이 없거나 확인에 실패하면 다른 PC를 자동 선택하지 않는다.
 - `node build.mjs --unpacked-only`는 압축 전 패키지 실행 검증용이다. exe/latest JSON 공개 게시를 하지 않는다. 기본 빌드는 portable exe를 만든다. `node automation-smoke.mjs --live`는 새 합성 계정으로 실제 개발 API 연결·재시작·로그아웃·해제를 확인하고 그 계정을 정리한다. 채용 사이트 입력·실제 사용자 자료는 사용하지 않는다.
 - `Alt`로 메뉴를 표시하고 `Ctrl+R`로 새로고침한다. 창을 닫으면 앱을 종료한다.
 

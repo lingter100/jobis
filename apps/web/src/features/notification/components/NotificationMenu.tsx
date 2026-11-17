@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 const mobileQuery = "(max-width: 767px)";
 
 const NOTIFICATION_LABELS: Record<NotificationItem["type"], string> = {
-  FAVORITE_DEADLINE: "즐겨찾기 마감 알림",
+  FAVORITE_DEADLINE: "관심 공고 마감 알림",
   INQUIRY_ANSWERED: "문의 답변 알림",
   COMMUNITY_COMMENT: "커뮤니티 댓글 알림",
 };
@@ -273,7 +273,10 @@ function MemberNotifications({ sidebar = false }: { sidebar?: boolean }) {
                       {busy === item.id ? "처리 중…" : item.readAt ? "읽음" : "읽지 않음"}
                     </span>
                   </span>
-                  <span className="mt-1 text-sm font-semibold text-[#1c1d22]">{item.title}</span>
+                  {/* 제목이 위의 종류 이름과 같으면 같은 말이 두 줄로 겹치므로 한 번만 보인다. */}
+                  {item.title !== NOTIFICATION_LABELS[item.type] && (
+                    <span className="mt-1 text-sm font-semibold text-[#1c1d22]">{item.title}</span>
+                  )}
                   <span className="mt-0.5 text-[13px] leading-5 text-[#5c5e68]">
                     {item.message}
                   </span>
@@ -287,7 +290,7 @@ function MemberNotifications({ sidebar = false }: { sidebar?: boolean }) {
               <li className="px-4 py-16 text-center text-[13px] text-[#5c5e68]">
                 아직 받은 알림이 없습니다.
                 <span className="mt-2 block text-xs text-[#8a8c95]">
-                  즐겨찾기한 공고는 마감 3일 전에 알려 드려요.
+                  관심 공고는 마감 3일 전에 알려 드려요.
                   <br />
                   수시·마감 미정 공고는 알림이 없어요.
                 </span>

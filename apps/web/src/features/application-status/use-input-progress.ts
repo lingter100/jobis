@@ -12,6 +12,7 @@ export function useInputProgress(ownerId: string) {
     checkedAt: number | null;
     error: string;
   }>({ jobs: [], checkedAt: null, error: "" });
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -35,6 +36,6 @@ export function useInputProgress(ownerId: string) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [ownerId]);
-  return value;
+  }, [ownerId, reload]);
+  return { ...value, refresh: () => setReload((count) => count + 1) };
 }

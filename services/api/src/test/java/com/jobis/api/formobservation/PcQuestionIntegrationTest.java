@@ -20,6 +20,7 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
     super.setup();
     jdbc.execute("CREATE TABLE IF NOT EXISTS pc_question_device(device_id CHAR(36) PRIMARY KEY,member_id BIGINT,label VARCHAR(64),secret_hash CHAR(64) UNIQUE,code_hash CHAR(64) UNIQUE,source_hash CHAR(64),state VARCHAR(16),pairing_expires_at TIMESTAMP,expires_at TIMESTAMP,last_seen_at TIMESTAMP,created_at TIMESTAMP)");
     jdbc.execute("CREATE TABLE IF NOT EXISTS pc_question_job(job_id CHAR(36) PRIMARY KEY,device_id CHAR(36),application_id CHAR(36),request_id CHAR(36) UNIQUE,application_url VARCHAR(2048),adapter_id VARCHAR(40),include_authenticated BOOLEAN,state VARCHAR(24),generation INT DEFAULT 0,lease_hash CHAR(64),lease_expires_at TIMESTAMP,event_seq BIGINT DEFAULT 0,result_hash CHAR(64),error_code VARCHAR(64),expires_at TIMESTAMP,created_at TIMESTAMP,updated_at TIMESTAMP)");
+    PcDeviceWorkTables.ensure(jdbc);
     jdbc.update("DELETE FROM pc_question_job");jdbc.update("DELETE FROM pc_question_device");
   }
   Map<String,Object> paired(){var d=pc.begin("합성 PC","127.0.0.1");pc.approve(1,(String)d.get("connectionCode"));return d;}
@@ -39,6 +40,19 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
     mvc.perform(post("/api/v1/pc-question-agent/devices/"+id(d)+"/claim").header("Authorization","Bearer "+token(d))).andExpect(status().isOk());
     assertThat(jdbc.queryForObject("SELECT secret_hash FROM pc_question_device WHERE device_id=?",String.class,id(d))).isNotEqualTo(token(d));
     assertThat(FormWorkspaceService.json(pc.list(1))).doesNotContain(token(d));
+  }
+  @Test void ownerRenamesOwnDeviceOnly(){
+    var d=paired();
+    assertThat(pc.rename(1,id(d),"  집 데스크톱 ").get("label")).isEqualTo("집 데스크톱");
+    assertThat(pc.list(1)).extracting(row->row.get("label")).containsExactly("집 데스크톱");
+    // 다른 계정의 PC, 빈 이름, 너무 긴 이름, 제어 문자는 받지 않는다.
+    assertThatThrownBy(()->pc.rename(2,id(d),"남의 PC")).hasMessage("PC_DEVICE_NOT_FOUND");
+    assertThatThrownBy(()->pc.rename(1,id(d),"   ")).hasMessage("PC_DEVICE_LABEL_INVALID");
+    assertThatThrownBy(()->pc.rename(1,id(d),"가".repeat(65))).hasMessage("PC_DEVICE_LABEL_INVALID");
+    assertThatThrownBy(()->pc.rename(1,id(d),"줄\n바꿈")).hasMessage("PC_DEVICE_LABEL_INVALID");
+    assertThat(pc.list(1)).extracting(row->row.get("label")).containsExactly("집 데스크톱");
+    // 연결을 해제한 PC는 이름을 바꿀 수 없다.
+    pc.revoke(1,id(d));assertThatThrownBy(()->pc.rename(1,id(d),"다시")).hasMessage("PC_DEVICE_NOT_FOUND");
   }
   @Test void crossOwnerDeviceAndWorkAreHidden(){
     var d=paired();String app=app();assertThat(pc.list(2)).isEmpty();

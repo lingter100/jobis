@@ -92,7 +92,9 @@ export function MobileRecruitCalendar({
             <strong className="font-semibold text-[#5c5e68]">{prevCount}</strong>건
           </span>
         </button>
-        <p className="text-[16px] font-[650] text-[#1c1d22] tabular-nums">{monthLabel}</p>
+        <p className="text-[16px] font-[650] text-[#1c1d22] tabular-nums">
+          {monthLabel.replace(/^(\d+)\.0?(\d+)$/, "$1년 $2월")}
+        </p>
         <button
           type="button"
           aria-label="다음 달"
@@ -227,7 +229,7 @@ export function MobileRecruitCalendar({
 
 function formatDayTitle(key: string) {
   const date = new Date(`${key}T00:00:00Z`);
-  return `${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일 ${WEEKDAY_NAMES_KO[date.getUTCDay()]}요일`;
+  return `${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일(${WEEKDAY_NAMES_KO[date.getUTCDay()]})`;
 }
 
 type FilterChipProps = {

@@ -262,7 +262,7 @@ Content-Type: application/json;charset=ISO-8859-1
 | 409 | `INVALID_STATE_TRANSITION` | 완료된 요청 취소 등 |
 | 413 | `PAYLOAD_TOO_LARGE` | 요청·결과 2MB, receipt 16KB 초과(125번 제한과 같은 값 제안) |
 
-동일 재전송은 오류가 아니라 `200` + `duplicate=true`다. 공통 `DataIntegrityViolationException` 처리(현재 모든 표에서 `ACCOUNT_CONFLICT` 메시지)를 추출 패키지에서 쓰지 않도록 전용 처리기를 둔다.
+동일 재전송은 오류가 아니라 `200` + `duplicate=true`다. 공통 `DataIntegrityViolationException` 처리(계정 경로는 `ACCOUNT_CONFLICT`, 그 밖은 `DATA_CONFLICT`)를 추출 패키지에서 쓰지 않도록 전용 처리기를 둔다.
 
 ### 4.3 기록 보관(권장안)
 

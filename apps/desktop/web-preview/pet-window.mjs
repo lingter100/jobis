@@ -71,6 +71,15 @@ export function petBounds(size, anchor, workAreas) {
   };
 }
 
+/** 작업 표시줄을 제외한 화면 안으로 창의 위치를 제한한다. */
+export function clampPetBounds(bounds, area, inset = { left: 0, top: 0 }) {
+  return {
+    ...bounds,
+    x: clamp(bounds.x, area.x - inset.left, area.x + area.width - bounds.width),
+    y: clamp(bounds.y, area.y - inset.top, area.y + area.height - bounds.height),
+  };
+}
+
 /**
  * @param {{ window: import("electron").BrowserWindow, file: string,
  *   workAreas: () => { x: number, y: number, width: number, height: number }[],
