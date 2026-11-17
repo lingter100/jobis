@@ -244,3 +244,68 @@ def test_list_uses_categories_fixed_by_recommender(tmp_path, monkeypatch):
     body = client.post("/api/v1/job-postings/recommendations", json={"conditions": {"categories": ["전문·특수직"]}}).json()
     assert body["total"] == 1 and body["counts"]["recategorized"] == 1
     assert category() == "전문·특수직"                       # 목록도 추천과 같은 분야
+
+
+CLOSED = {"applicationResolution": {"version": 2, "status": "closed", "checkedAt": 1.0}}
+AVAILABILITY_POSTINGS = [  # (source_id, 제목, 회사, 마감일, 원본 데이터)
+    ("1", "백엔드 개발자", "가사", "2099-10-30", CLOSED),                # 하나뿐인 직무가 마감 확인 → 공고째 빠진다
+    ("2", "프론트엔드 개발자", "나사", "2099-10-30", None),              # 같은 회사 묶음의 열린 직무
+    ("3", "데이터 분석가", "나사", "2099-10-30", CLOSED),                # 같은 묶음의 마감 확인된 직무
+    ("4", "서버 개발자", "다사", "2099-10-30", {"period": "2099.10.01 09:00~2099.10.30 17:00"}),  # 17:00 마감
+    ("5", "회계 담당자", "라사", "2099-10-30", None),                    # 날짜만 → 그날 끝까지
+    ("6", "디자이너", "마사", None, None),                               # 상시·수시
+]
+
+
+@pytest.fixture()
+def availability(tmp_path, monkeypatch):
+    from datetime import date
+
+    from app.job_postings import list_job_postings
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = db.connect()
+    for sid, title, org, due, raw in AVAILABILITY_POSTINGS:
+        db.upsert(con, "rallit", sid, title, org, f"https://x/{sid}", posted="2099-10-01", due=due, raw=raw)
+    con.commit()
+    items = list_job_postings(con, since=date.today())
+    yield items, recommend.Recommender(con, items, None, facts={})
+    con.close()
+
+
+def recommended(result):
+    return {pos["name"] for item in result["items"] for pos in item["recommendation"]["positions"]}
+
+
+def test_closed_positions_are_not_recommended_but_stay_in_list(availability):
+    from datetime import datetime
+    items, engine = availability
+    result = engine.recommend({}, {}, 10, now=datetime.fromisoformat("2099-10-30T12:00:00+09:00"))
+    assert recommended(result) == {"프론트엔드 개발자", "서버 개발자", "회계 담당자", "디자이너"}
+    assert "가사" not in {item["companyName"] for item in result["items"]}      # 모든 직무가 마감 확인된 공고
+    bundle = next(item for item in result["items"] if item["companyName"] == "나사")
+    assert [pos["name"] for pos in bundle["recommendation"]["positions"]] == ["프론트엔드 개발자"]
+    assert result["counts"]["excluded"] == {"applicationClosed": 2}
+    assert result["counts"]["positions"] == 6 and result["counts"]["passed"] == 4
+    # 목록은 그대로다: 마감 확인된 공고·직무도 표시 값과 함께 남는다
+    assert {item["companyName"] for item in items} == {"가사", "나사", "다사", "라사", "마사"}
+    assert sorted(pos["applicationClosed"] for pos in bundle["positions"]) == [False, True]
+
+
+def test_past_deadline_time_is_excluded_at_request_time(availability):
+    from datetime import UTC, datetime
+    _, engine = availability
+
+    def at(text):
+        return recommended(engine.recommend({}, {}, 10, now=datetime.fromisoformat(text)))
+
+    assert "서버 개발자" in at("2099-10-30T17:00:00+09:00")                    # 마감 시각까지는 남는다
+    after = engine.recommend({}, {}, 10, now=datetime.fromisoformat("2099-10-30T17:00:01+09:00"))
+    assert recommended(after) == {"프론트엔드 개발자", "회계 담당자", "디자이너"}
+    assert after["counts"]["excluded"] == {"applicationClosed": 2, "deadlinePassed": 1}
+    # 기준 시각의 시간대가 달라도 같은 순간이면 같다 (08:00:01Z = 17:00:01+09:00)
+    utc = datetime(2099, 10, 30, 8, 0, 1, tzinfo=UTC)
+    assert recommended(engine.recommend({}, {}, 10, now=utc)) == recommended(after)
+    # 날짜만 있는 마감은 그날 끝까지 유효하고, 다음 날이 되면 빠진다. 상시·수시는 시각으로 빼지 않는다
+    assert "회계 담당자" in at("2099-10-30T23:59:59+09:00")
+    assert at("2099-10-31T00:00:00+09:00") == {"디자이너"}
+    assert at("2199-01-01T00:00:00+09:00") == {"디자이너"}

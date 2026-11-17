@@ -340,3 +340,4 @@
 | [EXP-0195](experiments/0195-current-app-device-selection.md) | 현재 PC 앱 우선 선택과 기기 소유권 검증 | web·desktop | 완료 |
 | [EXP-0196](experiments/0196-hanwha-login-context.md) | 한화인 로그인 팝업과 인증 세션 복귀 검증 | desktop | 완료·실계정 후속 미검증 |
 | [EXP-0197](experiments/0197-hanwha-naver-captcha.md) | 한화인 네이버 수동 보안 확인 통신 검증 | desktop | 기준선 확인·수정 미실행 |
+| [EXP-0198](experiments/0198-closed-position-exclusion-and-relay-fail-fast.md) | 마감 직무 추천 제외와 작업자 없는 중계 즉시 실패 전후 비교 | ai | 완료 |

@@ -30,6 +30,11 @@ ROUTES = {"/tokenize", "/v1/chat/completions"}
 MAX_REQUEST_BYTES = 512 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_PENDING = 4
+# 작업자가 이 시간 넘게 보이지 않고 처리 중인 일감도 없으면 꺼진 것으로 보고 일감을 받지 않는다.
+# 작업자는 쉴 때 0.2초마다 가져가지만 일감을 처리하는 동안(생성 최대 40초)에는 가져가지 않으므로,
+# 마지막 가져가기 시각만으로 판단하지 않는다(ModelRelay._worker_gone). 값은 쉬는 작업자의 가장 긴 공백인
+# 공개 요청 제한 10초 + 연결 오류 뒤 대기 2초에 여유를 둔 것이다.
+WORKER_GRACE_SECONDS = 20.0
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}\Z")
 ID_RE = re.compile(r"[a-f0-9]{32}\Z")
 router = APIRouter(prefix=PREFIX)
@@ -137,7 +142,7 @@ class Task:
 
 
 class ModelRelay:
-    def __init__(self, token, *, clock=time.monotonic, deadlines=None):
+    def __init__(self, token, *, clock=time.monotonic, deadlines=None, worker_grace=WORKER_GRACE_SECONDS):
         if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
             raise ValueError("RELAY_STRONG_TOKEN_REQUIRED")
         self.token, self.clock = token, clock
@@ -148,6 +153,15 @@ class ModelRelay:
         self.counts, self.servers, self.threads = Counter(), [], []
         self.closed = False
         self.last_worker_poll = None
+        # 서버가 막 시작했을 때는 작업자가 다시 붙을 시간을 준다(연결 오류 뒤 2초마다 재시도).
+        self.worker_grace, self.worker_seen = worker_grace, clock()
+
+    def _worker_gone(self, now):
+        """lock 안에서 부른다. 바쁜 작업자를 꺼진 것으로 보지 않도록 lease가 있는 일감이 남아 있으면 살아 있다고 본다.
+        worker_seen은 가져가기·결과 전송, 그리고 lease가 있던 일감의 기한 만료 때 갱신한다."""
+        if any(task.lease is not None for task in self.pending.values()):
+            return False
+        return now - self.worker_seen >= self.worker_grace
 
     def submit(self, role, route, value):
         if not isinstance(role, str) or role not in PORTS:
@@ -160,6 +174,11 @@ class ModelRelay:
             if len(self.pending) >= MAX_PENDING:
                 self.counts["capacity_rejected"] += 1
                 raise RelayError(429, "RELAY_CAPACITY")
+            if self._worker_gone(self.clock()):
+                # 기한(7초·40초)을 다 채워도 받아 갈 작업자가 없다. 호출 측은 200이 아니면 모두 모델 사용 불가로
+                # 처리하므로, 모델에 닿지 못할 때 이미 쓰는 503 MODEL_UNAVAILABLE로 바로 답한다.
+                self.counts["worker_unavailable"] += 1
+                raise RelayError(503, "MODEL_UNAVAILABLE")
             self.pending[task.id] = task
             self.queue = deque(task_id for task_id in self.queue if task_id in self.pending)
             self.queue.append(task.id)
@@ -167,6 +186,9 @@ class ModelRelay:
         task.done.wait(max(0, task.deadline - self.clock()))
         with self.lock:
             self.pending.pop(task.id, None)
+            if task.lease is not None:
+                # 방금까지 이 일감을 처리하던 작업자는 결과 전송(거절됨)과 오류 대기 뒤에 다시 가져간다.
+                self.worker_seen = max(self.worker_seen, self.clock())
             if task.response is None:
                 self.counts["expired"] += 1
                 raise RelayError(504, "RELAY_DEADLINE_EXCEEDED")
@@ -179,7 +201,7 @@ class ModelRelay:
         with self.lock:
             if self.closed:
                 raise RelayError(503, "RELAY_CLOSED")
-            self.last_worker_poll = self.clock()
+            self.last_worker_poll = self.worker_seen = self.clock()
             while self.queue:
                 task = self.pending.get(self.queue.popleft())
                 if task is None or task.lease or task.deadline <= self.clock():
@@ -198,7 +220,7 @@ class ModelRelay:
             raise RelayError(400, "RELAY_RESULT_INVALID")
         receipt = (value["lease_id"], value["worker_id"], hashlib.sha256(encoded(value["response"])).digest())
         with self.lock:
-            now = self.clock()
+            now = self.worker_seen = self.clock()
             for task_id, (_, expiry) in list(self.completed.items()):
                 if expiry <= now:
                     del self.completed[task_id]
