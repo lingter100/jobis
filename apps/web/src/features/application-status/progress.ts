@@ -9,6 +9,7 @@ export type ProgressJob = {
   positionId: string;
   state: string;
   observationId?: string | null;
+  approvalId?: string | null;
   result?: {
     latestResultAccepted?: boolean;
     receipts?: Receipt[];

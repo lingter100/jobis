@@ -19,6 +19,7 @@ import {
 } from "../progress";
 import { useInputProgress } from "../use-input-progress";
 import { Ring } from "./ApplicationBoard";
+import { ApplicationProgressSteps } from "./ApplicationProgressSteps";
 
 function Message({ children }: { children: React.ReactNode }) {
   return (
@@ -250,58 +251,7 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
             ) : (
               <div className="h-[3px] bg-[#ececea]" />
             )}
-            <div className="px-5 pt-4">
-              <div className="mb-2 flex items-center justify-between gap-3 text-[12.5px] text-[#73757e]">
-                <p>문항과 입력 항목 {summary?.total ?? (summary?.fields.length || "")}</p>
-                <span className={cn(state?.ring === "warn" && "text-[#a36d23]")}>
-                  {state?.label}
-                </span>
-              </div>
-              {summary?.fields.length ? (
-                <ol aria-label="문항별 진행상황">
-                  {summary.fields.map((field, index) => (
-                    <li
-                      key={field.key}
-                      className="grid min-h-[43px] grid-cols-[18px_minmax(0,1fr)_100px] items-center gap-x-3 border-b border-[#f0f0ee] py-2 sm:grid-cols-[18px_minmax(0,1.3fr)_minmax(90px,0.8fr)_120px]"
-                    >
-                      <Ring kind={field.ring} />
-                      <span className="min-w-0 font-medium break-words">
-                        {index + 1}. {field.name}
-                      </span>
-                      <span className="hidden text-[#73757e] sm:block">{field.kind}</span>
-                      <span
-                        className={cn(
-                          "text-right text-[13px] text-[#5c5e68]",
-                          field.ring === "warn" && "text-[#a36d23]",
-                        )}
-                      >
-                        {field.label}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="border-t border-[#f0f0ee] py-7 text-[13px] text-[#73757e]">
-                  {selected.observationId
-                    ? "확인한 문항의 세부 진행 기록이 아직 없습니다."
-                    : "문항을 확인하면 항목별 진행상황이 표시됩니다."}
-                </p>
-              )}
-              {selected.result?.latestResultAccepted === false && (
-                <p className="mt-4 text-[13px] text-[#a36d23]">
-                  최신 입력 결과를 확인하지 못했습니다. 확인된 입력 기록만 표시합니다.
-                </p>
-              )}
-              {progressCoverage(selected)?.overflow && (
-                <p className="mt-4 text-[13px] text-[#73757e]">
-                  항목명은 최대 256개까지 표시하며, 위 개수는 관찰한 전체 항목 기준입니다.
-                </p>
-              )}
-              <p className="mt-5 text-[12px] leading-relaxed text-[#8a8c94]">
-                이 진행률은 관찰한 항목의 입력 확인 기준입니다. 지원서 저장·제출 결과는 채용
-                사이트에서 확인해 주세요.
-              </p>
-            </div>
+            <ApplicationProgressSteps key={selectionKey(selected)} job={selected} />
           </>
         )}
       </section>

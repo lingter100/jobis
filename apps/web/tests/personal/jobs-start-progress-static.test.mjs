@@ -65,8 +65,20 @@ test('실제 정적 앱의 목록·상세에서 시작하고 지원중의 선택
       // 최신 틀은 모바일에서 이동 후 메뉴를 접으므로 사용자가 펼친 상태도 확인한다.
       if(viewport.width<768)await page.getByRole('button',{name:'메뉴 펼치기',exact:true}).click();
       assert.equal(await page.getByRole('link',{name:'지원중',exact:true}).getAttribute('aria-current'),'page');
+      const steps=page.getByRole('list',{name:'자동 지원 단계'});
+      assert.equal(await steps.locator('details').count(),7);
+      assert.equal(await steps.locator('details[open]').count(),0);
       await page.screenshot({path:shots+`progress-${viewport.width}.png`,fullPage:true});
+      await steps.locator('summary').filter({hasText:'지원서 문항 확인'}).click();
+      await steps.locator('summary').filter({hasText:'지원서 자동 입력'}).click();
+      assert.equal(await steps.locator('details[open]').count(),2);
+      assert.equal(await page.getByText('문항을 확인하면 항목별 진행상황이 표시됩니다.').isVisible(),true);
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.screenshot({path:shots+`progress-expanded-${viewport.width}.png`,fullPage:true,animations:'disabled'});
+      assert.equal(writes.length,1);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       await page.reload();await nav.waitFor();assert.equal(await nav.getByRole('button').count(),2);
+      assert.equal(await steps.locator('details[open]').count(),0);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
       await context.close();
