@@ -5,6 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { ROUTES } from "@/constants/routes";
+import {
+  CurrentAppDeviceError,
+  preferredDeviceId,
+  readCurrentAppDevice,
+} from "@/features/auto-apply/current-device";
 import type { PcDevice } from "@/features/application-form/pc-api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import type { JobPosition } from "@/features/job-posting/types";
@@ -70,6 +75,8 @@ function OwnedStart({
   const position = positions.find((item) => item.id === positionId);
   const [devices, setDevices] = useState<PcDevice[]>([]);
   const [deviceId, setDevice] = useState("");
+  const manualDevice = useRef(false);
+  const [localDeviceId, setLocalDeviceId] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -115,19 +122,27 @@ function OwnedStart({
           open();
           return;
         }
-        const online = (await personalRequest<PcDevice[]>("/pc-question-devices", signal)).filter(
-          (pc) => pc.online,
-        );
+        const [list, local] = await Promise.all([
+          personalRequest<PcDevice[]>("/pc-question-devices", signal),
+          readCurrentAppDevice(ownerId),
+        ]);
+        const online = list.filter((pc) => pc.online);
         signal.throwIfAborted();
         setDevices(online);
-        const device =
-          online.find((pc) => pc.deviceId === deviceId) ??
-          (online.length === 1 ? online[0] : undefined);
+        setLocalDeviceId(local);
+        const preferred = manualDevice.current ? deviceId : preferredDeviceId(online, local);
+        const device = online.find((pc) => pc.deviceId === preferred);
+        setDevice(device?.deviceId ?? "");
         if (!device) {
-          setNeedsConnection(online.length === 0);
+          setNeedsConnection(
+            online.length === 0 ||
+              (local !== undefined && !online.some((pc) => pc.deviceId === local)),
+          );
           setError(
             online.length
-              ? "지원할 PC를 선택한 뒤 시작해 주세요."
+              ? local !== undefined
+                ? "이 PC의 연결을 확인하거나 사용할 PC를 직접 선택한 뒤 시작해 주세요."
+                : "지원할 PC를 선택한 뒤 시작해 주세요."
               : "온라인 PC가 없습니다. PC 앱을 연결한 뒤 다시 시작해 주세요.",
           );
           return;
@@ -164,6 +179,7 @@ function OwnedStart({
       onStarted?.();
     } catch (reason) {
       if (!signal.aborted) {
+        if (reason instanceof CurrentAppDeviceError) setNeedsConnection(true);
         if (reason instanceof PersonalApiError && reason.status >= 400 && reason.status < 500) {
           request.current = null;
           setPending(false);
@@ -202,20 +218,24 @@ function OwnedStart({
           </select>
         </label>
       )}
-      {devices.length > 1 && (
+      {(devices.length > 1 || (devices.length > 0 && localDeviceId !== undefined)) && (
         <label className="mt-2 block text-[13px] text-[#5c5e68]">
           지원할 PC
           <select
             aria-label="지원할 PC"
             value={deviceId}
             disabled={busy || pending}
-            onChange={(event) => setDevice(event.target.value)}
+            onChange={(event) => {
+              manualDevice.current = true;
+              setDevice(event.target.value);
+            }}
             className={selectClass}
           >
             <option value="">PC를 선택하세요</option>
             {devices.map((pc) => (
               <option key={pc.deviceId} value={pc.deviceId}>
                 {pc.label}
+                {pc.deviceId === localDeviceId ? " (이 PC)" : ""}
               </option>
             ))}
           </select>

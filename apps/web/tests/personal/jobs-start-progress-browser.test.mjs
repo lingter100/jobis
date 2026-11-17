@@ -47,9 +47,31 @@ async function setup(browser,options={}){
     return route.fulfill({contentType:'text/html',body:'<div id="root"></div>'});
   });
   await page.goto(origin+'/jobs/');await page.evaluate(items=>{window.auth={status:'authenticated',user:{id:1}};window.postings=items;},options.postings??[posting(),posting('p2',[position('r2','기존 직무')])]);
+  if('localDevice' in options)await page.evaluate(localDevice=>{window.jobisDesktop={isDesktop:true};window.jobisAutomation={currentDevice:async()=>localDevice};},options.localDevice);
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   return{page,state};
 }
+
+test('현재 앱 PC는 이름이 같은 여러 온라인 PC보다 먼저 선택된다',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const local='22222222-2222-4222-8222-222222222222',remote='11111111-1111-4111-8111-111111111111';
+    const{page,state}=await setup(browser,{localDevice:{deviceId:local,ownerId:'1'},devices:[{deviceId:remote,label:'Windows PC',online:true},{deviceId:local,label:'Windows PC',online:true}]});
+    await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();await page.waitForURL('**/today/in-progress/**');
+    assert.equal(state.posts.length,1);assert.equal(state.posts[0].deviceId,local);
+  }finally{await browser.close();}
+});
+
+test('이 앱이 미연결이면 다른 온라인 PC 하나를 조용히 선택하지 않는다',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const{page,state}=await setup(browser,{localDevice:null});
+    await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();await page.getByRole('alert').waitFor();
+    assert.equal(state.posts.length,0);assert.equal(new URL(page.url()).pathname,'/jobs/');
+    await page.getByLabel('지원할 PC').selectOption('pc1');await page.getByRole('button',{name:'자동 지원 시작',exact:true}).click();
+    await page.waitForURL('**/today/in-progress/**');assert.equal(state.posts[0].deviceId,'pc1');
+  }finally{await browser.close();}
+});
 
 test('문항 관찰 전 양식 열기 실패는 새 확인 작업으로 다시 시작한다',async()=>{
   const browser=await chromium.launch({headless:true});

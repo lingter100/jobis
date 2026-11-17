@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 declare global {
   interface Window {
     readonly jobisAutomation?: {
+      currentDevice?(): Promise<{ deviceId: string; ownerId: string } | null>;
       status(): Promise<AutomationState>;
       connect(): Promise<AutomationState>;
       disconnect(): Promise<AutomationState>;
