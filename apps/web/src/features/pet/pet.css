@@ -12,7 +12,7 @@ body:has(.pet-root) {
   flex-direction: column;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 8px;
+  padding: 8px 8px 0;
   user-select: none;
   font:
     13px/1.45 "Pretendard Variable",
@@ -51,7 +51,7 @@ body:has(.pet-root) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.pet-bubble b > i + * ,
+.pet-bubble b > i + *,
 .pet-bubble b {
   min-width: 0;
   overflow: hidden;
@@ -88,19 +88,45 @@ body:has(.pet-root) {
 }
 
 .pet-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
+  --pet-controls-height: 26px;
+  display: grid;
+  min-height: calc(139px + var(--pet-controls-height));
+  align-items: end;
+  justify-items: center;
+}
+.pet-row > * {
+  grid-area: 1 / 1;
 }
 .pet-tools {
+  z-index: 1;
   display: flex;
-  flex-direction: column;
   gap: 4px;
-  padding-bottom: 10px;
-  opacity: 0.55;
+  height: var(--pet-controls-height);
+  align-items: start;
 }
-.pet-tools:hover {
-  opacity: 1;
+.pet-row .pet-stage {
+  margin-bottom: var(--pet-controls-height);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pet-row-hover .pet-stage {
+    margin-bottom: 0;
+  }
+  .pet-row-hover .pet-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pet-row-hover[data-tools-open] .pet-tools,
+  .pet-root:not(.pet-hit-test) .pet-row-hover:hover .pet-tools,
+  .pet-row-hover:focus-within .pet-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .pet-row-hover[data-tools-open] .pet-stage,
+  .pet-root:not(.pet-hit-test) .pet-row-hover:hover .pet-stage,
+  .pet-row-hover:focus-within .pet-stage {
+    margin-bottom: var(--pet-controls-height);
+  }
 }
 .pet-tools button {
   height: 22px;
@@ -116,7 +142,22 @@ body:has(.pet-root) {
   border-color: #1c1d22;
 }
 
-/* 작게 접은 모습: 도토리만 보인다. 도토리를 누르면 펴고, 위의 손잡이로 옮긴다 */
+/* 창의 투명한 영역은 뒤에 있는 창으로 클릭을 보낸다. */
+.pet-hit-test .pet-stage,
+.pet-hit-test .pet-mini,
+.pet-hit-test .pet-stage svg,
+.pet-hit-test .pet-mini-acorn svg {
+  pointer-events: none;
+}
+.pet-hit-test .pet-stage svg *,
+.pet-hit-test .pet-mini-acorn svg * {
+  pointer-events: visiblePainted;
+}
+.pet-hit-test .pet-mini .pet-dot {
+  pointer-events: auto;
+}
+
+/* 작게 접은 모습: 도토리를 누르면 펴고, 도토리 또는 손잡이를 끌어서 옮긴다. */
 .pet-root-mini {
   align-items: center;
   gap: 4px;
@@ -132,6 +173,10 @@ body:has(.pet-root) {
   -webkit-app-region: drag;
   cursor: grab;
 }
+.pet-hit-test .pet-grip {
+  -webkit-app-region: no-drag;
+  touch-action: none;
+}
 .pet-root-mini:hover .pet-grip {
   opacity: 1;
 }
@@ -142,7 +187,11 @@ body:has(.pet-root) {
   padding: 0;
   background: none;
   border: 0;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+}
+.pet-mini:active {
+  cursor: grabbing;
 }
 .pet-mini-acorn {
   position: absolute;
@@ -183,11 +232,19 @@ body:has(.pet-root) {
   -webkit-app-region: drag;
   cursor: grab;
 }
+.pet-row-hover .pet-stage {
+  -webkit-app-region: no-drag;
+  touch-action: none;
+}
+.pet-row-hover .pet-stage:active {
+  cursor: grabbing;
+}
 .pet-stage svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  translate: 0 9px;
   overflow: visible;
 }
 .pet-stage .sq * {

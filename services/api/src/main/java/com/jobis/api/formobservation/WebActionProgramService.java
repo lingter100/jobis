@@ -560,7 +560,8 @@ public class WebActionProgramService {
         if(operation.equals("upload"))validateFiles(element,materials);
       } else require(prior.isEmpty()&&plan.get("materialRef")==null&&plan.get("sourceSha256")==null,409,"WEB_ACTION_LEASE_ALREADY_ISSUED");
       require(suggestions.bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash()).equals(observation),409,"WEB_ACTION_OBSERVATION_CHANGED");
-      Instant expires=now().plusSeconds(45);if(expires.isAfter(program.expires))expires=program.expires;
+      // 한 동작의 실행권 유효 시간. 달력에서 여러 해를 넘기거나 주소 검색 결과를 기다리는 동작은 45초를 넘길 수 있어, 넣는 도중 만료로 작업이 끝났다.
+      Instant expires=now().plusSeconds(120);if(expires.isAfter(program.expires))expires=program.expires;
       require(sourceScope==null||needsMaterial,422,"WEB_ACTION_SOURCE_BINDING_INVALID");
       var metadata=prior.isEmpty()?new LinkedHashMap<String,Object>():grantMetadata(prior.getFirst());
       if(sourceScope!=null){metadata.put("requests",List.of());metadata.put("sourceScopeKey",sourceScope);metadata.put("sourceRecordRef",selectedRecord);}
