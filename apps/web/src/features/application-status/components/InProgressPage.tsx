@@ -8,7 +8,14 @@ import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { useJobPostings } from "@/features/job-posting/api";
 import { cn } from "@/lib/utils";
-import { progressCoverage, progressState, progressSummary, type ProgressJob } from "../progress";
+import { personalErrorMessage, personalRequest } from "@/features/personal-api";
+import {
+  progressCoverage,
+  progressState,
+  progressSummary,
+  RUNNING_STATES,
+  type ProgressJob,
+} from "../progress";
 import { useInputProgress } from "../use-input-progress";
 import { Ring } from "./ApplicationBoard";
 
@@ -52,7 +59,32 @@ export function InProgressPage() {
 }
 
 function OwnedProgress({ ownerId }: { ownerId: string }) {
-  const { jobs, checkedAt, error } = useInputProgress(ownerId);
+  const { jobs, checkedAt, error, refresh } = useInputProgress(ownerId);
+  // 끝난 지원을 닫는다. 한 번 더 눌러 확인한 뒤에만 보낸다.
+  const [closing, setClosing] = useState<{
+    key: string;
+    outcome: "submitted" | "withdrawn";
+  } | null>(null);
+  const [closeBusy, setCloseBusy] = useState(false);
+  const [closeError, setCloseError] = useState("");
+  const close = async (job: ProgressJob, outcome: "submitted" | "withdrawn") => {
+    setCloseBusy(true);
+    setCloseError("");
+    try {
+      await personalRequest(
+        `/automation-input/jobs/${encodeURIComponent(job.id)}/close`,
+        new AbortController().signal,
+        "POST",
+        { expectedOwnerId: ownerId, outcome },
+      );
+      setClosing(null);
+      refresh();
+    } catch (reason) {
+      setCloseError(personalErrorMessage(reason));
+    } finally {
+      setCloseBusy(false);
+    }
+  };
   const postings = useJobPostings();
   const [picked, setPicked] = useState("");
   const selectionKey = (job: ProgressJob) => JSON.stringify([job.postingId, job.positionId]);
@@ -293,6 +325,65 @@ function OwnedProgress({ ownerId }: { ownerId: string }) {
           >
             입력 내용 확인
           </Link>
+          {RUNNING_STATES.has(selected.state) ? (
+            <p className="mt-3 text-[12px] leading-relaxed text-[#8a8c94]">
+              작업이 끝나면 지원 완료로 표시하거나 지원을 그만둘 수 있어요.
+            </p>
+          ) : closing?.key === selectionKey(selected) ? (
+            <div className="mt-3 rounded-md border border-[#ececea] p-3 text-[13px]">
+              <p className="leading-relaxed text-[#5c5e68]">
+                {closing.outcome === "submitted"
+                  ? "채용 사이트에서 직접 제출하셨나요? 지원 완료로 표시하면 지원중 목록에서 빠져요."
+                  : "이 지원을 그만둘까요? 지원중 목록에서 빠지고, 입력 기록은 남아 있어요."}
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  disabled={closeBusy}
+                  onClick={() => void close(selected, closing.outcome)}
+                  className="min-h-9 flex-1 rounded-md bg-[#1c1d22] px-3 font-semibold text-white disabled:opacity-50"
+                >
+                  {closing.outcome === "submitted" ? "지원 완료로 표시" : "그만두기"}
+                </button>
+                <button
+                  type="button"
+                  disabled={closeBusy}
+                  onClick={() => setClosing(null)}
+                  className="min-h-9 rounded-md border border-[#dededb] px-3 font-medium text-[#5c5e68]"
+                >
+                  돌아가기
+                </button>
+              </div>
+              {closeError && (
+                <p role="alert" className="mt-2 text-[12px] text-[#b3453a]">
+                  {closeError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => (
+                  setCloseError(""),
+                  setClosing({ key: selectionKey(selected), outcome: "submitted" })
+                )}
+                className="min-h-9 flex-1 rounded-md border border-[#dededb] px-3 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4]"
+              >
+                지원 완료로 표시
+              </button>
+              <button
+                type="button"
+                onClick={() => (
+                  setCloseError(""),
+                  setClosing({ key: selectionKey(selected), outcome: "withdrawn" })
+                )}
+                className="min-h-9 flex-1 rounded-md border border-[#dededb] px-3 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4]"
+              >
+                지원 그만두기
+              </button>
+            </div>
+          )}
           {checkedAt !== null && (
             <p className="mt-5 text-[12px] text-[#8a8c94]">
               마지막 상태 확인{" "}
