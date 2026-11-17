@@ -27,6 +27,8 @@ type CompanyResult = {
   items: Company[];
   quickItems?: Company[];
   unavailableCount?: number;
+  /** 서버에 금융위원회 인증키가 없어 이름만 내려온 목록이다. 직원 수 등은 "미제공"이 아니라 "연결 준비 중"이다. */
+  detailsUnavailable?: boolean;
   total: number;
   page: number;
   pageSize: number;

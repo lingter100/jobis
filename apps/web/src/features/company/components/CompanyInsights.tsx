@@ -27,12 +27,35 @@ function date(value: string | null) {
     ? `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`
     : "기준일 미제공";
 }
-export function CompanyInsights({ companyId }: { companyId: string }) {
+function PendingNotice() {
+  return (
+    <section
+      role="status"
+      className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] leading-6 text-[#5c5e68]"
+    >
+      <p className="font-semibold text-[#1c1d22]">입사 전 기업 자료 연결을 준비하고 있습니다.</p>
+      <p className="mt-1">
+        금융위원회 기업기본정보가 연결되면 주요 사업·업종·직원 규모·평균 근속기간·본사 위치를 보여
+        드립니다. 지금은 기업 공식 공개자료 요약과 채용공고만 확인할 수 있습니다.
+      </p>
+    </section>
+  );
+}
+
+export function CompanyInsights({
+  companyId,
+  detailsUnavailable = false,
+}: {
+  companyId: string;
+  /** 목록 응답이 이미 인증키 미설정을 알렸다면 실패할 요청을 보내지 않는다. */
+  detailsUnavailable?: boolean;
+}) {
   const [result, setResult] = useState<{ id: string; data: Insights } | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ id: string; pending: boolean } | null>(null);
   const [revision, setRevision] = useState(0);
   const request = `${companyId}:${revision}`;
   useEffect(() => {
+    if (detailsUnavailable) return;
     let disposed = false;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 25000);
@@ -40,14 +63,20 @@ export function CompanyInsights({ companyId }: { companyId: string }) {
       signal: controller.signal,
     })
       .then(async (response) => {
+        // 503은 서버에 제공기관 인증키가 없다는 뜻이라 다시 조회해도 같은 결과다.
+        if (response.status === 503) throw new Error("pending");
         if (!response.ok) throw new Error();
         return response.json() as Promise<Insights>;
       })
       .then((data) => {
         if (!disposed) setResult({ id: request, data });
       })
-      .catch(() => {
-        if (!disposed) setFailed(request);
+      .catch((error: unknown) => {
+        if (!disposed)
+          setFailed({
+            id: request,
+            pending: error instanceof Error && error.message === "pending",
+          });
       })
       .finally(() => window.clearTimeout(timer));
     return () => {
@@ -55,8 +84,9 @@ export function CompanyInsights({ companyId }: { companyId: string }) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [companyId, request]);
-  if (failed === request)
+  }, [companyId, request, detailsUnavailable]);
+  if (detailsUnavailable || (failed?.id === request && failed.pending)) return <PendingNotice />;
+  if (failed?.id === request)
     return (
       <section className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
         <p>입사 전 기업 자료를 불러오지 못했습니다.</p>

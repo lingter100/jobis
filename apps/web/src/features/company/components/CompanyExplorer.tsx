@@ -159,6 +159,7 @@ export function CompanyExplorer() {
                       company={company}
                       tone={tones[index % tones.length]}
                       featured={!keyword}
+                      detailsUnavailable={!!previewState.data.detailsUnavailable}
                     />
                   ),
                 )}
@@ -232,6 +233,7 @@ export function CompanyExplorer() {
                           key={company.id}
                           company={company}
                           tone={tones[index % tones.length]}
+                          detailsUnavailable={!!state.data.detailsUnavailable}
                         />
                       ))
                     : Array.from({ length: 8 }, (_, index) => (
@@ -311,6 +313,7 @@ export function CompanyExplorer() {
                         key={`${company.id}:${company.updatedAt}`}
                         company={company}
                         tone={tones[index % tones.length]}
+                        detailsUnavailable={!!state.data.detailsUnavailable}
                       />
                     ))}
                   </div>
@@ -339,10 +342,12 @@ function CompanyCard({
   company,
   tone,
   featured = false,
+  detailsUnavailable = false,
 }: {
   company: Company;
   tone: string;
   featured?: boolean;
+  detailsUnavailable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const profile = getCompanyProfile(company.id);
@@ -372,12 +377,18 @@ function CompanyCard({
                 <p className="truncate">
                   {profile?.sector || company.industry || "기업 정보 살펴보기"}
                 </p>
-                <p className="line-clamp-2 leading-5">
-                  {profile?.summary || `설립일 ${dateLabel(company.establishedAt)}`}
-                </p>
-                <p>
-                  직원 수 {company.employees ? `${company.employees.toLocaleString()}명` : "미제공"}
-                </p>
+                {(profile?.summary || !detailsUnavailable) && (
+                  <p className="line-clamp-2 leading-5">
+                    {profile?.summary || `설립일 ${dateLabel(company.establishedAt)}`}
+                  </p>
+                )}
+                {/* 인증키가 없는 서버는 값을 받아 오지 않았으므로 "미제공"으로 단정하지 않는다. */}
+                {!detailsUnavailable && (
+                  <p>
+                    직원 수{" "}
+                    {company.employees ? `${company.employees.toLocaleString()}명` : "미제공"}
+                  </p>
+                )}
               </div>
               <ChevronRight className="ml-auto hidden size-4 shrink-0 text-[#b5b6bb] sm:block" />
             </>
@@ -414,27 +425,31 @@ function CompanyCard({
           </DialogHeader>
           <CompanyProfile companyId={company.id} />
           {open && <CompanyJobs company={company} />}
-          {open && <CompanyInsights companyId={company.id} />}
-          <details className="border-t border-[#ececea] pt-4">
-            <summary className="cursor-pointer text-[13px] font-semibold text-[#5c5e68]">
-              법인 기본정보
-            </summary>
-            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
-              {[
-                ["대표자", company.ceo],
-                ["설립일", dateLabel(company.establishedAt)],
-                ["업종", company.industry],
-                ["자료 갱신일", dateLabel(company.updatedAt)],
-              ]
-                .filter(([, value]) => value && value !== "미제공")
-                .map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="mb-0.5 text-xs text-[#8a8c95]">{label}</dt>
-                    <dd className="font-medium break-words">{value || "미제공"}</dd>
-                  </div>
-                ))}
-            </dl>
-          </details>
+          {open && (
+            <CompanyInsights companyId={company.id} detailsUnavailable={detailsUnavailable} />
+          )}
+          {!detailsUnavailable && (
+            <details className="border-t border-[#ececea] pt-4">
+              <summary className="cursor-pointer text-[13px] font-semibold text-[#5c5e68]">
+                법인 기본정보
+              </summary>
+              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
+                {[
+                  ["대표자", company.ceo],
+                  ["설립일", dateLabel(company.establishedAt)],
+                  ["업종", company.industry],
+                  ["자료 갱신일", dateLabel(company.updatedAt)],
+                ]
+                  .filter(([, value]) => value && value !== "미제공")
+                  .map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="mb-0.5 text-xs text-[#8a8c95]">{label}</dt>
+                      <dd className="font-medium break-words">{value || "미제공"}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </details>
+          )}
           <p className="border-t border-[#ececea] pt-4 text-[11px] leading-5 text-[#8a8c95]">
             출처: {company.source} · 법인등록번호 {company.id}
             <br />
