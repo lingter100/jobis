@@ -9,6 +9,7 @@ import com.jobis.api.notice.NoticeException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -118,9 +119,30 @@ public class GlobalExceptionHandler {
                 Map.of(exception.getName(), "허용하지 않는 값입니다.")));
   }
 
+  /**
+   * 서비스가 직접 처리하지 않은 DB 제약 위반이다. 가입·계정 변경·관리자 계정 경로에서는 사전 중복 검사를 통과한 동시 요청이 이메일·닉네임
+   * 고유 제약에 걸린 경우라 계정 충돌로 응답한다. 그 밖의 경로는 계정과 무관하므로 계정 문구를 쓰지 않는다(S15P31B103-433).
+   */
   @ExceptionHandler(DataIntegrityViolationException.class)
-  ResponseEntity<ApiError> handleConflict(DataIntegrityViolationException exception) {
+  ResponseEntity<ApiError> handleConflict(HttpServletRequest request) {
+    if (isAccountPath(request.getRequestURI())) {
+      return ResponseEntity.status(HttpStatus.CONFLICT)
+          .body(ApiError.of("ACCOUNT_CONFLICT", "이미 사용 중인 이메일 또는 닉네임입니다."));
+    }
     return ResponseEntity.status(HttpStatus.CONFLICT)
-        .body(ApiError.of("ACCOUNT_CONFLICT", "이미 사용 중인 이메일 또는 닉네임입니다."));
+        .body(ApiError.of("DATA_CONFLICT", "다른 요청과 겹쳐 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
+  }
+
+  private static final List<String> ACCOUNT_PATHS =
+      List.of(
+          "/api/v1/auth",
+          "/api/v1/account",
+          "/api/v1/admin/auth",
+          "/api/v1/admin/accounts",
+          "/api/v1/admin/me");
+
+  private static boolean isAccountPath(String path) {
+    return ACCOUNT_PATHS.stream()
+        .anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
   }
 }
