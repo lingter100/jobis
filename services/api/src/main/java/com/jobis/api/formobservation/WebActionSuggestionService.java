@@ -59,6 +59,19 @@ public class WebActionSuggestionService {
     String last=history.getLast();
     return last!=null&&last.contains("\"result\":\"independent_file_pending\"")&&last.contains("\"ref\":\""+element.ref()+"\"")?element.ref():null;
   }
+  /**
+   * 검색해서 고르는 입력 칸에 고르기(select)를 쓰라고 알린 직후, 모델이 같은 칸에 다시 글자 입력(fill)으로 답했는지.
+   * 그때는 고르기로 바꾼다. 글자만 넣으면 법인 표기만 다른 이름('(주)안랩'과 '주식회사 안랩')을 같은 회사로 맞추지 못하고 사이트가 글자를 지운다
+   * (2026-11-17 그리팅 다우데이타 회사명: 글자 입력을 다섯 번 되풀이한 뒤 '직접 입력하기' 선택지를 눌러 작업이 끝남).
+   * 어느 칸이 검색 칸인지는 PC가 정해 알린다. 사이트 규약이 검색 입력을 정한 칸과 이메일 칸은 PC가 알리지 않으므로 바뀌지 않는다.
+   */
+  static boolean searchFieldFillBecomesSelect(List<WebActionInput.Element> elements,List<String> history,String action,Object ref) {
+    if(!"fill".equals(action)||!(ref instanceof String chosen)||elements==null||history==null||history.isEmpty())return false;
+    String last=history.getLast();
+    if(last==null||!last.contains("\"result\":\"search_selection_action_required\"")||!last.contains("\"ref\":\""+chosen+"\""))return false;
+    return elements.stream().filter(element->chosen.equals(element.ref())).anyMatch(element->"combobox".equals(element.role())
+        &&"input".equals(element.tag())&&!"email".equalsIgnoreCase(Objects.toString(element.type(),"")));
+  }
   @SuppressWarnings("unchecked")
   public WebActionInput.Response suggest(String device,String credential,String id,WebActionInput.Request input) {
     require(input.elements().stream().map(WebActionInput.Element::ref).distinct().count()==input.elements().size(),422,"WEB_ACTION_DUPLICATE_REF");
@@ -105,6 +118,7 @@ public class WebActionSuggestionService {
     // 어떤 파일을 넣을지는 뒤의 승인 파일 대조가 정하고, 맞는 파일이 없으면 실행 전에 거절된다(2026-11-14 토스 이력서 첨부).
     String pendingFile=pendingFileUpload(input.elements(),input.history(),action);
     if(pendingFile!=null){action="upload";ref=pendingFile;}
+    if(searchFieldFillBecomesSelect(input.elements(),input.history(),action,ref))action="select";
     boolean terminal=Set.of("done","needs_user_input").contains(action);
     require(terminal?ref==null:ref instanceof String s&&input.elements().stream().anyMatch(e->e.ref().equals(s)),502,"WEB_ACTION_RESPONSE_INVALID");
     require(response.modelRef()!=null&&response.modelRef().matches("[A-Za-z0-9_.:/-]{1,200}"),502,"WEB_ACTION_RESPONSE_INVALID");
