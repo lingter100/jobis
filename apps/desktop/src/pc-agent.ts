@@ -81,6 +81,10 @@ export class PcAgent {
   }
   // 기기 번호는 화면이 PC 목록에서 "이 PC"를 가려 기본으로 고르는 데만 쓴다. 자격 증명은 내보내지 않는다.
   status(){return {...this.statusValue,deviceId:this.device?.deviceId??""};}
+  currentDevice(ownerId:string){
+    if(this.stopped||!this.device?.ownerId||this.device.ownerId!==ownerId||!(Date.now()<Date.parse(this.device.expiresAt)))return null;
+    return {deviceId:this.device.deviceId,ownerId:this.device.ownerId};
+  }
   needsInput(){const value=this.needsInputValue;return value?{jobId:value.jobId,items:value.items.map((item:any)=>({...item})),
     ...(value.recalled?{recalled:{labels:[...value.recalled.labels],at:value.recalled.at}}:{}),
     ...(value.skipped?{skipped:{labels:[...value.skipped.labels],at:value.skipped.at}}:{})}:null;}

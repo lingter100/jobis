@@ -21,7 +21,7 @@ export async function startAutomationHost(window, webSession, ensureSession, {on
   };
   const unregister = registerAutomationIpc({ipcMain, window, origin: WEB_ORIGIN,
     getAgent: () => agent, getFailure: () => failure,
-    requireLogin: async () => {if (!await activeOwner()) throw new Error("PC_APP_SIGNIN_REQUIRED");},
+    requireLogin: async () => {const owner=await activeOwner();if (!owner) throw new Error("PC_APP_SIGNIN_REQUIRED");return owner;},
     readInputJob:async id=>{
       const response=await webSession.fetch(WEB_ORIGIN+'/api/v1/automation-input/jobs/'+id,{bypassCustomProtocolHandlers:true,redirect:'error',credentials:'include',signal:AbortSignal.timeout(8000),cache:'no-store'});
       if(!response.ok)throw Error('PC_DRAFT_RECOVERY_INVALID');return response.json();

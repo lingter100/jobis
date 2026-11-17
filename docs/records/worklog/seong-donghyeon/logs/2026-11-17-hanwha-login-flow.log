@@ -1,0 +1,29 @@
+S15P31B103-425 / EXP-0196 / TS-0123 / ADR-0179
+Production source: 56d61a061419191126a4afa3877d09f3e1a2a7f9
+Baseline: 3 official authorize requests denied; 0 API session cookies retained.
+Changed: 3 official authorize requests allowed; 1 synthetic API session cookie retained.
+Relevant regression tests: 66 passed, 0 failed.
+Extended regression tests: 73 total, 72 passed, 1 existing failure, 0 skipped.
+Existing failure: generic-paused-session search-before-selection fixture; expected NOT_FILLABLE, got TypeError reading ref.
+Before-change bundled modules: same existing failure reproduced (0 passed, 1 failed).
+Final authentication/poll regression rerun: 24 passed, 0 failed.
+Initial harness: 2 missing executable errors at the repository browser path; corrected with installed revision 1248.
+Initial hung fixture process: only own test process closed; bounded rerun used test-force-exit.
+TypeScript and desktop bundle: passed. Initial TS2345 optional parameter inference corrected with JSDoc.
+Final public Hanwha UI: NAVER, GOOGLE, KAKAO official buttons reached their provider login screens; pending=true and window remained open.
+Owned Google popup: reached official provider login screen and remained open.
+No employer password, MFA, consent, form write or submission performed.
+Synthetic fresh browser: API cookie and Hanwha localStorage restored; SNS state excluded.
+First static build: 61 pages generated, existing Next SecurityFatalError reminder exit 1.
+Identical build retry: 61 pages, packaging exit 0; duration 44142 ms; existing warning retained.
+Local EXE version: 0.1.0-preview.431 / FileVersion 0.1.0.431
+EXE bytes: 249798144
+EXE SHA256: 23027ea943b25dd26936457f6a22da9dc1d10e27e35eadcd9bfd46c8c6dbee00
+Native app: designated test-account session preserved; current owned PC matched server list and was online.
+Support-page status IPC denied as designed; allowed currentDevice IPC plus own server device list used instead.
+Native job state/device/id combinations before/after: unchanged; 6 existing jobs; no new jobs.
+Diagnostic port bound loopback only; final normal relaunch had no diagnostic port.
+First Hidden relaunch showed no window; only owned idle test process cleaned up and visible relaunch verified.
+Final UI: in-progress page and designated test-account label visible; one main app process.
+Desktop shortcut and previous local launchers point to preview.431.
+No server code, configuration, schema, deployment, public release replacement or merge performed.

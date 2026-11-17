@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CalendarDays, Share2 } from "lucide-react";
-import { ROUTES, applyRunHref } from "@/constants/routes";
+import { ROUTES } from "@/constants/routes";
+import { StartApplicationButton } from "@/features/application-status/components/StartApplicationButton";
 import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
@@ -86,14 +87,13 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
         >
           모집 직무·문항 보기
         </a>
-        {/* 공고를 읽다가 바로 자동 지원으로 넘어간다. 직무가 여럿이면 그 화면에서 고른다. */}
+        {/* 선택한 직무의 양식 확인을 시작하고 지원중에서 상태를 확인한다. */}
         {!closed && (
-          <Link
-            href={applyRunHref(posting.id, posting.positions)}
+          <StartApplicationButton
+            postingId={posting.id}
+            positions={posting.positions}
             className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:flex-none"
-          >
-            자동 지원 시작
-          </Link>
+          />
         )}
         <button
           type="button"
