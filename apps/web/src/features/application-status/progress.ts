@@ -10,6 +10,7 @@ export type ProgressJob = {
   state: string;
   errorCode?: string | null;
   observationId?: string | null;
+  approvalId?: string | null;
   result?: {
     latestResultAccepted?: boolean;
     receipts?: Receipt[];
@@ -74,6 +75,15 @@ export const PROGRESS_STATES: Record<string, { label: string; ring: RingKind; no
     note: "작업을 이어가지 못했습니다. 입력 내용을 확인해 주세요.",
   },
 };
+/** 관찰·승인·입력 증거가 전혀 없는 양식 열기 실패만 새 읽기 작업으로 재시도한다. */
+export const canRetryObservation = (job: ProgressJob) =>
+  ["needs_review", "failed", "expired"].includes(job.state) &&
+  job.errorCode === "PC_INPUT_FORM_NOT_READY" &&
+  !job.observationId &&
+  !job.approvalId &&
+  !job.rounds?.length &&
+  !job.result?.receipts?.length;
+
 /** 작업 전체가 아닌 회차처럼 상태 값만 아는 경우의 표시. completion을 보지 않는다. */
 export const progressStateOf = (state: string) =>
   PROGRESS_STATES[state] ?? {
@@ -124,6 +134,12 @@ export function progressReview(
 }
 
 export function progressState(job: ProgressJob): { label: string; ring: RingKind; note: string } {
+  if (canRetryObservation(job))
+    return {
+      label: "문항 확인 중단",
+      ring: "warn",
+      note: "지원서 화면을 열지 못했습니다. 아직 문항 확인과 입력 승인을 진행하지 않았습니다. 문항 확인을 다시 시작해 주세요.",
+    };
   const review = progressReview(job);
   if (review?.kind === "submit_only")
     return {

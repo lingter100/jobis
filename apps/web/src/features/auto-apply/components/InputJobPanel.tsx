@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PersonalApiError, personalRequest } from "@/features/personal-api";
+import { preferredDeviceId, readCurrentAppDevice } from '../current-device';
 import {
   actionProgramStatus,
   checkedActionProgram,
@@ -20,7 +21,7 @@ import {
 } from "../input-review";
 import { categoryLabel } from "@/features/career-profile/types";
 import {useIsDesktop} from '@/lib/desktop';
-import { pcDeviceName, thisPcDeviceId } from '@/features/application-form/pc-api';
+import { pcDeviceName } from '@/features/application-form/pc-api';
 import { GenericCompletionSummary, type GenericCompletion } from './GenericCompletionSummary';
 import { GenericPauseNotice } from './GenericPauseNotice';
 
@@ -106,7 +107,10 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
   const isDesktop=useIsDesktop();
   const [devices, setDevices] = useState<Device[]>([]),
     [deviceId, setDeviceId] = useState("");
-  const [thisPc, setThisPc] = useState("");
+  const [localDeviceId,setLocalDeviceId]=useState<string|null|undefined>(undefined);
+  const manualDevice=useRef(false);
+  const selectedDevice=useRef("");
+  const pendingCreate=useRef<{id:string;deviceId:string}|null>(null);
   const [jobs, setJobs] = useState<Job[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -146,10 +150,11 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
     const load = async () => {
       setNow(Date.now());
       try {
-        const [list, pc, drafts] = await Promise.all([
+        const [list, pc, drafts,local] = await Promise.all([
           personalRequest<Job[]>("/automation-input/jobs", controller.signal),
           personalRequest<Device[]>("/pc-question-devices", controller.signal),
           personalRequest<{preparation:{inputJobId:string}}[]>("/automation-drafts",controller.signal),
+          readCurrentAppDevice(selection.expectedOwnerId),
         ]);
         if (controller.signal.aborted) return;
         const current = list.filter(
@@ -160,14 +165,13 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
         );
         setJobs(current);
         setDevices(pc);
-        // 켜져 있는 PC가 하나뿐이면 그 PC를 기본으로 고른다. 이름이 같은 꺼진 기기가 남아 있어도 잘못 고르지 않게 한다.
-        const online = pc.filter((device) => device.online);
-        // 이 앱의 PC가 켜져 있으면 그 PC를 기본으로 고른다. PC가 여러 대면 아무것도 고르지 않아 시작할 수 없었다.
-        const mine = await thisPcDeviceId();
-        if (controller.signal.aborted) return;
-        setThisPc(mine);
-        const preferred = online.find((device) => device.deviceId === mine) ?? (online.length === 1 ? online[0] : null);
-        if (preferred) setDeviceId((value) => value || preferred.deviceId);
+        setLocalDeviceId(local);
+        if(!manualDevice.current&&!pendingCreate.current&&!pendingProgram.current){
+          const preferred=preferredDeviceId(pc,local);
+          if(selectedDevice.current!==preferred){
+            selectedDevice.current=preferred;setDeviceId(preferred);setConfirmed(false);setRecoverySourceJobId("");
+          }
+        }
         setPreparedJobs(drafts.map(d=>d.preparation.inputJobId));
         const programStates = await Promise.all(
           current.filter((row) => row.executionMode === "generic-action.v1").map(async (row) => {
@@ -207,7 +211,12 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
             callback.current(row.observationId);
           }
       } catch (reason) {
-        if (!controller.signal.aborted) setError(failure(reason));
+        if (!controller.signal.aborted) {
+          setError(failure(reason));
+          if(!manualDevice.current&&!pendingCreate.current&&!pendingProgram.current){
+            selectedDevice.current="";setDeviceId("");setConfirmed(false);setRecoverySourceJobId("");
+          }
+        }
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(() => void load(), 2000);
       }
@@ -223,6 +232,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
   async function create() {
     if (busy || programRequest || !lifetime.current || (!deviceId && !request)) return;
     const input = request ?? { id: crypto.randomUUID(), deviceId };
+    pendingCreate.current=input;
     setRequest(input);
     setBusy(true);
     setError("");
@@ -237,11 +247,14 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
       if (!signal.aborted) {
         update(row);
         setRequest(null);
+        pendingCreate.current=null;
       }
     } catch (reason) {
       if (!signal.aborted) {
-        if (reason instanceof PersonalApiError && reason.status >= 400 && reason.status < 500)
+        if (reason instanceof PersonalApiError && reason.status >= 400 && reason.status < 500){
           setRequest(null);
+          pendingCreate.current=null;
+        }
         setError(failure(reason));
       }
     } finally {
@@ -365,13 +378,13 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
           aria-label="작업할 PC"
           value={deviceId}
           disabled={busy || !!request || !!programRequest}
-          onChange={(e) => { setDeviceId(e.target.value); setRecoverySourceJobId(""); setConfirmed(false); }}
+          onChange={(e) => { manualDevice.current=true;selectedDevice.current=e.target.value;setDeviceId(e.target.value); setRecoverySourceJobId(""); setConfirmed(false); }}
           className="mt-1 block w-full rounded border p-2"
         >
           <option value="">연결한 PC를 선택하세요</option>
           {devices.map((pc) => (
             <option key={pc.deviceId} value={pc.deviceId}>
-              {pcDeviceName(pc, thisPc, devices)} · {pc.online ? "연결됨" : "앱 실행 대기"}
+              {pcDeviceName(pc, localDeviceId ?? "", devices)} · {pc.online ? "연결됨" : "앱 실행 대기"}
             </option>
           ))}
         </select>

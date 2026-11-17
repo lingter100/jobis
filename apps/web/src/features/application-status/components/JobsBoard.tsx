@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 
-import { ROUTES, applyRunHref } from "@/constants/routes";
+import { ROUTES } from "@/constants/routes";
 import { PageHead, Ring } from "@/features/application-status/components/ApplicationBoard";
 import {
   DEMO,
@@ -15,10 +15,12 @@ import {
   demoHref,
 } from "@/features/application-status/demo";
 import { useApplicationStatus } from "@/features/application-status/status";
+import { StartApplicationButton } from "@/features/application-status/components/StartApplicationButton";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { useFavorites } from "@/features/favorites/FavoritesProvider";
 import { useJobPostings } from "@/features/job-posting/api";
 import { PostingFilterMenu } from "@/features/job-posting/components/PostingFilterMenu";
+import type { JobPosition } from "@/features/job-posting/types";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
 import {
   parsePostingQuery,
@@ -44,7 +46,7 @@ type Row = {
   due: string;
   career: string;
   kind: string;
-  positions: { id: string }[];
+  positions: JobPosition[];
 };
 
 const NO_POSTINGS: JobPosting[] = [];
@@ -463,12 +465,11 @@ export function JobsBoard() {
               </Link>
             )}
             {!jobs.sample && (
-              <Link
-                href={applyRunHref(selected.id, selected.positions)}
+              <StartApplicationButton
+                postingId={selected.id}
+                positions={selected.positions ?? []}
                 className="mt-2 inline-flex h-9 w-full items-center justify-center rounded-md border border-[#d8d8d4] font-semibold hover:bg-[#f6f6f4]"
-              >
-                자동 지원 시작
-              </Link>
+              />
             )}
             {!jobs.sample && (
               <Link

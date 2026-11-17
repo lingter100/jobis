@@ -19,6 +19,7 @@ import { broadcastPetState, registerPetIpc } from "./pet-ipc.mjs";
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
 const googleOAuthCheck = process.argv.includes("--jobis-google-oauth-check");
+const localPreview = process.argv.includes("--jobis-local-preview");
 // 기존 PC 연결 앱·일반 브라우저의 로그인 상태와 별도로 보관한다.
 app.setPath(
   "userData",
@@ -127,7 +128,8 @@ if (!app.requestSingleInstanceLock()) {
         title: PRODUCT_NAME,
         // 창 제목 표시줄·작업 표시줄 아이콘. 지정하지 않으면 Electron 기본 아이콘이 나온다.
         icon: join(webRoot, "brand", "jobis-app-icon.png"),
-        show: !smoke && !testPath && !googleOAuthCheck,
+        // 격리 프로필을 직접 확인할 때만 창을 표시한다. 자동 검증은 계속 숨김으로 시작한다.
+        show: !smoke && (!testPath || localPreview) && !googleOAuthCheck,
         backgroundColor: "#fbfaf7",
         autoHideMenuBar: true,
         webPreferences: {
