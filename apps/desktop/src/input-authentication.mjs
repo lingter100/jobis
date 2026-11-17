@@ -112,14 +112,25 @@ export async function openAuthenticatedInput({
       await checkNow();
       if (login.page.isClosed()) throw new AgentError("PC_LOGIN_WINDOW_CLOSED");
       await wait(pollMs, undefined, { signal });
-      if (new URL(login.page.url()).origin !== policy.origin)
+      await checkNow();
+      const authenticationPage = login.authenticationPage ? login.authenticationPage() : login.page;
+      if (!authenticationPage) continue;
+      if (new URL(authenticationPage.url()).origin !== policy.origin)
         throw new AgentError("PC_INPUT_ORIGIN_CHANGED");
       // 공개 공고는 비로그인 상태에서도 읽힌다. 추적 쿠키가 바뀌었다는 이유만으로
       // 원래 공개 주소를 다시 읽고 로그인 창을 닫지 않는다.
-      if (await inputAuthenticationRequired(login.page, policy.origin)) continue;
-      const state = await captureInputState(login.page, policy);
+      try {
+        if (await inputAuthenticationRequired(authenticationPage, policy.origin)) continue;
+      } catch (error) {
+        // 사람이 SNS 버튼을 누르는 순간과 poll이 겹쳐도 정상 인증 이동이면 창을 보존한다.
+        if ((error.code ?? error.message) === 'PC_INPUT_ORIGIN_CHANGED' &&
+          login.authenticationPage && !login.authenticationPage()) continue;
+        throw error;
+      }
+      const state = await captureInputState(authenticationPage, policy);
+      if (login.authenticationPage && login.authenticationPage() !== authenticationPage) continue;
       const digest = createHash("sha256")
-        .update(JSON.stringify(policy.origin==='https://www.hanwhain.com'?{state,url:login.page.url()}:state))
+        .update(JSON.stringify(policy.origin==='https://www.hanwhain.com'?{state,url:authenticationPage.url()}:state))
         .digest("hex");
       if (digest === lastTried) continue;
       lastTried = digest;
@@ -127,9 +138,9 @@ export async function openAuthenticatedInput({
       // 관찰한 MRS 공고의 기존 작성본은 신원을 새 연결에서 대조한 뒤 이어간다.
       // 다른 사이트는 인증 창을 직접 입력하지 않고 원래 승인 주소를 다시 연다.
       try{
-        session = await continueMrsLoginSuccess(login.page,loginUrl,policy.origin,checkNow,
+        session = await continueMrsLoginSuccess(authenticationPage,loginUrl,policy.origin,checkNow,
           openExistingReadback?url=>openExistingReadback(url,signal,state):undefined)
-          ?? await openPage(hanwhaProbeUrl(job.applicationUrl,login.page.url()), signal, state);
+          ?? await openPage(hanwhaProbeUrl(job.applicationUrl,authenticationPage.url()), signal, state);
       }catch(error){
         // 로그인만 끝나고 지원서 작성 화면을 아직 열지 못했으면 사용자 창을 보존한다.
         if(policy.origin==='https://www.hanwhain.com'&&error.message==='PC_INPUT_FORM_NOT_READY')continue;

@@ -14,7 +14,7 @@ export function hanwhaReadRequest(request,expected){
   try{
     const context=sourceOf(request,expected);if(!context)return false;
     const {source,target}=context;
-    if(!['/portal/apply/recruit/detail','/portal/login/login'].includes(source.pathname))return false;
+    if(!['/portal/apply/recruit/detail','/portal/login/login','/login/oauthCallback','/portal/login/oauthCallback'].includes(source.pathname))return false;
     const existing=/^\/new-backend\/portal\/api\/rmResume\/agreement-exists\/([1-9][0-9]{0,9})\/[1-9][0-9]{0,18}$/.exec(target.pathname);
     if(!existing&&!['/new-backend/portal/api/locale','/new-backend/portal/api/locale/lang-list','/new-backend/portal/api/rcRecruit/get-rcrt'].includes(target.pathname))return false;
     const raw=request.postData();if(typeof raw!=='string'||raw.length>300)return false;
@@ -55,7 +55,8 @@ export function hanwhaQueueRequest(request,expected){
     if(expected!==origin||request.method()!=='POST'||request.isNavigationRequest()||request.redirectedFrom?.()||
       !['xhr','fetch'].includes(request.resourceType()))return false;
     const frame=request.frame(),source=new URL(frame.url()),target=new URL(request.url());
-    return frame===frame.page().mainFrame()&&source.origin===origin&&source.pathname==='/portal/login/login'&&
+    return frame===frame.page().mainFrame()&&source.origin===origin&&
+      ['/portal/login/login','/login/oauthCallback','/portal/login/oauthCallback'].includes(source.pathname)&&
       target.origin==='https://waiting.hanwhain.com'&&!target.username&&!target.password&&!target.search&&!target.hash&&
       /^\/vwr\/(?:preqenter|preqalive|get|enter|alive|cancel|complete)$/.test(target.pathname);
   }catch{return false;}

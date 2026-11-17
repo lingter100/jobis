@@ -24,6 +24,7 @@ import {
 } from "./autoever-draft-state.mjs";
 import { waitForInputSurface } from "./input-surface-ready.mjs";
 import { enterHanwhaApplication } from './hanwha-entry.mjs';
+import { createHanwhaLoginFlow } from './hanwha-login-flow.mjs';
 import { closeInputBrowserResources } from "./input-browser-cleanup.mjs";
 import {mrsTarget,prepareMrsSurface,readMrsStep,attachMrsTransfer,mrsFileBinding} from "./mrs-transfer.mjs";
 import {prepareMrsDraft} from "./mrs-draft-state.mjs";
@@ -78,6 +79,7 @@ async function openSurface(
   interactive = false,
 ) {
   const target = await publicUrl(url);
+  const loginFlow = manualLogin ? createHanwhaLoginFlow(target.origin) : null;
   signal.throwIfAborted();
   const proxy = await startEgressProxy();
   // Node closeAllConnections는 CONNECT 터널을 닫지 않는다. 이 세션의 소켓만 추적한다.
@@ -94,6 +96,7 @@ async function openSurface(
   const readAudit={readOnly,allowedReadRequests:0,blockedWriteRequests:0,allowedWriteRequests:0};
   const close = () => (closing ??= closeResources());
   const closeResources = async () => {
+    loginFlow?.close();
     draftGate?.close();
     redirectGuard?.close();
     await interactiveWindow?.close();
@@ -129,11 +132,12 @@ async function openSurface(
     });
     if(scopedState)await restoreInputTabState(context,scopedState,inputSessionPolicy(target.href));
     await context.route("**/*", async (route) => {
+      const request = route.request();
+      const pageAllowed = readOnly ? inputReadbackRequestAllowed(request,target.origin)
+        : manualLogin ? inputLoginRequestAllowed(request,target.origin,loginFlow)
+        : inputPageRequestAllowed(request,target.origin);
       const allowed = !draftGate?.blocksRedirect(route.request()) &&
-      ((readOnly ? inputReadbackRequestAllowed : manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(
-        route.request(),
-        target.origin,
-      ) ||
+      (pageAllowed ||
         (!readOnly && !manualLogin && (await draftGate?.allows(route.request()))));
       if(readOnly){
         const write=!['GET','HEAD','OPTIONS'].includes(route.request().method());
@@ -149,9 +153,11 @@ async function openSurface(
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const surface=interactive?await createInteractiveBrowserPage(browser,context):null;
     const page:Page = surface?surface.page:await context.newPage();interactiveWindow=surface?.interactiveWindow??null;
+    loginFlow?.bind(page);
     redirectGuard = await installRedirectGuard(context, page, async (value, navigation) => {
       const destination = await publicUrl(value);
-      if (navigation && destination.origin !== target.origin) throw new Error("PC_INPUT_ORIGIN_CHANGED");
+      if (navigation && !(loginFlow ? loginFlow.navigationAllowed(destination.href) : destination.origin === target.origin))
+        throw new Error("PC_INPUT_ORIGIN_CHANGED");
     });
     let autoeverProtocol:
       Awaited<ReturnType<typeof inspectAutoeverActions>> | undefined;
@@ -173,7 +179,12 @@ async function openSurface(
     });
     page.on("close", () => saveCandidate?.fill(0));
     context.on("page", (popup) => {
-      if (popup !== page && !genericEntryNavigationPending(context)) void popup.close();
+      if (popup === page) return;
+      if (loginFlow) {
+        popup.on('dialog', dialog=>{void handleInputDialog(popup,dialog).catch(()=>{});});
+        popup.on('download', download=>{void download.cancel();});
+        void loginFlow.adoptPopup(popup,redirectGuard!);
+      } else if (!genericEntryNavigationPending(context)) void popup.close();
     });
     page.on("dialog", (dialog) => {
       void handleInputDialog(page,dialog).catch(()=>{});
@@ -202,6 +213,7 @@ async function openSurface(
       page,
       close,
       interactiveWindow,
+      ...(loginFlow ? {authenticationPage:()=>loginFlow.authenticationPage()} : {}),
       ...authentication,
       audit:()=>({...readAudit}),
       ...(target.origin==='https://kimm.fairy.im'&&!manualLogin&&!readOnly&&/^\/application\/application-forms\/[1-9][0-9]*$/.test(target.pathname)?{

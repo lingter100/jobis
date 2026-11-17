@@ -20,7 +20,7 @@ export function inputReadbackRequestAllowed(request, origin) {
 }
 
 /** 사용자가 직접 로그인하는 별도 창에만 적용한다. 자동 입력은 이 정책을 쓰지 않는다. */
-export function inputLoginRequestAllowed(request, origin) {
+export function inputLoginRequestAllowed(request, origin, loginFlow = /** @type {any} */ (undefined)) {
   try {
     const target = new URL(request.url()),
       policy = inputSessionPolicy(origin);
@@ -32,6 +32,8 @@ export function inputLoginRequestAllowed(request, origin) {
       (target.port && target.port !== "443")
     )
       return false;
+    const authentication = loginFlow?.requestAllowed(request);
+    if (authentication !== undefined) return authentication;
     if(inputCaptchaRequestAllowed(request,origin))return true;
     if(hanwhaReadRequest(request,origin)||hanwhaLoginRequest(request,origin)||hanwhaQueueRequest(request,origin))return true;
     if(observedGreetingLoginRequest(request,origin,target))return true;

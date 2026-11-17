@@ -15,7 +15,7 @@ export function inputReadOrigins(value) {
     : [...policy.origins];
 }
 
-/** 사이트를 추가할 때 확인한 API origin만 여기서 명시한다. 상위 회사 도메인은 허용하지 않는다. */
+/** 사이트를 추가할 때 확인한 API와 인증 쿠키만 명시한다. 회사 전체 출처는 허용하지 않는다. */
 export function inputSessionPolicy(value) {
   let url;
   try {
@@ -36,9 +36,11 @@ export function inputSessionPolicy(value) {
     cookieDomains: lg
       ? ["careers.lg.com", "api.careers.lg.com"]
       : [url.hostname],
-    // MRS가 부모 도메인에 발급하는 갱신 쿠키 한 개만 현재 회사 호스트로 좁혀 복원한다.
+    // 확인된 인증 쿠키만 현재 회사 또는 공식 API 호스트로 좁혀 복원한다.
     inheritedCookies: url.origin==='https://wins21.recruiter.co.kr'
-      ? [{name:'appRefreshToken',domain:'recruiter.co.kr',host:url.hostname}] : [],
+      ? [{name:'appRefreshToken',domain:'recruiter.co.kr',host:url.hostname}]
+      : url.origin==='https://www.hanwhain.com'
+        ? ['hwadm.hanwhain.com','hanwhain.com'].map(domain=>({name:'SESSION_PORTAL',domain,host:'hwadm.hanwhain.com'})) : [],
     legacyKey: lg ? "site-lg-careers-v1" : null,
   };
 }
