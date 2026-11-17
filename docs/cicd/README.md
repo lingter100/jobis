@@ -1,6 +1,6 @@
 # Jenkins CI/CD 운영 문서
 
-`develop`의 변경은 개발 환경, `master`의 변경은 운영 환경에 배포하는 구성이다. GitLab 프로젝트의 Push 웹훅이 Jenkins Multibranch Pipeline을 시작하고, 시험·이미지 빌드·배포·상태 확인을 순서대로 수행한다.
+`develop`의 변경은 개발 환경, `master`의 변경은 운영 환경에 배포하는 구성이다. GitLab 프로젝트의 Push 웹훅이 Jenkins Multibranch Pipeline을 시작하고, 개발은 이미지·배포 뒤 별도 후속 검증을 예약하고, 운영은 서비스 시험을 통과해야 배포한다. 문서만 바뀐 개발 빌드는 검증 기준 이후 변경을 비교해 생략한다.
 
 `master`의 새 배포는 [DB 전체 반영 절차](database-promotion.md)에 따라 개발 MySQL의 구조·데이터도 운영에 복사한다. 최초에는 기존 운영 자료를 개발에 보존하며, 이후 운영에만 생긴 자료는 다음 배포에서 삭제된다([ADR-0018](../adr/0018-database-snapshot-promotion.md)).
 
@@ -35,13 +35,21 @@
 flowchart LR
   G[GitLab MR 병합] --> W[Push 웹훅]
   W --> J[Jenkins Multibranch Pipeline]
-  J --> T[시험 및 이미지 빌드]
-  T --> B{브랜치}
-  B -->|develop| D[jobis-dev 배포 및 상태 확인]
-  B -->|master| P[jobis-prod 배포 및 상태 확인]
+  J --> B{브랜치}
+  B -->|develop| S{검증 이후 문서만 변경}
+  S -->|예| K[기존 배포 유지]
+  S -->|아니오| I[런타임 이미지 빌드]
+  I --> D[jobis-dev 배포 및 상태 확인]
+  D --> Q[후속 검증 job 비동기 예약]
+  Q --> V[서비스 검사와 필요한 앱 생성·게시]
+  V --> C[(검증 완료 SHA)]
+  B -->|master| T[서비스 시험과 이미지 빌드]
+  T --> P[DB 승격과 jobis-prod 배포]
   D --> DD[(EC2 내부 개발 MySQL·파일)]
   P --> PD[(운영용 제공 MySQL 스키마·파일)]
 ```
+
+분리된 후속 job의 코드·검증은 [ADR-0178](../adr/0178-cicd-post-deploy-and-desktop-inputs.md)·[EXP-0190](../records/experiments/0190-cicd-four-improvements.md)를 따른다. 이번416은 MR까지만 공유하며 서버 job 등록·병합·배포와 전체 queue 통합 검증은 수행하지 않았다.
 
 ## 적용 범위
 

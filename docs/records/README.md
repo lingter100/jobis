@@ -140,6 +140,7 @@
 | [TS-0115](troubleshooting/0115-public-app-local-web-input-stop.md) | 공개 앱 갱신과 로컬 웹 지원 실행 중단 | desktop | 미해결 |
 | [TS-0116](troubleshooting/0116-greeting-manual-login-blocked.md) | 그리팅 공식 로그인 API 출처 누락 | desktop | 완료 |
 | [TS-0117](troubleshooting/0117-production-career-promotion-blocked.md) | 이력 첨부가 있는 개발 DB의 운영 승격 차단 | infra | 해결 |
+| [TS-0119](troubleshooting/0119-cicd-membership-fixture-target.md) | CI 멤버십 AI 합성 응답 목표 분량 불일치 | api | 완료 |
 
 ## 실험
 
@@ -323,4 +324,6 @@
 | [EXP-0186](experiments/0186-in-progress-monitor-regression.md) | 지원중 기본 진입과 기업별 진행 조회 회귀 | web | 완료 |
 | [EXP-0187](experiments/0187-cover-letter-gpt-6-1-sol.md) | 자소서 GPT-6.1 Sol Responses 전환 검증 | ai | 완료 |
 | [EXP-0188](experiments/0188-cover-letter-requirement-selection.md) | 자소서 AI 공고 항목·경험 선택 지시·목표 분량 95%와 1차 계약 충족 | ai | 계획 |
-| [EXP-0189](experiments/0189-database-career-promotion.md) | 개발 DB와 암호화 첨부의 운영 전체 이관 검증 | infra | 완료 |
+| [EXP-0189 · database-career-promotion](experiments/0189-database-career-promotion.md) | 개발 DB와 암호화 첨부의 운영 전체 이관 검증 | infra | 완료 |
+| [EXP-0189 · cicd-web-cache](experiments/0189-cicd-web-cache-and-docs-skip.md) | CI 웹 SHA 계층 분리와 문서 변경 배포 생략 | infra | 완료 |
+| [EXP-0190](experiments/0190-cicd-four-improvements.md) | CI CD 네 가지 개선의 격리 검증 | infra | 완료 |
