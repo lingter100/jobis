@@ -1091,7 +1091,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           instruction:'Clicking this control twice changed nothing, so it was not clicked again. Do not choose it. Continue with the other fields; if nothing else remains, finish.'}));
         await persist('click_no_progress_rejected');await snapshot.close();snapshot=null;continue;
       }
-      const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
+      let materialTarget;
+      try{materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);}
+      catch(error){
+        // 어느 칸의 목록인지 알 수 없는 선택지를 누르려던 경우는 여기서 먼저 걸린다. 아무것도 쓰지 않았으므로 아래 실행 단계의 같은 경우와 똑같이
+        // 열린 목록을 닫고 그 칸에 고르기(select)를 쓰라고 알린 뒤 이어간다(2026-11-17 그리팅 다우데이타: 회사명 목록의 '직접 입력하기'를 눌러 140번째 판단에서 종료).
+        journal.optionControlRejections??=[];
+        if((error?.code??error?.message)!=='PC_GENERIC_OPTION_CONTROL_UNCONFIRMED'||snapshot.used||journal.optionControlRejections.length>=8)throw error;
+        journal.optionControlRejections.push({sequence,writeDispatched:false});
+        await session.page.keyboard.press('Escape').catch(()=>{});
+        history.push(JSON.stringify({event:'validation_feedback',result:'option_without_field',ref:proposal.suggestion.element_ref,write_dispatched:false,
+          instruction:'This option is not tied to an observed field, so it was not clicked and the open list was closed. Use the select action on the field itself. If nothing with approved material remains, respond with done.'}));
+        await persist('option_control_rejected');await snapshot.close();snapshot=null;continue;
+      }
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
       let sourceAllocation;
