@@ -164,9 +164,9 @@ function Run({ ownerId }: { ownerId: string }) {
       setStates((prev) => ({ ...prev, [key]: state }));
       setNotes((prev) => ({ ...prev, [key]: note }));
       if (motion)
-        writeRun({ postingId, positionId, title, text: note, motion, href: href ?? here });
+        writeRun({ ownerId, postingId, positionId, title, text: note, motion, href: href ?? here });
     },
-    [postingId, positionId, title, here],
+    [ownerId, postingId, positionId, title, here],
   );
 
   // 단추를 누르면 여기서부터 끝까지 이어 간다. 화면을 떠나면 멈추고, 돌아와 다시 누르면 저장된 결과부터 이어 간다.
@@ -182,7 +182,7 @@ function Run({ ownerId }: { ownerId: string }) {
       motion: RunMotion,
       href?: string,
     ) => {
-      last = { postingId, positionId, title, text: note, motion, href: href ?? here };
+      last = { ownerId, postingId, positionId, title, text: note, motion, href: href ?? here };
       mark(key, state, note, motion, href);
     };
     // 진행 중 신호는 주기적으로 다시 써서 다람쥐가 "살아 있는 진행"인지 알게 한다.

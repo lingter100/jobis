@@ -133,8 +133,10 @@ function useScene(): Scene {
   const signedIn = auth.status === "authenticated";
   // 본 창의 자동 지원이 쓰는 진행 신호. 있으면 무엇보다 먼저 보여 준다 (지금 사용자가 지켜보는 일이므로).
   const [run, setRun] = useState<RunSignal | null>(null);
+  // 다른 계정이 남긴 신호(회사·직무 이름)는 읽지 않는다.
+  const runOwner = signedIn && auth.user ? String(auth.user.id) : "";
   useEffect(() => {
-    const sync = () => setRun(readRun());
+    const sync = () => setRun(readRun(runOwner));
     sync();
     const stop = subscribeRun(sync);
     const timer = setInterval(sync, 3000); // 오래된 신호를 치운다
@@ -142,7 +144,7 @@ function useScene(): Scene {
       stop();
       clearInterval(timer);
     };
-  }, []);
+  }, [runOwner]);
   // PC 앱이 알려 주는 확인 필요 칸(자료가 불확실해 건너뛴 칸). 있으면 가장 먼저 말한다.
   const [needs, setNeeds] = useState<NeedsInputSummary | null>(null);
   useEffect(() => window.jobisPet?.onNeedsInput((value) => setNeeds(value)), []);

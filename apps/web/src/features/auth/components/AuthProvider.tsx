@@ -10,6 +10,7 @@ import {
   type LoginPayload,
   type SignupPayload,
 } from "@/features/auth/api";
+import { writeRun } from "@/features/apply-run/run-store";
 
 type AuthStatus = "loading" | "authenticated" | "guest" | "unavailable";
 
@@ -94,6 +95,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (error) {
           if (!(error instanceof AuthApiError) || error.status !== 401) throw error;
         }
+        // 자동 지원 진행 안내(회사·직무 이름)를 다음 사용자에게 남기지 않는다.
+        writeRun(null);
         setUser(null);
         setStatus("guest");
       },
