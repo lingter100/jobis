@@ -85,3 +85,11 @@ node --test apps/web/tests/personal/jobs-start-progress-static.test.mjs
 정적 시험의 첫 시작 단추 timeout은 일반 웹 빌드에 공고 API 환경 변수가 빠진 원인이어서 앱 패키지와 같은 기존 API/AI 주소 설정으로 다시 빌드했다. 다음 실행은 최신 develop에서 없어진 모바일 ‘메뉴 펼치기’ 단추를 기다린 낡은 시험 가정으로 실패했다. 현재 메뉴의 실제 표시·현재 경로를 확인하도록 시험만 보완한 뒤 두 해상도에서 통과했다. 최초 Git stage/ESLint의 작업 디렉터리 실수도 각 올바른 경로에서 다시 수행했다. Next 보안 알림으로 중단된 빌드는 같은 명령 재시도로 61페이지 빌드를 완료했으며 의존성/경고 설정은 바꾸지 않았다.
 
 Codex 자체 리뷰이며 독립 리뷰가 아니다. 본인 선택/계정 경계·잘못된 완료 표시·숨은 반복 쓰기·CAPTCHA 미완을 검토했다. 기존 Windows 검색 선택 fixture의 선행 실패(EXP-0196)는 이 통합으로 해결했다고 보고하지 않는다. 원본 요약: [후속 통합 로그](../worklog/seong-donghyeon/logs/2026-11-17-425-merge-integration.log). 개발 배포와 후속 서버 검증 결과는 병합 뒤 별도로 기록한다.
+
+## 11. develop 병합·배포 결과
+
+MR !349를 source `2ec4e4e2`에서 develop에 squash 없이 병합했다. 병합 커밋은 `3636284ff394ab521db3587297a7fd5bde78be7b`다. 개발 Jenkins #302가 해당 SHA로 SUCCESS(253600ms)를 반환했고, 별도 post-deploy #7도 같은 SHA로 SUCCESS(565818ms)를 반환했다. 배포 DB/첨부 백업 검증과 서비스 시험이 통과했다. 서비스 교체 중 한 번 관찰한 502는 재기동 뒤 해소됐다.
+
+최종 공개 release의 환경은 dev, revision은 병합 SHA와 일치했다. web·api·ai health는 모두 HTTP200이다. 배포 상태 `jenkinsci/branch`와 후속 상태 `jobis/post-deploy`도 둘 다 success였다. 공개 EXE는 `0.1.0-preview.415`, 310858870바이트, manifest SHA256 `d5ed1179d56a933130816ec925d049e18ee9e9e51d55b3f187740d1ea7fa9159`다. 병합 SHA가 붙은 고정 파일의 HEAD200과 Content-Length 일치를 확인했다. 전체 파일을 다시 내려받아 로컬 해시를 검증한 결과와 구분한다.
+
+검증 결과 요약은 [배포 실행 기록](../worklog/seong-donghyeon/logs/2026-11-17-425-deploy-result.md)에 남겼다. 사용자 로컬 preview.431과 인증 창은 이번에 재시작하지 않았다. master/운영 반영·실제 한화 지원서 제출은 하지 않았다. 네이버 CAPTCHA 수정 미구현과 실계정 인증 후 전체 흐름 미확인은 계속 후속 범위다. 결과 기록 후속 MR은 Markdown 문서만 변경해 기존 검증 기준에 따라 재배포를 생략한다.
