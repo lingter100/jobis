@@ -113,7 +113,7 @@
 | [0094](0094-conditional-input-rounds.md) | 조건부 문항은 같은 PC 세션에서 새 승인으로 연결 | 제안 |
 | [0095](0095-db-session-csrf-lifecycle.md) | DB 로그인 세션의 CSRF 갱신 시점 분리 | 제안 |
 | [0096](0096-input-site-session-scope.md) | 지원 입력 세션을 회원·기기·사이트 범위로 복원 | 제안 |
-| [0097](0097-input-auth-resume.md) | 지원 입력의 로그인 대기와 백그라운드 복귀 | 제안 |
+| [0097](0097-input-auth-resume.md) | 지원 입력의 로그인 대기와 백그라운드 복귀 | 부분 대체 제안 (ADR-0179), 나머지 제안 |
 | [0098](0098-input-next-step.md) | 다단계 양식 이동을 관찰한 버튼과 승인에 연결 | 제안 |
 | [0099](0099-material-match-suggestion.md) | 자료 매칭 모델의 제안과 실행 승인을 분리 | 제안 |
 | [0100](0100-material-order-consistency.md) | 자료 순서 교차 확인과 선택 보류 | 제안 |
@@ -205,3 +205,4 @@
 | [0176](0176-cover-letter-gpt-6-1-sol-responses.md) | 자소서 AI를 GPT-6.1 Sol Responses API로 전환 | 승인 |
 | [0177](0177-verified-documentation-deploy-skip.md) | 개발 문서 변경의 전체 검증 기준 배포 생략 | 대체됨 (ADR-0178) |
 | [0178](0178-cicd-post-deploy-and-desktop-inputs.md) | 배포와 후속 검증 분리 및 앱 입력 기준 재사용 | 승인 |
+| [0179](0179-hanwha-manual-authentication.md) | 한화인 수동 소셜 인증과 API 세션 전달 범위 | 제안 |
