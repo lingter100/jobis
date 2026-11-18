@@ -1,0 +1,939 @@
+[
+ {
+  "id": "a1",
+  "note": "신입 대졸, 군필, 자격 2·어학 1·활동 1·수상 1·교육 1",
+  "rows": [
+   {
+    "id": "a1-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "한서준",
+     "lastName": "한",
+     "firstName": "서준",
+     "englishName": "Seojun Han",
+     "englishLastName": "Han",
+     "englishFirstName": "Seojun",
+     "birthDate": "1999-03-14",
+     "email": "applicant1@example.com",
+     "phone": "010-0000-1001",
+     "postalCode": "04501",
+     "address": "경기도 성남시 분당구 판교역로 166",
+     "addressDetail": "101동 1001호",
+     "gender": "남",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "비대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "군필",
+     "militaryServiceType": "현역병",
+     "militaryBranch": "육군",
+     "militaryRank": "병장",
+     "militaryDischargeType": "만기제대",
+     "militaryStartDate": "2019-05-13",
+     "militaryEndDate": "2020-12-01",
+     "militaryRole": "통신병"
+    }
+   },
+   {
+    "id": "a1-r1",
+    "kind": "EDUCATION",
+    "title": "가람고등학교",
+    "tag": "high",
+    "values": {
+     "school": "가람고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2015-03",
+     "endMonth": "2018-02",
+     "startDate": "2015-03-02",
+     "endDate": "2018-02-10",
+     "schoolLocation": "서울",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a1-r2",
+    "kind": "EDUCATION",
+    "title": "새빛대학교",
+    "tag": "univ",
+    "values": {
+     "school": "새빛대학교",
+     "major": "컴퓨터공학과",
+     "degree": "학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2018-03",
+     "endMonth": "2024-02",
+     "startDate": "2018-03-02",
+     "endDate": "2024-02-20",
+     "gpa": "3.82",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "공학계열"
+    }
+   },
+   {
+    "id": "a1-r3",
+    "kind": "CERTIFICATION",
+    "title": "정보처리기사",
+    "values": {
+     "name": "정보처리기사",
+     "issuer": "한국산업인력공단",
+     "acquiredDate": "2023-06-09",
+     "certificateNumber": "23201234567A",
+     "grade": "기사"
+    }
+   },
+   {
+    "id": "a1-r4",
+    "kind": "CERTIFICATION",
+    "title": "SQL 개발자",
+    "values": {
+     "name": "SQL 개발자",
+     "issuer": "한국데이터산업진흥원",
+     "acquiredDate": "2022-12-16",
+     "certificateNumber": "SQLD-048812"
+    }
+   },
+   {
+    "id": "a1-r5",
+    "kind": "LANGUAGE",
+    "title": "TOEIC",
+    "values": {
+     "testName": "TOEIC",
+     "language": "영어",
+     "score": "865",
+     "maxScore": "990",
+     "testDate": "2023-09-10",
+     "registrationNumber": "T-230910-4471"
+    }
+   },
+   {
+    "id": "a1-r6",
+    "kind": "ACTIVITY",
+    "title": "알고리즘 학회",
+    "values": {
+     "name": "알고리즘 학회",
+     "organization": "새빛대학교",
+     "role": "학회장",
+     "activityType": "교내활동",
+     "startMonth": "2021-03",
+     "endMonth": "2022-12",
+     "description": "주간 문제 풀이와 교내 대회 운영"
+    }
+   },
+   {
+    "id": "a1-r7",
+    "kind": "AWARD",
+    "title": "교내 해커톤 최우수상",
+    "values": {
+     "name": "교내 해커톤 최우수상",
+     "issuer": "새빛대학교",
+     "awardedDate": "2022-11-18",
+     "description": "배달 경로 추천 서비스"
+    }
+   },
+   {
+    "id": "a1-r8",
+    "kind": "TRAINING",
+    "title": "백엔드 개발자 과정",
+    "values": {
+     "name": "백엔드 개발자 과정",
+     "organization": "한빛아카데미",
+     "startMonth": "2023-07",
+     "endMonth": "2023-12",
+     "startDate": "2023-07-02",
+     "endDate": "2023-12-20",
+     "hours": "960",
+     "description": "하루 8시간 과정"
+    }
+   }
+  ]
+ },
+ {
+  "id": "a2",
+  "note": "경력 3건, 대학원 졸, 군 해당 없음, 어학 2, 링크 2, 자격 없음",
+  "rows": [
+   {
+    "id": "a2-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "윤지아",
+     "lastName": "윤",
+     "firstName": "지아",
+     "englishName": "Jia Yoon",
+     "englishLastName": "Yoon",
+     "englishFirstName": "Jia",
+     "birthDate": "1991-11-02",
+     "email": "applicant2@example.com",
+     "phone": "010-0000-1002",
+     "postalCode": "04502",
+     "address": "부산광역시 해운대구 센텀중앙로 79",
+     "addressDetail": "102동 1002호",
+     "gender": "여",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "비대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "해당없음",
+     "expectedSalary": "6800",
+     "previousSalary": "6200"
+    }
+   },
+   {
+    "id": "a2-r1",
+    "kind": "EDUCATION",
+    "title": "도담여자고등학교",
+    "tag": "high",
+    "values": {
+     "school": "도담여자고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2007-03",
+     "endMonth": "2010-02",
+     "startDate": "2007-03-02",
+     "endDate": "2010-02-10",
+     "schoolLocation": "경기",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a2-r2",
+    "kind": "EDUCATION",
+    "title": "한울대학교",
+    "tag": "univ",
+    "values": {
+     "school": "한울대학교",
+     "major": "통계학과",
+     "degree": "학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2010-03",
+     "endMonth": "2014-02",
+     "startDate": "2010-03-02",
+     "endDate": "2014-02-20",
+     "gpa": "3.91",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "자연계열"
+    }
+   },
+   {
+    "id": "a2-r3",
+    "kind": "EDUCATION",
+    "title": "한울대학교 대학원",
+    "tag": "grad",
+    "values": {
+     "school": "한울대학교 대학원",
+     "major": "데이터사이언스학과",
+     "degree": "석사",
+     "graduationStatus": "졸업",
+     "startMonth": "2014-03",
+     "endMonth": "2016-02",
+     "startDate": "2014-03-02",
+     "endDate": "2016-02-20",
+     "gpa": "4.21",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "공학계열",
+     "advisor": "문정혁",
+     "laboratory": "통계학습 연구실"
+    }
+   },
+   {
+    "id": "a2-r4",
+    "kind": "EMPLOYMENT",
+    "title": "누리데이터",
+    "values": {
+     "company": "누리데이터",
+     "department": "분석팀",
+     "jobTitle": "데이터 분석가",
+     "employmentType": "정규직",
+     "startMonth": "2016-03",
+     "endMonth": "2018-08",
+     "startDate": "2016-03-02",
+     "endDate": "2018-08-31",
+     "workingStatus": "퇴사",
+     "retirementReason": "이직",
+     "duties": "고객 이탈 예측 모형 개발"
+    }
+   },
+   {
+    "id": "a2-r5",
+    "kind": "EMPLOYMENT",
+    "title": "마루커머스",
+    "values": {
+     "company": "마루커머스",
+     "department": "추천플랫폼팀",
+     "jobTitle": "머신러닝 엔지니어",
+     "employmentType": "정규직",
+     "startMonth": "2018-09",
+     "endMonth": "2022-04",
+     "startDate": "2018-09-03",
+     "endDate": "2022-04-29",
+     "workingStatus": "퇴사",
+     "retirementReason": "이직",
+     "duties": "상품 추천 모형 운영과 실험"
+    }
+   },
+   {
+    "id": "a2-r6",
+    "kind": "EMPLOYMENT",
+    "title": "온새미로",
+    "values": {
+     "company": "온새미로",
+     "department": "AI랩",
+     "jobTitle": "시니어 머신러닝 엔지니어",
+     "employmentType": "정규직",
+     "startMonth": "2022-05",
+     "startDate": "2022-05-02",
+     "workingStatus": "재직",
+     "duties": "검색 순위 모형 개발과 팀 리드"
+    }
+   },
+   {
+    "id": "a2-r7",
+    "kind": "LANGUAGE",
+    "title": "TOEIC",
+    "values": {
+     "testName": "TOEIC",
+     "language": "영어",
+     "score": "945",
+     "maxScore": "990",
+     "testDate": "2021-04-11",
+     "registrationNumber": "T-210411-9920"
+    }
+   },
+   {
+    "id": "a2-r8",
+    "kind": "LANGUAGE",
+    "title": "OPIc",
+    "values": {
+     "testName": "OPIc",
+     "language": "영어",
+     "score": "IH",
+     "testDate": "2022-02-19",
+     "registrationNumber": "OP-220219-311"
+    }
+   },
+   {
+    "id": "a2-r9",
+    "kind": "LINK",
+    "title": "GitHub",
+    "values": {
+     "label": "GitHub",
+     "url": "https://github.com/example-jia"
+    }
+   },
+   {
+    "id": "a2-r10",
+    "kind": "LINK",
+    "title": "블로그",
+    "values": {
+     "label": "블로그",
+     "url": "https://blog.example.com/jia"
+    }
+   }
+  ]
+ },
+ {
+  "id": "a3",
+  "note": "고졸, 경력 1건, 군 면제, 자격 3, 어학 없음",
+  "rows": [
+   {
+    "id": "a3-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "강태오",
+     "lastName": "강",
+     "firstName": "태오",
+     "englishName": "Taeo Kang",
+     "englishLastName": "Kang",
+     "englishFirstName": "Taeo",
+     "birthDate": "1996-07-21",
+     "email": "applicant3@example.com",
+     "phone": "010-0000-1003",
+     "postalCode": "04503",
+     "address": "대전광역시 유성구 대학로 291",
+     "addressDetail": "103동 1003호",
+     "gender": "남",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "비대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "면제"
+    }
+   },
+   {
+    "id": "a3-r1",
+    "kind": "EDUCATION",
+    "title": "미르공업고등학교",
+    "tag": "high",
+    "values": {
+     "school": "미르공업고등학교",
+     "major": "전기과",
+     "graduationStatus": "졸업",
+     "startMonth": "2012-03",
+     "endMonth": "2015-02",
+     "startDate": "2012-03-02",
+     "endDate": "2015-02-06",
+     "schoolLocation": "인천",
+     "majorCategory": "공업계"
+    }
+   },
+   {
+    "id": "a3-r2",
+    "kind": "EMPLOYMENT",
+    "title": "다온전기",
+    "values": {
+     "company": "다온전기",
+     "department": "설비관리팀",
+     "jobTitle": "전기 설비 기사",
+     "employmentType": "정규직",
+     "startMonth": "2015-03",
+     "endMonth": "2023-10",
+     "startDate": "2015-03-02",
+     "endDate": "2023-10-31",
+     "workingStatus": "퇴사",
+     "retirementReason": "계약 만료",
+     "duties": "수변전 설비 점검과 유지 보수"
+    }
+   },
+   {
+    "id": "a3-r3",
+    "kind": "CERTIFICATION",
+    "title": "전기기능사",
+    "values": {
+     "name": "전기기능사",
+     "issuer": "한국산업인력공단",
+     "acquiredDate": "2014-10-17",
+     "certificateNumber": "14404010123K",
+     "grade": "기능사"
+    }
+   },
+   {
+    "id": "a3-r4",
+    "kind": "CERTIFICATION",
+    "title": "전기산업기사",
+    "values": {
+     "name": "전기산업기사",
+     "issuer": "한국산업인력공단",
+     "acquiredDate": "2019-08-23",
+     "certificateNumber": "19203040456B",
+     "grade": "산업기사"
+    }
+   },
+   {
+    "id": "a3-r5",
+    "kind": "CERTIFICATION",
+    "title": "1종 보통 운전면허",
+    "values": {
+     "name": "1종 보통 운전면허",
+     "issuer": "경찰청",
+     "acquiredDate": "2015-01-12",
+     "certificateNumber": "11-15-012345-67",
+     "grade": "1종 보통"
+    }
+   }
+  ]
+ },
+ {
+  "id": "a4",
+  "note": "편입(전문대 → 4년제), 신입, 군필(공군), 장애 대상",
+  "rows": [
+   {
+    "id": "a4-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "서하람",
+     "lastName": "서",
+     "firstName": "하람",
+     "englishName": "Haram Seo",
+     "englishLastName": "Seo",
+     "englishFirstName": "Haram",
+     "birthDate": "1998-01-30",
+     "email": "applicant4@example.com",
+     "phone": "010-0000-1004",
+     "postalCode": "04504",
+     "address": "서울특별시 중구 세종대로 110",
+     "addressDetail": "104동 1004호",
+     "gender": "남",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "군필",
+     "militaryServiceType": "현역병",
+     "militaryBranch": "공군",
+     "militaryRank": "병장",
+     "militaryDischargeType": "만기제대",
+     "militaryStartDate": "2018-08-20",
+     "militaryEndDate": "2020-07-19",
+     "militaryRole": "전산병"
+    }
+   },
+   {
+    "id": "a4-r1",
+    "kind": "EDUCATION",
+    "title": "솔빛고등학교",
+    "tag": "high",
+    "values": {
+     "school": "솔빛고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2013-03",
+     "endMonth": "2016-02",
+     "startDate": "2013-03-02",
+     "endDate": "2016-02-10",
+     "schoolLocation": "대구",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a4-r2",
+    "kind": "EDUCATION",
+    "title": "나래전문대학",
+    "tag": "college",
+    "values": {
+     "school": "나래전문대학",
+     "major": "정보통신과",
+     "degree": "전문학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2016-03",
+     "endMonth": "2021-02",
+     "startDate": "2016-03-02",
+     "endDate": "2021-02-20",
+     "gpa": "3.60",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "공학계열"
+    }
+   },
+   {
+    "id": "a4-r3",
+    "kind": "EDUCATION",
+    "title": "가온대학교",
+    "tag": "univ",
+    "values": {
+     "school": "가온대학교",
+     "major": "소프트웨어학과",
+     "degree": "학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2021-03",
+     "endMonth": "2023-02",
+     "startDate": "2021-03-02",
+     "endDate": "2023-02-20",
+     "gpa": "3.95",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "편입",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "공학계열"
+    }
+   },
+   {
+    "id": "a4-r4",
+    "kind": "LANGUAGE",
+    "title": "TOEIC Speaking",
+    "values": {
+     "testName": "TOEIC Speaking",
+     "language": "영어",
+     "score": "150",
+     "maxScore": "200",
+     "testDate": "2023-05-21",
+     "registrationNumber": "TS-230521-812"
+    }
+   },
+   {
+    "id": "a4-r5",
+    "kind": "CERTIFICATION",
+    "title": "네트워크관리사 2급",
+    "values": {
+     "name": "네트워크관리사 2급",
+     "issuer": "한국정보통신자격협회",
+     "acquiredDate": "2020-11-06",
+     "certificateNumber": "NW2-2020-11872",
+     "grade": "2급"
+    }
+   }
+  ]
+ },
+ {
+  "id": "a5",
+  "note": "졸업 예정 재학생, 같은 회사 인턴 2건(부서만 다름), 어학 JLPT, 수상 2",
+  "rows": [
+   {
+    "id": "a5-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "문가은",
+     "lastName": "문",
+     "firstName": "가은",
+     "englishName": "Gaeun Moon",
+     "englishLastName": "Moon",
+     "englishFirstName": "Gaeun",
+     "birthDate": "2002-09-08",
+     "email": "applicant5@example.com",
+     "phone": "010-0000-1005",
+     "postalCode": "04505",
+     "address": "경기도 성남시 분당구 판교역로 166",
+     "addressDetail": "105동 1005호",
+     "gender": "여",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "비대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "해당없음",
+     "availableDate": "2027-03-02"
+    }
+   },
+   {
+    "id": "a5-r1",
+    "kind": "EDUCATION",
+    "title": "이든고등학교",
+    "tag": "high",
+    "values": {
+     "school": "이든고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2018-03",
+     "endMonth": "2021-02",
+     "startDate": "2018-03-02",
+     "endDate": "2021-02-10",
+     "schoolLocation": "부산",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a5-r2",
+    "kind": "EDUCATION",
+    "title": "바른대학교",
+    "tag": "univ",
+    "values": {
+     "school": "바른대학교",
+     "major": "경영학과",
+     "degree": "학사",
+     "graduationStatus": "졸업예정",
+     "startMonth": "2021-03",
+     "endMonth": "2027-02",
+     "startDate": "2021-03-02",
+     "endDate": "2027-02-20",
+     "gpa": "4.08",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "상경계열"
+    }
+   },
+   {
+    "id": "a5-r3",
+    "kind": "EMPLOYMENT",
+    "title": "세움컨설팅 (전략기획실)",
+    "values": {
+     "company": "세움컨설팅",
+     "department": "전략기획실",
+     "jobTitle": "인턴",
+     "employmentType": "인턴",
+     "startMonth": "2025-01",
+     "endMonth": "2025-02",
+     "startDate": "2025-01-06",
+     "endDate": "2025-02-28",
+     "workingStatus": "퇴사",
+     "retirementReason": "인턴 기간 종료",
+     "duties": "시장 조사 자료 정리"
+    }
+   },
+   {
+    "id": "a5-r4",
+    "kind": "EMPLOYMENT",
+    "title": "세움컨설팅 (마케팅팀)",
+    "values": {
+     "company": "세움컨설팅",
+     "department": "마케팅팀",
+     "jobTitle": "인턴",
+     "employmentType": "인턴",
+     "startMonth": "2025-07",
+     "endMonth": "2025-08",
+     "startDate": "2025-07-01",
+     "endDate": "2025-08-29",
+     "workingStatus": "퇴사",
+     "retirementReason": "인턴 기간 종료",
+     "duties": "캠페인 성과 보고서 작성"
+    }
+   },
+   {
+    "id": "a5-r5",
+    "kind": "LANGUAGE",
+    "title": "JLPT",
+    "values": {
+     "testName": "JLPT",
+     "language": "일본어",
+     "score": "N2",
+     "testDate": "2024-12-01",
+     "registrationNumber": "JL-241201-2205"
+    }
+   },
+   {
+    "id": "a5-r6",
+    "kind": "AWARD",
+    "title": "마케팅 공모전 우수상",
+    "values": {
+     "name": "마케팅 공모전 우수상",
+     "issuer": "한국마케팅협회",
+     "awardedDate": "2025-10-24",
+     "description": "지역 상권 활성화 기획"
+    }
+   },
+   {
+    "id": "a5-r7",
+    "kind": "AWARD",
+    "title": "성적 우수 장학금",
+    "values": {
+     "name": "성적 우수 장학금",
+     "issuer": "바른대학교",
+     "awardedDate": "2024-03-04",
+     "description": "2023학년도 2학기 학과 수석"
+    }
+   }
+  ]
+ },
+ {
+  "id": "a6",
+  "note": "해외 대학 졸, 경력 2건, 어학 TOEFL, 자격 1",
+  "rows": [
+   {
+    "id": "a6-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "최이안",
+     "lastName": "최",
+     "firstName": "이안",
+     "englishName": "Ian Choi",
+     "englishLastName": "Choi",
+     "englishFirstName": "Ian",
+     "birthDate": "1993-04-17",
+     "email": "applicant6@example.com",
+     "phone": "010-0000-1006",
+     "postalCode": "04506",
+     "address": "부산광역시 해운대구 센텀중앙로 79",
+     "addressDetail": "106동 1006호",
+     "gender": "남",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "비대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "군필",
+     "militaryServiceType": "현역병",
+     "militaryBranch": "해군",
+     "militaryRank": "병장",
+     "militaryDischargeType": "만기제대",
+     "militaryStartDate": "2013-02-18",
+     "militaryEndDate": "2014-12-17",
+     "militaryRole": "갑판병"
+    }
+   },
+   {
+    "id": "a6-r1",
+    "kind": "EDUCATION",
+    "title": "한별고등학교",
+    "tag": "high",
+    "values": {
+     "school": "한별고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2009-03",
+     "endMonth": "2012-02",
+     "startDate": "2009-03-02",
+     "endDate": "2012-02-10",
+     "schoolLocation": "서울",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a6-r2",
+    "kind": "EDUCATION",
+    "title": "University of Example State",
+    "tag": "univ",
+    "values": {
+     "school": "University of Example State",
+     "major": "Mechanical Engineering",
+     "degree": "학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2015-09",
+     "endMonth": "2019-05",
+     "startDate": "2015-09-02",
+     "endDate": "2019-05-20",
+     "gpa": "3.70",
+     "gpaScale": "4.0",
+     "schoolLocation": "해외",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "미국",
+     "majorCategory": "공학계열"
+    }
+   },
+   {
+    "id": "a6-r3",
+    "kind": "EMPLOYMENT",
+    "title": "새론모빌리티",
+    "values": {
+     "company": "새론모빌리티",
+     "department": "구동설계팀",
+     "jobTitle": "기구 설계 엔지니어",
+     "employmentType": "정규직",
+     "startMonth": "2019-08",
+     "endMonth": "2022-12",
+     "startDate": "2019-08-05",
+     "endDate": "2022-12-30",
+     "workingStatus": "퇴사",
+     "retirementReason": "이직",
+     "duties": "감속기 하우징 설계"
+    }
+   },
+   {
+    "id": "a6-r4",
+    "kind": "EMPLOYMENT",
+    "title": "다솜로보틱스",
+    "values": {
+     "company": "다솜로보틱스",
+     "department": "하드웨어팀",
+     "jobTitle": "선임 연구원",
+     "employmentType": "정규직",
+     "startMonth": "2023-01",
+     "startDate": "2023-01-02",
+     "workingStatus": "재직",
+     "duties": "협동 로봇 관절 모듈 설계"
+    }
+   },
+   {
+    "id": "a6-r5",
+    "kind": "LANGUAGE",
+    "title": "TOEFL",
+    "values": {
+     "testName": "TOEFL",
+     "language": "영어",
+     "score": "104",
+     "maxScore": "120",
+     "testDate": "2015-03-07",
+     "registrationNumber": "TF-150307-6610"
+    }
+   },
+   {
+    "id": "a6-r6",
+    "kind": "CERTIFICATION",
+    "title": "일반기계기사",
+    "values": {
+     "name": "일반기계기사",
+     "issuer": "한국산업인력공단",
+     "acquiredDate": "2021-06-02",
+     "certificateNumber": "21201050789C",
+     "grade": "기사"
+    }
+   },
+   {
+    "id": "a6-r7",
+    "kind": "LINK",
+    "title": "LinkedIn",
+    "values": {
+     "label": "LinkedIn",
+     "url": "https://www.linkedin.com/in/example-ian"
+    }
+   }
+  ]
+ },
+ {
+  "id": "a7",
+  "note": "최소 정보: 기본정보와 학력만",
+  "rows": [
+   {
+    "id": "a7-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "오세린",
+     "lastName": "오",
+     "firstName": "세린",
+     "birthDate": "2000-12-25",
+     "email": "applicant7@example.com",
+     "phone": "010-0000-1007",
+     "gender": "여"
+    }
+   },
+   {
+    "id": "a7-r1",
+    "kind": "EDUCATION",
+    "title": "늘봄고등학교",
+    "tag": "high",
+    "values": {
+     "school": "늘봄고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2016-03",
+     "endMonth": "2019-02",
+     "startDate": "2016-03-02",
+     "endDate": "2019-02-10",
+     "schoolLocation": "서울",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a7-r2",
+    "kind": "EDUCATION",
+    "title": "다정대학교",
+    "tag": "univ",
+    "values": {
+     "school": "다정대학교",
+     "major": "국어국문학과",
+     "degree": "학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2019-03",
+     "endMonth": "2023-02",
+     "startDate": "2019-03-02",
+     "endDate": "2023-02-20",
+     "gpa": "3.45",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국"
+    }
+   }
+  ]
+ }
+]
