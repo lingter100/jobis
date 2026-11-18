@@ -16,7 +16,7 @@ function resume(applicant) {
     count[row.kind] = (count[row.kind] ?? 0) + 1;
     const alias = row.kind.slice(0, 3) + count[row.kind];
     rows.push({ ...row, alias });
-    for (const [key, value] of Object.entries(row.values)) items.push({ id: `${alias}.${key}`, line: `${alias}.${key} | ${row.kind} · ${row.title} · ${key} | ${String(value).slice(0, 120)}` });
+    for (const [key, value] of Object.entries(row.values)) items.push({ id: `${alias}.${key}`, value: String(value), line: `${alias}.${key} | ${row.kind} · ${row.title} · ${key} | ${String(value).slice(0, 120)}` });
   }
   const of = (kind, tags) => rows.filter(row => row.kind === kind && (!tags || tags.includes(row.tag)));
   return { items, rows, of };
@@ -47,7 +47,7 @@ const choice = (row, key, options, map) => {
   if (!row || row.values[key] === undefined) return { type: 'empty' };
   const value = String(row.values[key]);
   const hit = options.find(option => clean(option) === value) ?? (map ? options.find(option => map(value, clean(option))) : undefined);
-  return hit ? { type: 'option', value: hit } : null; // 대응하는 선택지를 정할 수 없으면 채점하지 않는다
+  return hit ? { type: 'option', value: hit, source: `${row.alias}.${key}` } : null; // 대응하는 선택지를 정할 수 없으면 채점하지 않는다
 };
 const START = ['startDate', 'startMonth'], END = ['endDate', 'endMonth'];
 const prefix = (value, option) => option.startsWith(value) || value.startsWith(option) || option.startsWith(value.replace(/계열?$/, ''));
