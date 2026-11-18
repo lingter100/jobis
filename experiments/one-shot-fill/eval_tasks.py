@@ -101,9 +101,9 @@ def crop(screen: Path, batch: list[dict], marks: bool, max_height: int = 2600):
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def ask(endpoint: str, model: str, content, max_tokens: int, timeout: int):
+def ask(endpoint: str, model: str, content, max_tokens: int, timeout: int, system=None):
     body = json.dumps({"model": model, "temperature": 0, "max_tokens": max_tokens,
-                       "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}]}).encode("utf-8")
+                       "messages": [{"role": "system", "content": system or SYSTEM}, {"role": "user", "content": content}]}).encode("utf-8")
     request = urllib.request.Request(endpoint.rstrip("/") + "/chat/completions", data=body, headers={"Content-Type": "application/json"})
     started = time.time()
     with urllib.request.urlopen(request, timeout=timeout) as response:
