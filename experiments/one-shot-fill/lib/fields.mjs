@@ -29,7 +29,12 @@ export function isAddButton(element) {
  * 이 판단은 모델에 맡기지 않고 코드가 막는다.
  */
 export function isConsentField(field) {
-  return /동의|약관|agree|consent/i.test(`${field.context} ${field.label} ${field.options.join(" ")}`);
+  const text = `${field.context} ${field.label} ${field.options.join(" ")}`;
+  if (/동의|약관|agree|consent/i.test(text)) return true;
+  // 체크·고르기 칸은 동의라는 말 없이도 허락을 받는 경우가 있다(Lever의 "Yes, … can contact me about future job opportunities").
+  // 글자 칸에는 이 넓은 기준을 쓰지 않는다. "개인정보" 같은 구역 이름 아래의 이름·연락처 칸까지 막게 된다.
+  const isToggle = ["checkbox", "radio"].includes(field.kind);
+  return isToggle && /수신|허락|개인정보|privacy|policy|terms|acknowledge|certify|contact me|opt[- ]?in|subscribe|newsletter|marketing/i.test(text);
 }
 
 /**

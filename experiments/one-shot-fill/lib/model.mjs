@@ -340,10 +340,68 @@ export async function askFillPlan(resume, fields, allFields, { verify = true } =
       } catch (error) {
         calls.push({ step: "review", error: String(error?.message ?? error).slice(0, 200) });
       }
+      try {
+        const { unsupported, seconds } = await askEvidence(resumeText, chunk, chunkAnswers, (field) =>
+          rowsOf(field).flatMap((alias) => itemsOf(alias).map((item) => item.id)),
+        );
+        for (const n of unsupported) {
+          rejected.set(n, chunkAnswers.get(n));
+          chunkAnswers.set(n, null);
+        }
+        calls.push({ step: "evidence", unsupported: unsupported.length, seconds: Number(seconds.toFixed(2)) });
+      } catch (error) {
+        // 근거를 확인하지 못한 선택은 넣지 않는다. 고르는 칸은 틀리면 지원자의 뜻과 다른 표시가 된다.
+        for (const field of chunk.filter(isChoice)) {
+          if (answerToText(chunkAnswers.get(field.n), {}) === null) continue;
+          rejected.set(field.n, chunkAnswers.get(field.n));
+          chunkAnswers.set(field.n, null);
+        }
+        calls.push({ step: "evidence", error: String(error?.message ?? error).slice(0, 200) });
+      }
     }
     for (const [n, value] of chunkAnswers) answers.set(n, value);
   }
   return { answers, rejected, calls, blockRows: Object.fromEntries(rowsByBlock) };
+}
+
+// ---------------------------------------------------------------- 선택의 근거
+
+const isChoice = (field) => field.kind === "checkbox" || field.options.length > 0;
+
+const EVIDENCE_SYSTEM =
+  "채용 지원서의 고르는 칸·체크 칸에 무엇을 고를지 정해 둔 것을 확인한다. 선택마다, 지원자 이력의 어느 항목이 그 선택의 근거인지 그 항목의 id를 적는다.\n" +
+  "이력에 그 선택을 뒷받침하는 항목이 없으면 null을 적는다. " +
+  "지원자의 희망·선호(희망 근무지, 입사 가능 시기 등), 허락·수신·확인 표시, 인종처럼 이력에 적혀 있지 않은 것은 근거가 없으므로 null이다.\n" +
+  "답은 JSON 하나만 낸다.";
+
+/**
+ * 고르는 칸·체크 칸의 선택마다 근거가 되는 이력 항목을 대게 한다. 대지 못한 선택은 뺀다.
+ * 처음 보는 지원서(Lever)에서 모델이 근거 없이 희망 매장 20곳과 연락 수신 허락에 체크하고 인종을 골랐다.
+ * @param itemIdsOf 칸 → 그 칸의 묶음에 쓸 수 있는 이력 항목 id 목록
+ * @returns {Promise<{unsupported: number[], seconds: number}>} 근거를 대지 못한 칸 번호
+ */
+async function askEvidence(resumeText, chunk, chunkAnswers, itemIdsOf) {
+  const chosen = chunk.filter((field) => isChoice(field) && answerToText(chunkAnswers.get(field.n), {}) !== null);
+  if (!chosen.length) return { unsupported: [], seconds: 0 };
+  const lines = chosen.map((field) => {
+    const name = [field.context, field.label].filter(Boolean).join(" · ") || "(이름 없음)";
+    const others = field.kind === "checkbox" ? "체크 / 비움" : field.options.slice(0, 12).join(" / ");
+    return `#${field.n} | 칸: ${name} | 보기: ${others} | 고른 것: ${chunkAnswers.get(field.n)}`;
+  });
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(
+      chosen.map((field) => {
+        const ids = itemIdsOf(field);
+        return [`#${field.n}`, ids.length ? { anyOf: [{ enum: ids }, { type: "null" }] } : { type: "null" }];
+      }),
+    ),
+    required: chosen.map((field) => `#${field.n}`),
+    additionalProperties: false,
+  };
+  const user = `${resumeText}\n\n[고른 것]\n${lines.join("\n")}\n\n형식: {"#번호": "근거가 되는 이력 항목 id" 또는 null}`;
+  const { answer, seconds } = await askJson({ system: EVIDENCE_SYSTEM, user, schema, maxTokens: 800 });
+  return { unsupported: chosen.filter((field) => !answer[`#${field.n}`]).map((field) => field.n), seconds };
 }
 
 // ---------------------------------------------------------------- 넣기 전 검토
