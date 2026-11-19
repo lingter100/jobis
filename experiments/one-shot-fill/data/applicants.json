@@ -935,5 +935,154 @@
     }
    }
   ]
+ },
+ {
+  "id": "a8",
+  "note": "넣기 시험용. 학교·회사·자격·시험 이름은 실제 목록에 있는 이름",
+  "rows": [
+   {
+    "id": "a8-r0",
+    "kind": "PERSONAL",
+    "title": "기본정보",
+    "tag": "personal",
+    "values": {
+     "fullName": "임도윤",
+     "lastName": "임",
+     "firstName": "도윤",
+     "englishName": "Doyun Lim",
+     "englishLastName": "Lim",
+     "englishFirstName": "Doyun",
+     "birthDate": "1995-06-18",
+     "email": "applicant8@example.com",
+     "phone": "010-0000-1008",
+     "postalCode": "04508",
+     "address": "서울특별시 중구 세종대로 110",
+     "addressDetail": "108동 1008호",
+     "gender": "남",
+     "nationality": "대한민국",
+     "applicationChannel": "회사 채용사이트",
+     "disabilityStatus": "비대상",
+     "veteranStatus": "비대상",
+     "militaryStatus": "군필",
+     "militaryServiceType": "현역병",
+     "militaryBranch": "육군",
+     "militaryRank": "병장",
+     "militaryDischargeType": "만기제대",
+     "militaryStartDate": "2015-03-09",
+     "militaryEndDate": "2016-12-08",
+     "militaryRole": "행정병"
+    }
+   },
+   {
+    "id": "a8-r1",
+    "kind": "EDUCATION",
+    "title": "경기고등학교",
+    "tag": "high",
+    "values": {
+     "school": "경기고등학교",
+     "graduationStatus": "졸업",
+     "startMonth": "2011-03",
+     "endMonth": "2014-02",
+     "startDate": "2011-03-02",
+     "endDate": "2014-02-10",
+     "schoolLocation": "서울",
+     "majorCategory": "인문계"
+    }
+   },
+   {
+    "id": "a8-r2",
+    "kind": "EDUCATION",
+    "title": "한양대학교",
+    "tag": "univ",
+    "values": {
+     "school": "한양대학교",
+     "major": "컴퓨터공학과",
+     "degree": "학사",
+     "graduationStatus": "졸업",
+     "startMonth": "2014-03",
+     "endMonth": "2020-02",
+     "startDate": "2014-03-02",
+     "endDate": "2020-02-20",
+     "gpa": "3.74",
+     "gpaScale": "4.5",
+     "schoolLocation": "서울",
+     "campusType": "본교",
+     "entranceType": "입학",
+     "dayOrNight": "주간",
+     "majorType": "주전공",
+     "country": "대한민국",
+     "majorCategory": "공학계열"
+    }
+   },
+   {
+    "id": "a8-r3",
+    "kind": "EMPLOYMENT",
+    "title": "안랩",
+    "values": {
+     "company": "(주)안랩",
+     "department": "보안관제팀",
+     "jobTitle": "선임연구원",
+     "employmentType": "정규직",
+     "startMonth": "2020-03",
+     "endMonth": "2024-06",
+     "startDate": "2020-03-02",
+     "endDate": "2024-06-28",
+     "workingStatus": "퇴사",
+     "retirementReason": "이직",
+     "duties": "보안 관제 탐지 규칙 개발"
+    }
+   },
+   {
+    "id": "a8-r4",
+    "kind": "CERTIFICATION",
+    "title": "정보처리기사",
+    "values": {
+     "name": "정보처리기사",
+     "issuer": "한국산업인력공단",
+     "acquiredDate": "2019-08-16",
+     "certificateNumber": "19202010345B",
+     "grade": "기사"
+    }
+   },
+   {
+    "id": "a8-r5",
+    "kind": "LANGUAGE",
+    "title": "TOEIC",
+    "values": {
+     "testName": "TOEIC",
+     "language": "영어",
+     "score": "880",
+     "maxScore": "990",
+     "testDate": "2019-11-24",
+     "registrationNumber": "T-191124-3317"
+    }
+   },
+   {
+    "id": "a8-r6",
+    "kind": "AWARD",
+    "title": "교내 프로그래밍 경진대회 금상",
+    "values": {
+     "name": "교내 프로그래밍 경진대회 금상",
+     "issuer": "한양대학교",
+     "awardedDate": "2018-11-09",
+     "description": "알고리즘 부문"
+    }
+   },
+   {
+    "id": "a8-r7",
+    "kind": "TRAINING",
+    "title": "정보보호 전문가 과정",
+    "values": {
+     "name": "정보보호 전문가 과정",
+     "organization": "한국인터넷진흥원",
+     "startMonth": "2019-07",
+     "endMonth": "2019-12",
+     "startDate": "2019-07-02",
+     "endDate": "2019-12-20",
+     "hours": "480",
+     "description": "침해 대응 실습"
+    }
+   }
+  ]
  }
 ]

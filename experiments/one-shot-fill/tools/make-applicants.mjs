@@ -73,6 +73,13 @@ const people = [
   person('a7', '최소 정보: 기본정보와 학력만',
     { fullName: '오세린', lastName: '오', firstName: '세린', birthDate: '2000-12-25', email: 'applicant7@example.com', phone: '010-0000-1007', gender: '여' },
     [high('늘봄고등학교', '2016-03', '2019-02'), college('univ', '다정대학교', '국어국문학과', '학사', '졸업', '2019-03', '2023-02', '3.45')]),
+  // 넣기 시험용: 검색해서 고르는 칸(학교·회사·자격·시험)은 사이트 목록에 실제로 있는 이름이어야 고를 수 있다. 사람 정보는 지어낸 것이다.
+  person('a8', '넣기 시험용. 학교·회사·자격·시험 이름은 실제 목록에 있는 이름',
+    base('임도윤', '임', '도윤', 'Lim', 'Doyun', '1995-06-18', 8, '남', { ...military('군필', { ...served, militaryStartDate: '2015-03-09', militaryEndDate: '2016-12-08', militaryRole: '행정병' }) }),
+    [high('경기고등학교', '2011-03', '2014-02'), college('univ', '한양대학교', '컴퓨터공학과', '학사', '졸업', '2014-03', '2020-02', '3.74', { majorCategory: '공학계열' }),
+      job('안랩', { company: '(주)안랩', department: '보안관제팀', jobTitle: '선임연구원', employmentType: '정규직', startMonth: '2020-03', endMonth: '2024-06', startDate: '2020-03-02', endDate: '2024-06-28', workingStatus: '퇴사', retirementReason: '이직', duties: '보안 관제 탐지 규칙 개발' }),
+      cert('정보처리기사', '한국산업인력공단', '2019-08-16', '19202010345B', '기사'), lang('TOEIC', '영어', '880', '990', '2019-11-24', 'T-191124-3317'),
+      award('교내 프로그래밍 경진대회 금상', '한양대학교', '2018-11-09', '알고리즘 부문'), training('정보보호 전문가 과정', '한국인터넷진흥원', '2019-07', '2019-12', '480', '침해 대응 실습')]),
 ];
 writeFileSync(process.argv[2], JSON.stringify(people, null, 1));
 console.log(people.map(p => `${p.id}:${p.rows.length}행/${p.rows.reduce((sum, row) => sum + Object.keys(row.values).length, 0)}값`).join(' '));
