@@ -1,0 +1,14 @@
+{
+  "tests/generic-approval-expiry.test.mjs": "테스트 1개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-choice-discovery.test.mjs": "테스트 1개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-click-progress.test.mjs": "테스트 1개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-entry-auth.test.mjs": "테스트 3개 중 3개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-entry-background.test.mjs": "테스트 12개 중 5개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-entry-navigation.test.mjs": "테스트 7개 중 6개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-package-flow-transport.test.mjs": "테스트 4개 중 2개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-paused-session.test.mjs": "테스트 7개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-query-progress.test.mjs": "테스트 2개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-repeat-progress.test.mjs": "테스트 4개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/generic-select-visibility.test.mjs": "테스트 1개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)",
+  "tests/interactive-browser-window.test.mjs": "테스트 3개 중 1개 실패. 원인 미확인 (2026-11-19 기준선)"
+}

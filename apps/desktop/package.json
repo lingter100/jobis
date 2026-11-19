@@ -11,6 +11,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "test": "node scripts/test.mjs",
+    "test:gate": "node ../../scripts/audit/run-tests-per-file.mjs . tests .test-results.json --timeout 240 --known tests/known-failures.json",
     "test:native": "npm run build && node tests/native-smoke.mjs",
     "check": "tsc --noEmit",
     "browser": "playwright install chromium",

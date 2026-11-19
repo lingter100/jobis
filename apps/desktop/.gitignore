@@ -2,3 +2,4 @@ browser/
 state/
 .test-build/
 .web-preview/
+.test-results.json
