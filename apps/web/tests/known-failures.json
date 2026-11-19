@@ -1,6 +1,6 @@
 {
-  "tests/personal/action-program-browser.test.mjs": "2분 안에 끝나지 않는다. 원인 미확인 (2026-11-19 기준선)",
-  "tests/personal/generic-question-results-browser.test.mjs": "브라우저 테스트가 30초 제한에 걸린다. 원인 미확인 (2026-11-19 기준선)",
+  "tests/personal/action-program-browser.test.mjs": "테스트 13개가 각각 30초 제한에 걸려 파일 전체가 2분을 넘긴다. 화면에 기다리는 글자가 나타나지 않는다. 원인 미확인 (2026-11-19 기준선)",
+  "tests/personal/generic-question-results-browser.test.mjs": "브라우저 테스트가 30초 제한에 걸린다. 위 두 파일과 같은 종류로 보이나 확인하지 않음 (2026-11-19 기준선)",
   "tests/personal/jobs-start-progress-static.test.mjs": "웹을 먼저 빌드해 out/ 폴더가 있어야 돈다 (2026-11-19 기준선)",
-  "tests/personal/question-cache-browser.test.mjs": "브라우저 테스트가 30초 제한에 걸린다. 원인 미확인 (2026-11-19 기준선)"
+  "tests/personal/question-cache-browser.test.mjs": "화면에 저장 문항 글자가 나타나기를 기다리다 30초 제한에 걸린다. 원인 미확인 (2026-11-19 기준선)"
 }
