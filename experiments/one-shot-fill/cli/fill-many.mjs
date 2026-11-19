@@ -17,6 +17,8 @@ const sites = JSON.parse(readFileSync(flag("--sites"), "utf8"));
 const allApplicants = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../data/applicants.json"), "utf8"));
 const applicantIds = flag("--applicants")?.split(",") ?? allApplicants.map((row) => row.id);
 const parallel = Number(flag("--parallel", "3"));
+/** fill.mjs에 그대로 넘기는 선택 사항. */
+const passThrough = ["--no-review", "--no-image"].filter((name) => args.includes(name));
 mkdirSync(outDir, { recursive: true });
 
 const jobs = sites.flatMap(({ site, url }) =>
@@ -27,7 +29,7 @@ function runOne(job) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
-      [path.resolve(import.meta.dirname, "fill.mjs"), "--url", job.url, "--site", job.site, "--applicant", job.applicant, "--out", job.file],
+      [path.resolve(import.meta.dirname, "fill.mjs"), "--url", job.url, "--site", job.site, "--applicant", job.applicant, "--out", job.file, ...passThrough],
       { stdio: ["ignore", "ignore", "pipe"] },
     );
     let stderr = "";
@@ -57,7 +59,7 @@ const add = (into, from) => COUNTS.forEach((name) => (into[name] += from[name]))
 const percent = (part, whole) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : "-");
 
 const groups = { all: {}, site: {}, applicant: {} };
-const cell = (table, key) => (table[key] ??= { runs: 0, plan: emptyCounts(), screen: emptyCounts(), seconds: 0, consentChecked: 0, blocked: 0, appeared: 0, enterFailed: 0 });
+const cell = (table, key) => (table[key] ??= { runs: 0, plan: emptyCounts(), screen: emptyCounts(), seconds: 0, consentChecked: 0, blocked: 0, appeared: 0, enterFailed: 0, refused: 0, refusedCorrect: 0, refusedWrong: 0 });
 const missing = [];
 for (const job of jobs) {
   if (!existsSync(job.file)) {
@@ -74,6 +76,9 @@ for (const job of jobs) {
     target.blocked += summary.blockedSiteRequests.length;
     target.appeared += summary.fields.appeared;
     target.enterFailed += summary.entered.failed + summary.entered.lost;
+    target.refused += summary.review?.refused ?? 0;
+    target.refusedCorrect += summary.review?.wereCorrect ?? 0;
+    target.refusedWrong += summary.review?.wereWrong ?? 0;
   }
 }
 
@@ -88,6 +93,7 @@ function line(name, row) {
     `비울 칸 ${String(plan.emptyTotal).padStart(4)} 중 표 ${plan.overfill} 화면 ${screen.overfill}`,
     `새 칸 ${row.appeared}`,
     `넣기 실패 ${row.enterFailed}`,
+    `검토에서 뺌 ${row.refused} (정답이던 것 ${row.refusedCorrect}, 틀린 것 ${row.refusedWrong})`,
     `평균 ${Math.round(row.seconds / row.runs)}초`,
   ].join(" | ");
 }

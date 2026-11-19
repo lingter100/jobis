@@ -284,11 +284,14 @@ function answerSchema(field, rows) {
  * @param resume readResume()의 결과
  * @param {Array<object>} fields 물을 칸 (파일 칸은 미리 뺀다)
  * @param {Array<object>} allFields 화면 전체 칸. 묶음 번호를 세는 데 쓴다.
- * @returns {Promise<{answers: Map<number, string|null>, calls: Array<object>, blockRows: object}>} 칸 번호 → 답
+ * @param {{verify?: boolean}} options verify가 참이면 넣기 전에 검토 단계를 한 번 더 거친다
+ * @returns {Promise<{answers: Map<number, string|null>, rejected: Map<number, string>, calls: Array<object>, blockRows: object}>}
  */
-export async function askFillPlan(resume, fields, allFields) {
+export async function askFillPlan(resume, fields, allFields, { verify = true } = {}) {
   const blocks = blockIndexes(allFields);
   const answers = new Map();
+  /** 검토에서 뺀 칸 번호 → 원래 넣으려던 답 */
+  const rejected = new Map();
   const calls = [];
   let rowsByBlock;
   try {
@@ -297,7 +300,7 @@ export async function askFillPlan(resume, fields, allFields) {
     calls.push({ step: "rows", blocks: rowsByBlock.size, seconds: Number(asked.seconds.toFixed(2)) });
   } catch (error) {
     calls.push({ step: "rows", error: String(error?.message ?? error).slice(0, 200) });
-    return { answers, calls, blockRows: {} };
+    return { answers, rejected, calls, blockRows: {} };
   }
   const rowsOf = (field) => rowsByBlock.get(blockIdOf(field, blocks[field.n])) ?? [];
   const itemsOf = (alias) => resume.items.filter((item) => item.id.startsWith(`${alias}.`));
@@ -316,16 +319,70 @@ export async function askFillPlan(resume, fields, allFields) {
     const user =
       `${resumeText}\n\n[지원서 칸]\n${fieldLines(chunk, blocks, rowsByBlock).join("\n")}\n\n` +
       '형식: {"#번호": "이력 id 또는 선택지" 또는 null}. 위 칸 번호를 모두 포함하세요.';
+    let chunkAnswers;
     try {
       const { answer, seconds, usage } = await askJson({ system: FILL_SYSTEM, user, schema });
-      for (const field of chunk) answers.set(field.n, answer[`#${field.n}`] ?? null);
+      chunkAnswers = new Map(chunk.map((field) => [field.n, answer[`#${field.n}`] ?? null]));
       calls.push({ fields: chunk.length, seconds: Number(seconds.toFixed(2)), promptTokens: usage.prompt_tokens ?? null });
     } catch (error) {
       // 한 묶음이 실패해도 나머지는 묻는다. 실패한 칸은 답이 없는 것으로 남는다.
       calls.push({ fields: chunk.length, error: String(error?.message ?? error).slice(0, 200) });
+      continue;
     }
+    if (verify) {
+      try {
+        const { refused, seconds } = await askReview(resume, resumeText, chunk, chunkAnswers);
+        for (const n of refused) {
+          rejected.set(n, chunkAnswers.get(n));
+          chunkAnswers.set(n, null);
+        }
+        calls.push({ step: "review", refused: refused.length, seconds: Number(seconds.toFixed(2)) });
+      } catch (error) {
+        calls.push({ step: "review", error: String(error?.message ?? error).slice(0, 200) });
+      }
+    }
+    for (const [n, value] of chunkAnswers) answers.set(n, value);
   }
-  return { answers, calls, blockRows: Object.fromEntries(rowsByBlock) };
+  return { answers, rejected, calls, blockRows: Object.fromEntries(rowsByBlock) };
+}
+
+// ---------------------------------------------------------------- 넣기 전 검토
+
+const REVIEW_SYSTEM =
+  "너는 채용 지원서에 값을 넣기 전에 마지막으로 검토하는 사람이다. 칸마다 넣으려는 값이 그 칸이 묻는 것에 대한 답인지 본다.\n" +
+  '- "넣음": 칸 이름이 묻는 것과 값의 뜻이 같다 (예: 회사명 ← 회사 이름, 취득일 ← 그 자격의 취득 날짜).\n' +
+  '- "뺌": 칸이 묻는 것과 값이 다른 것이다 (예: 주최기관 ← 등록번호, 지원동기를 쓰라는 칸 ← 영문 이름, 프로그램명 ← 웹 주소). ' +
+  "글로 써야 하는 질문(지원동기, 자기소개, 역량, 사유를 기술하라는 문항)에 이름·번호·경로 같은 짧은 정보를 넣는 것도 뺀다.\n" +
+  "지원서에 틀린 값이 들어가는 것이 빈칸보다 나쁘다. 답은 JSON 하나만 낸다.";
+
+/**
+ * 채우기 표를 한 번 더 본다. 칸이 묻는 것과 다른 값은 뺀다.
+ * 고르는 일과 맞는지 따지는 일을 나눈 것이다. 8B는 맞는 것이 없어도 무언가를 고르는 일이 있다.
+ * @returns {Promise<{refused: number[], seconds: number}>} 빼기로 한 칸 번호
+ */
+async function askReview(resume, resumeText, chunk, chunkAnswers) {
+  // 글자를 적는 칸만 검토한다. 고르는 칸과 체크 칸까지 검토하게 했을 때는 맞는 선택(토스의 "경력")을 8번 빼서,
+  // 그 선택에 딸려 나오는 칸들까지 비게 됐다. 고르는 칸은 이미 화면의 선택지 안에서만 답한다.
+  const proposed = chunk.filter(
+    (field) => !field.options.length && field.kind !== "checkbox" && answerToText(chunkAnswers.get(field.n), {}) !== null,
+  );
+  if (!proposed.length) return { refused: [], seconds: 0 };
+  const lines = proposed.map((field) => {
+    const answer = chunkAnswers.get(field.n);
+    const item = resume.items.find((candidate) => candidate.id === answer);
+    const value = item ? `"${item.value.slice(0, 80)}" (이력 항목 ${item.id})` : `"${answer}"`;
+    const name = [field.context, field.label].filter(Boolean).join(" · ");
+    return `#${field.n} | 칸: ${name} | ${KIND_NAME[field.kind] ?? field.kind} | 넣으려는 값: ${value}`;
+  });
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(proposed.map((field) => [`#${field.n}`, { enum: ["넣음", "뺌"] }])),
+    required: proposed.map((field) => `#${field.n}`),
+    additionalProperties: false,
+  };
+  const user = `${resumeText}\n\n[넣으려는 값]\n${lines.join("\n")}\n\n형식: {"#번호": "넣음" 또는 "뺌"}`;
+  const { answer, seconds } = await askJson({ system: REVIEW_SYSTEM, user, schema, maxTokens: 800 });
+  return { refused: proposed.filter((field) => answer[`#${field.n}`] === "뺌").map((field) => field.n), seconds };
 }
 
 /** 모델의 답을 칸에 실제로 넣을 글자로 바꾼다. 넣지 않을 칸이면 null. */

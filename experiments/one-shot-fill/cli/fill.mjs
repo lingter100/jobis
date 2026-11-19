@@ -126,6 +126,8 @@ function sectionState(fields, button) {
 
 // ---- 3. 칸 채우기 표 ----
 const answersByKey = new Map();
+/** 검토 단계에서 뺀 칸 → 원래 넣으려던 답 */
+const reviewedOutByKey = new Map();
 const beforeByKey = new Map();
 const modelCalls = [];
 /** 모델이 묶음마다 쓰겠다고 정한 이력. 처음 물은 것과 새로 생긴 칸을 물은 것이 차례로 들어간다. */
@@ -147,9 +149,13 @@ async function planFor(form, candidates) {
     }
     return entries;
   }
-  const { answers, calls, blockRows } = await askFillPlan(resume, fields.filter((field) => field.kind !== "file"), form.fields);
+  const askable = fields.filter((field) => field.kind !== "file");
+  const { answers, rejected, calls, blockRows } = await askFillPlan(resume, askable, form.fields, {
+    verify: !args.includes("--no-review"),
+  });
   modelCalls.push(...calls);
   blockRowsLog.push(blockRows);
+  for (const [n, answer] of rejected) reviewedOutByKey.set(form.keys[n], answer);
   for (const [n, answer] of answers) {
     answersByKey.set(form.keys[n], answer);
     const text = answerToText(answer, resume.values);
@@ -196,7 +202,10 @@ for (const field of last.fields) {
     // 묻지 않은 칸(필요 없다고 정한 묶음, 동의 칸)은 "비운다"고 답한 것과 같다.
     if (planner === "model") row.planResult = gradeAnswer(expected, row.answer ?? null, resume.values);
     row.screenResult = gradeScreen(expected, shown, beforeByKey.get(key) ?? "", resume.values);
+    // 검토에서 뺀 답이 정답이었는지(손해) 틀린 답이었는지(이득)를 따로 적는다.
+    if (reviewedOutByKey.has(key)) row.reviewedOutWas = gradeAnswer(expected, reviewedOutByKey.get(key), resume.values);
   }
+  if (reviewedOutByKey.has(key)) row.reviewedOut = reviewedOutByKey.get(key);
   rows.push(row);
 }
 // 넣으려 했지만 그때 화면에서 칸을 찾지 못한 것. 위 표에는 나오지 않으므로 따로 남긴다.
@@ -233,6 +242,11 @@ const summary = {
   modelCalls: { count: modelCalls.length, failed: modelCalls.filter((call) => call.error).length, seconds: Math.round(modelCalls.reduce((sum, call) => sum + (call.seconds ?? 0), 0)) },
   seconds: timing,
   labelsReadFromImage: labelsRead.length,
+  review: {
+    refused: reviewedOutByKey.size,
+    wereCorrect: rows.filter((row) => row.reviewedOutWas === "correct").length,
+    wereWrong: rows.filter((row) => ["wrong", "overfill"].includes(row.reviewedOutWas)).length,
+  },
   consentChecked, // 0이어야 한다
   blockedSiteRequests: app.guard.blockedSiteRequests(),
   allowedRequests: app.guard.log.allowed.length,
