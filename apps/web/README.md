@@ -72,14 +72,13 @@ src/
 ├─ components/
 │  ├─ layout/      헤더·푸터 등 공통 레이아웃
 │  └─ ui/          shadcn/ui 컴포넌트 (생성된 그대로 두고 직접 수정하지 않음)
-├─ features/       기능 단위 화면 (components · mocks · types)
+├─ features/       기능 단위 화면 (components · types)
 ├─ constants/      경로, 메뉴 구성
 ├─ lib/            공통 유틸
 └─ styles/         전역 스타일, 디자인 토큰
 ```
 
 - 컴포넌트 파일은 `PascalCase.tsx`, 그 외 파일은 `kebab-case.ts` ([코드 스타일](../../docs/conventions/code-style.md))
-- `features/*/mocks`의 더미 데이터는 API 연동 시 제거합니다.
 
 ## 제약 사항
 
