@@ -208,11 +208,3 @@ export async function fillDateSegments(page,handle,text){
   if(state.value!==expected||state.rejected)fail('PC_GENERIC_EXACT_INPUT_MISMATCH');
   return expected;
 }
-
-/** 승인 원문을 이 날짜 칸의 표시 형식으로 바꾼다(일 조각이 없으면 연-월까지만). 형식이 맞지 않으면 원문 그대로. */
-export function dateSegmentsText(text,parts){
-  const matched=/^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(normalizeDateText(text)??'');
-  if(!matched)return text;
-  const wanted={year:matched[1],month:matched[2].padStart(2,'0'),day:matched[3]?.padStart(2,'0')};
-  return parts.every(part=>wanted[part])?parts.map(part=>wanted[part]).join('-'):text;
-}
