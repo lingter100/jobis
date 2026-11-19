@@ -26,7 +26,9 @@ export function gradeAnswer(truth, answer, resumeValues) {
   if (isBlank(text)) return "missed";
   if (truth.type === "item" && truth.accept.includes(text)) return "correct";
   if (truth.type === "option" && text === truth.source) return "correct";
-  return acceptedTexts(truth, resumeValues).some((value) => clean(value) === text) ? "correct" : "wrong";
+  // 다른 id를 골랐어도 가리키는 값이 정답과 같으면 칸에 들어가는 내용이 같다(같은 회사에서 두 번 일한 경우 등).
+  const entered = clean(resumeValues[text] ?? text);
+  return acceptedTexts(truth, resumeValues).some((value) => clean(value) === entered) ? "correct" : "wrong";
 }
 
 /**

@@ -94,7 +94,7 @@ const FILL_SYSTEM =
   '- 체크 칸: "체크" 또는 "비움"을 적는다.\n' +
   "- 이력에 맞는 것이 없으면 null을 적는다.\n" +
   "같은 구역에 묶음이 여러 개면 이력에 적힌 순서대로, 1번째 묶음에 첫 번째 이력, 2번째 묶음에 두 번째 이력을 넣는다. " +
-  "같은 이력을 두 묶음에 넣지 않는다. 넣을 이력이 더 없으면 그 묶음의 칸은 모두 null이다. " +
+  "한 묶음의 칸은 모두 같은 이력 한 건에서 가져온다(예: 2번째 묶음의 칸은 모두 EMP2.…). 같은 이력을 두 묶음에 넣지 않는다. 넣을 이력이 더 없으면 그 묶음의 칸은 모두 null이다. " +
   "구역 이름(고등학교, 대학교, 대학원, 직장경력 등)에 맞는 종류의 이력만 넣는다. 답은 JSON 하나만 낸다.";
 
 /** 한 번에 물을 칸 수. 같은 구역은 한 요청에 함께 보낸다. 구역 중간에서 자르면 몇 번째 묶음인지 알 수 없다. */
@@ -127,13 +127,32 @@ export function chunkBySection(fields, size = CHUNK_SIZE) {
   return chunks;
 }
 
-function fieldLine(field, blockInfo) {
+function fieldLine(field) {
   const parts = [`#${field.n}`, field.context || "-", field.label || "(이름 없음)", KIND_NAME[field.kind] ?? field.kind];
-  if (blockInfo.blocks > 1) parts.push(`${blockInfo.block}번째 묶음`);
   if (field.required) parts.push("필수");
   if (field.kind === "checkbox") parts.push("선택지: 체크, 비움");
   else if (field.options.length) parts.push(`선택지: ${field.options.slice(0, 40).join(" / ")}`);
   return parts.join(" | ");
+}
+
+/**
+ * 칸 목록을 글로 적는다. 같은 칸이 되풀이되는 구역은 묶음이 바뀌는 자리에 머리줄을 넣는다.
+ * 줄마다 "2번째 묶음"이라고 붙였을 때는 모델이 둘째 묶음의 앞쪽 칸에 첫째 이력을 다시 넣었다.
+ */
+function fieldLines(chunk, blocks) {
+  const lines = [];
+  let lastHeader = null;
+  for (const field of chunk) {
+    const info = blocks[field.n];
+    const header =
+      info.blocks > 1
+        ? `--- ${sectionOf(field.context) || "되풀이 구역"} ${info.block}번째 묶음 (모두 ${info.blocks}개) ---`
+        : null;
+    if (header && header !== lastHeader) lines.push(header);
+    lastHeader = header;
+    lines.push(fieldLine(field));
+  }
+  return lines;
 }
 
 /** 칸 하나가 받을 수 있는 답의 범위. */
@@ -165,7 +184,7 @@ export async function askFillPlan(resume, fields, allFields) {
       additionalProperties: false,
     };
     const user =
-      `${resumeText}\n\n[지원서 칸]\n${chunk.map((field) => fieldLine(field, blocks[field.n])).join("\n")}\n\n` +
+      `${resumeText}\n\n[지원서 칸]\n${fieldLines(chunk, blocks).join("\n")}\n\n` +
       '형식: {"#번호": "이력 id 또는 선택지" 또는 null}. 위 칸 번호를 모두 포함하세요.';
     try {
       const { answer, seconds, usage } = await askJson({ system: FILL_SYSTEM, user, schema });
