@@ -7,7 +7,8 @@
     "build": "next build",
     "lint": "eslint",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "node ../../scripts/audit/run-tests-per-file.mjs . tests .test-results.json --known tests/known-failures.json"
   },
   "dependencies": {
     "@tosspayments/tosspayments-sdk": "2.10.0",
