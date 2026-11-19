@@ -40,6 +40,60 @@ async function askJson({ system, user, schema, maxTokens = 2500 }) {
   };
 }
 
+const LABEL_SYSTEM =
+  "너는 채용 지원서 화면 그림에서 입력 칸의 이름을 읽는 도우미다.\n" +
+  "그림에 빨간 테두리로 표시된 입력 칸이 하나 있다. 그 칸에 무엇을 적으라는 것인지, 칸 바로 위나 왼쪽에 적힌 이름(질문 문구)을 그림에 보이는 글자 그대로 label에 적는다.\n" +
+  "칸 안에 흐리게 적힌 안내 글자는 이름이 아니다. 그 칸이 속한 구역의 제목(예: 경력사항, 어학)이 그림에 보이면 section에 적는다.\n" +
+  "보이지 않거나 읽을 수 없으면 null을 적는다. 지어내지 않는다. 답은 JSON 하나만 낸다.";
+
+const LABEL_SCHEMA = {
+  type: "object",
+  properties: {
+    label: { anyOf: [{ type: "string", maxLength: 80 }, { type: "null" }] },
+    section: { anyOf: [{ type: "string", maxLength: 40 }, { type: "null" }] },
+  },
+  required: ["label", "section"],
+  additionalProperties: false,
+};
+
+/**
+ * 그림에서 빨간 테두리 칸의 이름과 구역 제목을 읽는다.
+ * @param {string} jpegBase64
+ * @returns {Promise<{label: string|null, section: string|null}>}
+ */
+export async function askFieldLabel(jpegBase64) {
+  const user = [
+    { type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpegBase64}` } },
+    { type: "text", text: '빨간 테두리 칸의 이름을 읽으세요. 형식: {"label": "…" 또는 null, "section": "…" 또는 null}' },
+  ];
+  const { answer } = await askJson({ system: LABEL_SYSTEM, user, schema: LABEL_SCHEMA, maxTokens: 200 });
+  return answer;
+}
+
+const HINT_SYSTEM =
+  "채용 지원서의 입력 칸 안에 흐리게 적혀 있던 글자들이다. 글자마다 둘 중 하나로 가린다.\n" +
+  '- "name": 그 칸에 무엇을 적는지 알려 주는 이름이다 (예: 회사명, 성, 입사일, 담당업무).\n' +
+  '- "hint": 이름이 아니라 입력 안내나 예시 값이다 (예: 내용을 입력해 주세요., 날짜 선택, 01012345678, example@domain.com, https://…).\n' +
+  "답은 JSON 하나만 낸다.";
+
+/**
+ * 칸 안의 안내 글자가 칸 이름 노릇을 하는지, 그냥 안내·예시인지 가린다.
+ * @param {string[]} texts
+ * @returns {Promise<boolean[]>} 안내·예시이면 true
+ */
+export async function askWhichAreHints(texts) {
+  if (!texts.length) return [];
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(texts.map((_, at) => [`T${at}`, { enum: ["name", "hint"] }])),
+    required: texts.map((_, at) => `T${at}`),
+    additionalProperties: false,
+  };
+  const user = `${texts.map((text, at) => `T${at} | ${text}`).join("\n")}\n\n형식: {"T0": "name" 또는 "hint", ...}`;
+  const { answer } = await askJson({ system: HINT_SYSTEM, user, schema, maxTokens: 600 });
+  return texts.map((_, at) => answer[`T${at}`] === "hint");
+}
+
 const KIND_NAME = {
   text: "글자",
   textarea: "긴 글",

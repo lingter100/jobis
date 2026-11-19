@@ -13,6 +13,7 @@ import { gradeAnswer, gradeScreen, tally } from "../lib/grade.mjs";
 import { answerToText, askBlockCounts, askFillPlan } from "../lib/model.mjs";
 import { openApplication, pressAddButton, readForm, readMissingOptions } from "../lib/page.mjs";
 import { readResume } from "../lib/resume.mjs";
+import { readLabelsFromImage } from "../lib/vision.mjs";
 import { truthFor } from "../labels/index.mjs";
 
 const args = process.argv.slice(2);
@@ -46,8 +47,20 @@ const app = await openApplication(url, { headed: args.includes("--headed") });
 /** 한 번 읽은 선택지는 칸 이름으로 기억해 두고, 화면을 다시 읽을 때 붙여 준다. 같은 칸을 두 번 열지 않는다. */
 const knownOptions = new Map();
 
+/** 그림에서 읽은 칸 이름의 기록. */
+const labelsRead = [];
+const useImage = planner === "model" && !args.includes("--no-image");
+
 async function readFormWithOptions() {
-  const form = await readForm(app);
+  let form = await readForm(app);
+  if (useImage) {
+    const read = await readLabelsFromImage(app, form.fields, outFile.replace(/\.json$/, ".crops"));
+    if (read.length) {
+      labelsRead.push(...read);
+      await form.snapshot.close();
+      form = await readForm(app); // 읽은 이름을 붙여 다시 읽는다
+    }
+  }
   const keys = fieldKeys(form.fields);
   form.fields.forEach((field, at) => {
     if (!field.options.length && knownOptions.has(keys[at])) field.options = knownOptions.get(keys[at]);
@@ -62,6 +75,8 @@ async function readFormWithOptions() {
 // ---- 1. 훑기 + 2. 묶음 수 정하기 ----
 const blockPlan = [];
 if (planner === "model") {
+  // 묶음 수를 묻기 전에 칸 이름부터 읽어 둔다. 이름을 모르면 구역에 무슨 칸이 있는지 모델에 보여 줄 수 없다.
+  if (useImage) await clock("readLabels", async () => (await readFormWithOptions()).snapshot.close());
   await clock("countBlocks", async () => {
     const form = await readForm(app);
     const sections = uniqueSections(form.addButtons).map((button) => ({
@@ -217,10 +232,11 @@ const summary = {
   },
   modelCalls: { count: modelCalls.length, failed: modelCalls.filter((call) => call.error).length, seconds: Math.round(modelCalls.reduce((sum, call) => sum + (call.seconds ?? 0), 0)) },
   seconds: timing,
+  labelsReadFromImage: labelsRead.length,
   consentChecked, // 0이어야 한다
   blockedSiteRequests: app.guard.blockedSiteRequests(),
   allowedRequests: app.guard.log.allowed.length,
 };
-const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, surveyed, blockRows: blockRowsLog, modelCalls };
+const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, surveyed, labelsRead, blockRows: blockRowsLog, modelCalls };
 writeFileSync(outFile, JSON.stringify(output, null, 1));
 console.log(JSON.stringify(summary, null, 1));

@@ -5,7 +5,7 @@ import {
   chromium,
 } from "./desktop.mjs";
 import { installGuard } from "./guard.mjs";
-import { isAddButton, isField, norm, toLogicalFields } from "./fields.mjs";
+import { fieldKeys, isAddButton, isField, norm, toLogicalFields } from "./fields.mjs";
 
 /**
  * 지원서를 연다. 저장·제출 요청은 처음부터 막혀 있다.
@@ -44,7 +44,9 @@ export async function openApplication(url, { headed = false } = {}) {
     throw lastError;
   }
 
-  return { page, guard, capture, close: () => browser.close() };
+  /** 그림에서 읽은 칸 이름. 화면에서 읽은 키 → { label, section } */
+  const labelOverrides = new Map();
+  return { page, guard, capture, labelOverrides, close: () => browser.close() };
 }
 
 /**
@@ -77,7 +79,20 @@ export async function readForm(app) {
     };
     entries.push({ element, target, y: box?.y ?? 0, box });
   }
-  return { snapshot, fields: toLogicalFields(entries), addButtons };
+  const fields = toLogicalFields(entries);
+  // 그림에서 읽어 둔 이름이 있으면 붙인다(lib/vision.mjs). rawKey는 화면에서 읽은 그대로의 이름으로 만든 키다.
+  fieldKeys(fields).forEach((rawKey, at) => {
+    const field = fields[at];
+    field.rawKey = rawKey;
+    const read = app.labelOverrides.get(rawKey);
+    if (!read) return;
+    // 그림에서 읽은 이름이 틀릴 수 있으므로 원래 글자(칸 안의 안내 글자)를 버리지 않고 함께 보여 준다.
+    if (read.label && read.label !== field.label) {
+      field.label = field.label ? `${read.label} (칸 안의 안내 글자: ${field.label})` : read.label;
+    }
+    if (read.section && !field.context) field.context = read.section;
+  });
+  return { snapshot, fields, addButtons };
 }
 
 /** 열려 있는 목록에서 선택지 글자를 읽는다. 브라우저 안에서 실행된다. */
