@@ -147,10 +147,16 @@ let fields = await logical(snapshot);
 const expected = task.fields;
 const aligned = fields.length === expected.length && fields.every((field, n) => field.kind === expected[n].kind && clean(field.label) === clean(expected[n].label));
 const before = await Promise.all(fields.map(shown));
+// 값을 넣으면 칸이 새로 생기는 지원서가 있다(병역을 '군필'로 고르면 복무 기간 칸이 나타남). 번호 대신 "묶음|이름|종류#몇 번째"로 칸을 찾는다.
+const keysOf = list => { const seen = {}; return list.map(field => { const base = `${clean(field.context)}|${clean(field.label) || (field.options ?? field.members.map(m => m.label)).join('/')}|${field.kind}`; seen[base] = (seen[base] ?? 0) + 1; return `${base}#${seen[base]}`; }); };
+const expectedKeys = keysOf(expected);
+const locate = n => keysOf(fields).indexOf(expectedKeys[n]);
 const rows = [];
 if (aligned) {
   for (const [n, text] of [...plan].sort((a, b) => a[0] - b[0])) {
-    let field = fields[n]; const row = { n, context: field.context, label: field.label || field.members.map(m => m.label).join('/'), kind: field.kind, intended: text };
+    const at = locate(n);
+    if (at < 0) { rows.push({ n, context: expected[n].context, label: expected[n].label, kind: expected[n].kind, intended: text, status: 'lost', error: 'FIELD_NOT_FOUND_AFTER_CHANGE' }); continue; }
+    let field = fields[at]; const row = { n, context: field.context, label: field.label || field.members.map(m => m.label).join('/'), kind: field.kind, intended: text };
     const meta = field.target.meta; const t0 = Date.now();
     typing = ['search', 'select'].includes(field.kind) || meta.addressSearch ? String(text) : null;
     try {
@@ -180,18 +186,21 @@ if (aligned) {
     try { snapshot = await capture(); }
     catch (error) { row.captureFailed = String(error?.code ?? error?.message).slice(0, 80); row.pageUrl = page.url(); snapshot = { close: async () => {} }; fields = []; break; }
     const next = await logical(snapshot);
-    if (next.length !== fields.length) { row.layoutChanged = `${fields.length}→${next.length}`; fields = next; break; }
+    if (next.length !== fields.length) row.layoutChanged = `${fields.length}→${next.length}`;
     fields = next;
-    row.shownNow = await shown(fields[n]); // 넣은 직후의 값. 나중에 화면이 깨져도 이 값은 남는다.
+    const now = locate(n);
+    row.shownNow = now >= 0 ? await shown(fields[now]) : null; // 넣은 직후의 값. 나중에 화면이 깨져도 이 값은 남는다.
   }
 }
 // 다시 읽어 비교
 const after = await Promise.all(fields.map(shown));
 const stillAligned = fields.length === expected.length;
+const finalKeys = keysOf(fields);
 for (const row of rows) {
-  if (row.status === 'skipped') continue;
-  row.shown = stillAligned ? after[row.n] : row.shownNow ?? null;
-  row.readAt = stillAligned ? 'end' : 'right_after';
+  if (row.status === 'skipped' || row.status === 'lost') continue;
+  const at = finalKeys.indexOf(expectedKeys[row.n]);
+  row.shown = fields.length && at >= 0 ? after[at] : row.shownNow ?? null;
+  row.readAt = fields.length && at >= 0 ? 'end' : 'right_after';
   row.status = row.shown === null ? 'unknown' : same(row.intended, row.shown) ? 'ok' : row.shown ? 'mismatch' : 'empty';
   // 검색해서 고르는 칸에 글자는 들어갔지만 목록에서 고르지 못했으면 들어간 것으로 치지 않는다. 사이트가 고르지 않은 글자를 버릴 수 있다.
   if (row.status === 'ok' && row.error && ['searchSelect', 'customSelect'].includes(row.method)) row.status = 'typed_only';
@@ -207,6 +216,7 @@ const byMethod = {};
 for (const row of rows) { if (!row.method) continue; const cell = byMethod[row.method] ??= { total: 0, ok: 0 }; cell.total++; if (row.status === 'ok') cell.ok++; }
 const summary = { task: task.id, source: args.includes('--truth') ? 'truth' : path.basename(flag('--result')), aligned, fieldsNow: fields.length, fieldsExpected: expected.length,
   planned: plan.size, attempted: rows.filter(row => row.status !== 'skipped').length, ok: count('ok'), typedOnly: count('typed_only'), mismatch: count('mismatch'), empty: count('empty'), unknown: count('unknown'),
+  lost: count('lost'), newFieldsAppeared: Math.max(0, fields.length - expected.length), layoutChanges: rows.filter(row => row.layoutChanged).map(row => `${row.label}: ${row.layoutChanged}`),
   errors: rows.filter(row => row.error).length, sideEffects: sideEffects.length, byMethod, seconds: Math.round((Date.now() - started) / 1000),
   allowedSearchRequests: allowedSearch.length,
   blockedNonAnalytics: blocked.filter(([, url]) => !/sentry|google|doubleclick|ingest\.|analytics|facebook|clarity|hotjar|amplitude|mixpanel|datadog/.test(url)).length };
