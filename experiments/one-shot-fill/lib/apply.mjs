@@ -8,7 +8,7 @@ import {
   pickCalendarTriggerDate,
   selectGenericCombobox,
 } from "./desktop.mjs";
-import { clean, fieldKeys, isConsentField, norm } from "./fields.mjs";
+import { clean, fieldKeys, isOffLimits, norm } from "./fields.mjs";
 import { readForm } from "./page.mjs";
 
 const isChecked = (handle) =>
@@ -102,11 +102,13 @@ const errorText = (error) =>
     .split("\n")[0]
     .slice(0, 120);
 
+const ENTER_ATTEMPTS = 2;
+
 /**
  * 표를 화면 위에서 아래 순서로 넣는다. 값을 넣을 때마다 화면을 다시 읽는다(값에 따라 칸이 새로 생기거나 다시 그려진다).
  * @param app openApplication()의 결과
  * @param {Array<{key: string, text: string}>} entries 칸 이름(fieldKeys)과 넣을 글자
- * @returns {Promise<Array<object>>} 넣은 기록. status: entered | failed | lost(칸을 못 찾음) | skipped(파일) | refused(동의)
+ * @returns {Promise<Array<object>>} 넣은 기록. status: entered | failed | lost(칸을 못 찾음) | skipped(파일) | refused(동의·이름 없는 체크)
  */
 export async function applyPlan(app, entries) {
   const { page, guard } = app;
@@ -120,7 +122,7 @@ export async function applyPlan(app, entries) {
     for (const entry of sorted) {
       const row = { key: entry.key, intended: entry.text };
       rows.push(row);
-      const field = form.fields[fieldKeys(form.fields).indexOf(entry.key)];
+      let field = form.fields[fieldKeys(form.fields).indexOf(entry.key)];
       if (!field) {
         row.status = "lost";
         continue;
@@ -129,21 +131,33 @@ export async function applyPlan(app, entries) {
         row.status = "skipped";
         continue;
       }
-      if (isConsentField(field)) {
-        row.status = "refused"; // 표에 들어 있더라도 동의 칸은 누르지 않는다
+      if (isOffLimits(field)) {
+        row.status = "refused"; // 표에 들어 있더라도 동의 칸과 이름 없는 체크 칸은 누르지 않는다
         continue;
       }
 
       const searches = ["search", "select"].includes(field.kind) || field.target.meta.addressSearch;
       guard.setTyping(searches ? entry.text : null);
       const started = Date.now();
-      try {
-        row.method = await enter(page, field, entry.text);
-        row.status = "entered";
-      } catch (error) {
-        row.status = "failed";
-        row.error = errorText(error);
-        await page.keyboard.press("Escape").catch(() => {});
+      for (let attempt = 1; attempt <= ENTER_ATTEMPTS && field; attempt++) {
+        try {
+          row.method = await enter(page, field, entry.text);
+          row.status = "entered";
+          delete row.error;
+          break;
+        } catch (error) {
+          row.status = "failed";
+          row.error = errorText(error);
+          await page.keyboard.press("Escape").catch(() => {});
+          if (!/ELEMENT_CHANGED/.test(row.error) || attempt === ENTER_ATTEMPTS) break;
+          // 바로 앞 칸(특히 검색해서 고르는 칸)을 넣은 여파로 화면이 늦게 다시 그려져, 읽어 둔 칸이 낡은 것이다.
+          // 조금 기다렸다가 화면을 다시 읽고 같은 칸에 한 번 더 넣는다.
+          row.retried = true;
+          await page.waitForTimeout(800);
+          await form.snapshot.close();
+          form = await readForm(app);
+          field = form.fields[fieldKeys(form.fields).indexOf(entry.key)];
+        }
       }
       await page.waitForTimeout(250);
       guard.setTyping(null);

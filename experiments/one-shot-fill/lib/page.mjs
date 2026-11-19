@@ -58,7 +58,13 @@ export async function readForm(app) {
   for (const element of snapshot.observation.elements) {
     const target = snapshot.targets.get(element.ref);
     if (isAddButton(element)) {
-      addButtons.push({ name: norm(element.name), context: norm(element.context), target });
+      const rect = await target.handle.boundingBox().catch(() => null);
+      addButtons.push({
+        name: norm(element.name),
+        context: norm(element.context),
+        target,
+        y: rect ? Math.round(rect.y + scrollY) : 0,
+      });
       continue;
     }
     if (!isField(element)) continue;

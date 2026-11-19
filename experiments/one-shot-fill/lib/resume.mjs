@@ -27,7 +27,11 @@ export function readResume(applicant) {
     values: Object.fromEntries(items.map((item) => [item.id, item.value])),
     /** 종류(와 꼬리표)가 맞는 이력 행을 적힌 순서대로 돌려준다. */
     of: (kind, tags) => rows.filter((row) => row.kind === kind && (!tags || tags.includes(row.tag))),
-    /** 모델에 보여 줄 이력 요약: 종류별로 몇 건이 있는지. */
-    outline: () => rows.map((row) => `${row.alias} | ${row.kind}${row.tag ? `(${row.tag})` : ""} | ${row.title}`),
+    /** 모델에 보여 줄 이력 요약: 이력마다 종류, 제목, 들어 있는 항목 이름. */
+    outline: () =>
+      rows.map(
+        (row) =>
+          `${row.alias} | ${row.kind}${row.tag ? `(${row.tag})` : ""} | ${row.title} | 항목: ${Object.keys(row.values).join(", ")}`,
+      ),
   };
 }

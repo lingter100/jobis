@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { applyPlan, shownValue } from "../lib/apply.mjs";
-import { blockIndexes, clean, fieldKeys, isConsentField, plainField } from "../lib/fields.mjs";
+import { blockIndexes, clean, fieldKeys, isOffLimits, plainField } from "../lib/fields.mjs";
 import { gradeAnswer, gradeScreen, tally } from "../lib/grade.mjs";
 import { answerToText, askBlockCounts, askFillPlan } from "../lib/model.mjs";
 import { openApplication, pressAddButton, readForm, readMissingOptions } from "../lib/page.mjs";
@@ -32,6 +32,8 @@ if (!url || !site || !outFile || !flag("--applicant")) {
 
 const applicant = JSON.parse(readFileSync(applicantsFile, "utf8")).find((row) => row.id === flag("--applicant"));
 const resume = readResume(applicant);
+/** 묶음 수를 물을 때 모델에 보여 줄, '추가' 단추 바로 위 칸 이름의 수. */
+const LABELS_NEAR_BUTTON = 6;
 const timing = {};
 const clock = async (name, work) => {
   const started = Date.now();
@@ -64,7 +66,7 @@ if (planner === "model") {
     const form = await readForm(app);
     const sections = uniqueSections(form.addButtons).map((button) => ({
       ...button,
-      ...sectionState(form.fields, button.context),
+      ...sectionState(form.fields, button),
     }));
     await form.snapshot.close();
     if (!sections.length) return;
@@ -83,21 +85,27 @@ function uniqueSections(addButtons) {
   const seen = new Map();
   for (const button of addButtons) {
     const id = `${button.name}|${button.context}`;
-    const entry = seen.get(id) ?? { name: button.name, context: button.context, occurrence: -1 };
+    const entry = seen.get(id) ?? { name: button.name, context: button.context, occurrence: -1, y: 0 };
     entry.occurrence++;
+    entry.y = Math.max(entry.y, button.y);
     seen.set(id, entry);
   }
   return [...seen.values()];
 }
 
 /** 구역에 지금 묶음이 몇 개 있는지와, 모델에 보여 줄 칸 이름 몇 개. 묶음 수는 같은 칸이 되풀이된 횟수 가운데 가장 흔한 값이다. */
-function sectionState(fields, buttonContext) {
-  const inSection = fields.filter((field) => clean(field.context).startsWith(clean(buttonContext)));
+function sectionState(fields, button) {
+  const context = clean(button.context);
+  // 구역 이름이 없는 지원서는 모든 칸의 구역이 빈 글자라서, 이름으로는 단추가 어느 칸들을 늘리는지 알 수 없다.
+  // 그래서 모델에는 단추 바로 위에 있는 칸들의 이름을 보여 준다.
+  const inSection = fields.filter((field) => (context ? clean(field.context).startsWith(context) : !clean(field.context)));
   const repeats = blockIndexes(inSection).map((info) => info.blocks);
   const frequency = {};
   for (const value of repeats) frequency[value] = (frequency[value] ?? 0) + 1;
   const existing = Number(Object.entries(frequency).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0);
-  const sampleLabels = [...new Set(inSection.map((field) => clean(field.label)).filter(Boolean))].slice(0, 6);
+  const above = inSection.filter((field) => field.y <= button.y);
+  const labels = (above.length ? above : inSection).map((field) => clean(field.label)).filter(Boolean);
+  const sampleLabels = [...new Set(labels.slice(-LABELS_NEAR_BUTTON))];
   return { existing, sampleLabels };
 }
 
@@ -105,23 +113,12 @@ function sectionState(fields, buttonContext) {
 const answersByKey = new Map();
 const beforeByKey = new Map();
 const modelCalls = [];
-
-/**
- * 모델이 필요 없다고 정한 묶음의 칸인가. 지원서가 기본으로 깔아 둔 빈 묶음은 지울 수 없으므로,
- * 모델이 정한 묶음 수보다 뒤에 있는 묶음은 묻지 않고 비워 둔다.
- */
-function isSurplusBlock(field, blockInfo) {
-  return blockPlan.some(
-    (section) =>
-      section.needed < section.existing &&
-      clean(field.context).startsWith(clean(section.section)) &&
-      blockInfo.block > section.needed,
-  );
-}
+/** 모델이 묶음마다 쓰겠다고 정한 이력. 처음 물은 것과 새로 생긴 칸을 물은 것이 차례로 들어간다. */
+const blockRowsLog = [];
 
 async function planFor(form, candidates) {
-  const blocks = blockIndexes(form.fields);
-  const fields = candidates.filter((field) => !isConsentField(field) && !isSurplusBlock(field, blocks[field.n]));
+  // 지원서가 기본으로 깔아 둔 빈 묶음은 지울 수 없다. 그런 묶음은 모델이 "쓸 이력 없음"으로 정하면 묻지 않고 비워 둔다(askFillPlan).
+  const fields = candidates.filter((field) => !isOffLimits(field));
   // 묻지 않는 칸도 넣기 전 값을 적어 둔다. 안내 글자나 기본값을 나중에 "넣은 값"으로 잘못 세지 않기 위해서다.
   for (const field of candidates) beforeByKey.set(form.keys[field.n], await shownValue(field));
   const entries = [];
@@ -135,8 +132,9 @@ async function planFor(form, candidates) {
     }
     return entries;
   }
-  const { answers, calls } = await askFillPlan(resume, fields.filter((field) => field.kind !== "file"), form.fields);
+  const { answers, calls, blockRows } = await askFillPlan(resume, fields.filter((field) => field.kind !== "file"), form.fields);
   modelCalls.push(...calls);
+  blockRowsLog.push(blockRows);
   for (const [n, answer] of answers) {
     answersByKey.set(form.keys[n], answer);
     const text = answerToText(answer, resume.values);
@@ -223,6 +221,6 @@ const summary = {
   blockedSiteRequests: app.guard.blockedSiteRequests(),
   allowedRequests: app.guard.log.allowed.length,
 };
-const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, surveyed, modelCalls };
+const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, surveyed, blockRows: blockRowsLog, modelCalls };
 writeFileSync(outFile, JSON.stringify(output, null, 1));
 console.log(JSON.stringify(summary, null, 1));

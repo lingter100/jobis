@@ -93,9 +93,74 @@ const FILL_SYSTEM =
   "- 선택지가 있는 칸: 이력에 맞는 선택지 하나를 글자 그대로 적는다.\n" +
   '- 체크 칸: "체크" 또는 "비움"을 적는다.\n' +
   "- 이력에 맞는 것이 없으면 null을 적는다.\n" +
-  "같은 구역에 묶음이 여러 개면 이력에 적힌 순서대로, 1번째 묶음에 첫 번째 이력, 2번째 묶음에 두 번째 이력을 넣는다. " +
-  "한 묶음의 칸은 모두 같은 이력 한 건에서 가져온다(예: 2번째 묶음의 칸은 모두 EMP2.…). 같은 이력을 두 묶음에 넣지 않는다. 넣을 이력이 더 없으면 그 묶음의 칸은 모두 null이다. " +
-  "구역 이름(고등학교, 대학교, 대학원, 직장경력 등)에 맞는 종류의 이력만 넣는다. 답은 JSON 하나만 낸다.";
+  "칸은 묶음별로 나뉘어 있고, 묶음 머리줄에 그 묶음에 쓸 이력이 적혀 있다. 그 이력의 항목만 넣는다. 답은 JSON 하나만 낸다.";
+
+// ---------------------------------------------------------------- 묶음마다 쓸 이력
+
+const ROWS_SYSTEM =
+  "너는 채용 지원서의 묶음(같은 주제의 칸들)마다 지원자의 어느 이력을 적을지 정하는 도우미다.\n" +
+  "묶음의 구역 이름과 칸 이름을 보고, 거기에 적을 이력의 id를 고른다. 맞는 이력이 없으면 빈 목록 []을 낸다.\n" +
+  "같은 구역에 묶음이 여러 개면 이력에 적힌 순서대로 하나씩 나눠 준다: 1번째 묶음에 그 종류의 첫 번째 이력, 2번째 묶음에 두 번째 이력. " +
+  "같은 이력을 두 묶음에 주지 않는다. 구역 이름에 맞는 종류의 이력만 준다(직장경력 → EMPLOYMENT, 공인외국어시험 → LANGUAGE, 교육이수 → TRAINING, 자격증 → CERTIFICATION 등). " +
+  "이름·연락처·주소·병역·장애·보훈 같은 인적 사항은 PERSONAL 이력이다. " +
+  "되풀이되지 않는 묶음에 여러 종류의 칸이 섞여 있으면(예: 이름, 회사명, 링크) 필요한 이력을 모두 고른다. " +
+  "'신입/경력'처럼 이력을 보고 골라야 하는 칸이 있으면 그 판단에 필요한 이력(경력이면 EMPLOYMENT)도 고른다. 답은 JSON 하나만 낸다.";
+
+/** 되풀이되지 않는 묶음이 한꺼번에 쓸 수 있는 이력 수. 구역 이름이 없는 지원서는 한 묶음에 인적 사항·경력·링크가 섞여 있다. */
+const MAX_ROWS_PER_BLOCK = 4;
+
+const blockIdOf = (field, info) => `${sectionOf(field.context)}#${info.block}`;
+
+/**
+ * 칸을 묶음으로 나눈다. 묶음 = 구역 이름의 첫 낱말 + 그 구역에서 몇 번째로 되풀이된 것인지.
+ * @returns {Map<string, {section: string, block: number, blocks: number, single: boolean, labels: string[]}>}
+ */
+function groupBlocks(fields, blocks) {
+  const groups = new Map();
+  for (const field of fields) {
+    const info = blocks[field.n];
+    const id = blockIdOf(field, info);
+    const group = groups.get(id) ?? { section: sectionOf(field.context), block: info.block, blocks: 1, single: true, labels: [] };
+    group.blocks = Math.max(group.blocks, info.blocks);
+    // 되풀이되는 칸만으로 된 묶음은 이력 한 건만 받는다. 한 번만 나오는 칸이 섞여 있으면(구역 이름이 없는 지원서의 첫 묶음) 여러 건을 받을 수 있다.
+    if (info.blocks === 1) group.single = false;
+    const label = clean(field.label) || field.options.slice(0, 3).join("/");
+    if (label && !group.labels.includes(label)) group.labels.push(label);
+    groups.set(id, group);
+  }
+  return groups;
+}
+
+/**
+ * 묶음마다 어느 이력을 적을지 묻는다.
+ * @returns {Promise<{rowsByBlock: Map<string, string[]>, seconds: number}>} 묶음 id → 이력 id 목록
+ */
+async function askBlockRows(resume, groups) {
+  const ids = [...groups.keys()];
+  const aliases = resume.rows.map((row) => row.alias);
+  const lines = ids.map((id, at) => {
+    const group = groups.get(id);
+    const order = group.blocks > 1 ? ` | ${group.block}번째 묶음 (모두 ${group.blocks}개)` : "";
+    return `B${at} | 구역: ${group.section || "(이름 없음)"}${order} | 칸: ${group.labels.slice(0, 10).join(", ")}`;
+  });
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(
+      ids.map((id, at) => [
+        `B${at}`,
+        { type: "array", items: { enum: aliases }, maxItems: groups.get(id).single ? 1 : MAX_ROWS_PER_BLOCK },
+      ]),
+    ),
+    required: ids.map((_, at) => `B${at}`),
+    additionalProperties: false,
+  };
+  const user =
+    `[지원자 이력 목록]\n${resume.outline().join("\n")}\n\n[지원서 묶음]\n${lines.join("\n")}\n\n` +
+    '형식: {"B0": ["이력 id", ...], ...}. 위 묶음을 모두 포함하세요.';
+  const { answer, seconds } = await askJson({ system: ROWS_SYSTEM, user, schema, maxTokens: 1500 });
+  const rowsByBlock = new Map(ids.map((id, at) => [id, [...new Set(answer[`B${at}`] ?? [])]]));
+  return { rowsByBlock, seconds };
+}
 
 /** 한 번에 물을 칸 수. 같은 구역은 한 요청에 함께 보낸다. 구역 중간에서 자르면 몇 번째 묶음인지 알 수 없다. */
 const CHUNK_SIZE = 20;
@@ -135,56 +200,67 @@ function fieldLine(field) {
   return parts.join(" | ");
 }
 
-/**
- * 칸 목록을 글로 적는다. 같은 칸이 되풀이되는 구역은 묶음이 바뀌는 자리에 머리줄을 넣는다.
- * 줄마다 "2번째 묶음"이라고 붙였을 때는 모델이 둘째 묶음의 앞쪽 칸에 첫째 이력을 다시 넣었다.
- */
-function fieldLines(chunk, blocks) {
+/** 칸 목록을 글로 적는다. 묶음이 바뀌는 자리에 머리줄을 넣고, 그 묶음에 쓸 이력을 적는다. */
+function fieldLines(chunk, blocks, rowsByBlock) {
   const lines = [];
-  let lastHeader = null;
+  let lastId = null;
   for (const field of chunk) {
     const info = blocks[field.n];
-    const header =
-      info.blocks > 1
-        ? `--- ${sectionOf(field.context) || "되풀이 구역"} ${info.block}번째 묶음 (모두 ${info.blocks}개) ---`
-        : null;
-    if (header && header !== lastHeader) lines.push(header);
-    lastHeader = header;
+    const id = blockIdOf(field, info);
+    if (id !== lastId) {
+      const order = info.blocks > 1 ? ` ${info.block}번째 묶음` : "";
+      lines.push(`--- ${sectionOf(field.context) || "기본"}${order} · 쓸 이력: ${rowsByBlock.get(id).join(", ")} ---`);
+    }
+    lastId = id;
     lines.push(fieldLine(field));
   }
   return lines;
 }
 
-/** 칸 하나가 받을 수 있는 답의 범위. */
-function answerSchema(field) {
+/** 칸 하나가 받을 수 있는 답의 범위. 글자 칸은 그 묶음에 쓸 이력의 항목 중에서만 고를 수 있다. */
+function answerSchema(field, rows) {
   if (field.kind === "checkbox") return { enum: ["체크", "비움"] };
   if (field.options.length) return { anyOf: [{ enum: field.options.slice(0, 40) }, { type: "null" }] };
-  return { anyOf: [{ $ref: "#/$defs/item" }, { type: "null" }] };
+  return { anyOf: [...rows.map((alias) => ({ $ref: `#/$defs/${alias}` })), { type: "null" }] };
 }
 
 /**
- * 칸마다 넣을 것을 묻는다.
- * @param {{items: Array<{id: string, line: string}>}} resume
+ * 칸마다 넣을 것을 묻는다. 먼저 묶음마다 쓸 이력을 정하고, 그다음 칸을 채운다.
+ * 쓸 이력이 없다고 정한 묶음의 칸은 묻지 않는다(답 없음 = 비워 둔다).
+ * @param resume readResume()의 결과
  * @param {Array<object>} fields 물을 칸 (파일 칸은 미리 뺀다)
  * @param {Array<object>} allFields 화면 전체 칸. 묶음 번호를 세는 데 쓴다.
- * @returns {Promise<{answers: Map<number, string|null>, calls: Array<object>}>} 칸 번호 → 답
+ * @returns {Promise<{answers: Map<number, string|null>, calls: Array<object>, blockRows: object}>} 칸 번호 → 답
  */
 export async function askFillPlan(resume, fields, allFields) {
   const blocks = blockIndexes(allFields);
-  const resumeText = `[이력]\n${resume.items.map((item) => item.line).join("\n")}`;
   const answers = new Map();
   const calls = [];
-  for (const chunk of chunkBySection(fields)) {
+  let rowsByBlock;
+  try {
+    const asked = await askBlockRows(resume, groupBlocks(fields, blocks));
+    rowsByBlock = asked.rowsByBlock;
+    calls.push({ step: "rows", blocks: rowsByBlock.size, seconds: Number(asked.seconds.toFixed(2)) });
+  } catch (error) {
+    calls.push({ step: "rows", error: String(error?.message ?? error).slice(0, 200) });
+    return { answers, calls, blockRows: {} };
+  }
+  const rowsOf = (field) => rowsByBlock.get(blockIdOf(field, blocks[field.n])) ?? [];
+  const itemsOf = (alias) => resume.items.filter((item) => item.id.startsWith(`${alias}.`));
+
+  for (const chunk of chunkBySection(fields.filter((field) => rowsOf(field).length))) {
     const keys = chunk.map((field) => `#${field.n}`);
+    const used = [...new Set(chunk.flatMap(rowsOf))];
     const schema = {
       type: "object",
-      $defs: { item: { enum: resume.items.map((item) => item.id) } },
-      properties: Object.fromEntries(chunk.map((field) => [`#${field.n}`, answerSchema(field)])),
+      $defs: Object.fromEntries(used.map((alias) => [alias, { enum: itemsOf(alias).map((item) => item.id) }])),
+      properties: Object.fromEntries(chunk.map((field) => [`#${field.n}`, answerSchema(field, rowsOf(field))])),
       required: keys,
       additionalProperties: false,
     };
+    const resumeText = `[이력]\n${used.flatMap((alias) => itemsOf(alias).map((item) => item.line)).join("\n")}`;
     const user =
-      `${resumeText}\n\n[지원서 칸]\n${fieldLines(chunk, blocks).join("\n")}\n\n` +
+      `${resumeText}\n\n[지원서 칸]\n${fieldLines(chunk, blocks, rowsByBlock).join("\n")}\n\n` +
       '형식: {"#번호": "이력 id 또는 선택지" 또는 null}. 위 칸 번호를 모두 포함하세요.';
     try {
       const { answer, seconds, usage } = await askJson({ system: FILL_SYSTEM, user, schema });
@@ -195,7 +271,7 @@ export async function askFillPlan(resume, fields, allFields) {
       calls.push({ fields: chunk.length, error: String(error?.message ?? error).slice(0, 200) });
     }
   }
-  return { answers, calls };
+  return { answers, calls, blockRows: Object.fromEntries(rowsByBlock) };
 }
 
 /** 모델의 답을 칸에 실제로 넣을 글자로 바꾼다. 넣지 않을 칸이면 null. */

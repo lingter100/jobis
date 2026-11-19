@@ -32,6 +32,16 @@ export function isConsentField(field) {
   return /동의|약관|agree|consent/i.test(`${field.context} ${field.label} ${field.options.join(" ")}`);
 }
 
+/**
+ * 이름을 읽지 못한 체크 칸인가. 무엇에 체크하는지 모르는 칸은 동의 칸일 수도 있다.
+ */
+export function isUnnamedToggle(field) {
+  return field.kind === "checkbox" && !clean(field.label);
+}
+
+/** 모델에게 묻지도, 코드가 건드리지도 않는 칸. */
+export const isOffLimits = (field) => isConsentField(field) || isUnnamedToggle(field);
+
 const isRadio = (element) => element.role === "radio" || element.type === "radio";
 const isCheckbox = (element) => element.role === "checkbox" || element.type === "checkbox";
 /** 글자를 쳐서 검색한 뒤 목록에서 고르는 칸. */
