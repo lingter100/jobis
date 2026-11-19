@@ -217,7 +217,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 
 | 항목 | 현재 상태 | 필요한 연결 |
 | --- | --- | --- |
-| 공고 데이터 | 홈·[공고 목록](../apps/web/src/features/job-posting/components/JobPostingSearch.tsx)·채용달력·수집 공고 상세 모두 [공고 API](../apps/web/src/features/job-posting/api.ts)로 실제 수집 공고 조회. 홈의 기존 [모의 공고](../apps/web/src/features/job-posting/mocks/job-postings.ts) 영역은 화면에 표시되지 않음 | 화면 연결 완료. 수집→검증→저장 품질은 WF-SRC |
+| 공고 데이터 | 홈·[공고 목록](../apps/web/src/features/application-status/components/JobsBoard.tsx)·채용달력·수집 공고 상세 모두 [공고 API](../apps/web/src/features/job-posting/api.ts)로 실제 수집 공고 조회. | 화면 연결 완료. 수집→검증→저장 품질은 WF-SRC |
 | 신규 공고 상세 | 수집 공고는 고정 [상세 경로](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id=에서 조회. 기존 /jobs/[jobId] 모의 경로는 develop에서 제거 | 목록·홈의 상세 진입도 /jobs/view/?id=로 통일. WF-NFR-10 |
 | 홈 검색·직무 탭 | [홈 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 공고 목록의 검색어(`q`)로 전달되어 결과에 반영. [직무 선택](../apps/web/src/features/home/components/HomePostings.tsx)은 홈 공고 둘러보기 결과를 거름 | 화면 연결 완료. WF-HOME-02·05 |
 | 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)은 수집한 마감 시각을 한국 시간으로 표시하고 수시 공고는 '채용 시 마감'으로 표시. 23:59 고정 문구 없음 | 화면 연결 완료. WF-JOB-04 |
@@ -225,7 +225,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 회원가입·로그인 | 자체 이메일 가입 전 소유 확인·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 조회·닉네임 변경·로그인 방식·기존 계정 이메일 확인·비밀번호 변경·분실 재설정·중앙 계정 탈퇴 연결. 탈퇴 시 PC 실행권 폐기와 앱의 보호 사이트 세션 삭제 연결 | Google 연결 해제·전체 세션 조회/개별 폐기·다중 인스턴스 공유 속도 제한·백업 삭제 전파 보완. WF-ACC, WF-APP-03 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)는 공고의 공개 문항과 브라우저 localStorage 초안을 사용. 미확인 문항은 직접 입력, AI 버튼은 미연결 | 작성 전 실제 지원 문항 탐색·중앙 저장·저장 이력 자동 선택·AI 초안·이유를 포함한 첨삭 연결. WF-CL·JOB-05 |
 | 경험 직접 입력·저장 | `/cover-letters/new/`에서 제목·본문·선택 정보를 입력하고 인증된 API로 MySQL에 등록·조회·수정·소프트 삭제. 기존 자소서 편집기는 `/cover-letters/write/`로 이동 | 경험의 자소서 선택·연결, 파일 추출, 휴지통 복원·영구 삭제는 후속 연결. WF-DATA-02·03·06·07 전체 완료와 구분 |
-| 저장 문서 재열기 | [목록](../apps/web/src/features/cover-letter/components/CoverLetterBoard.tsx)에서 문서 ID 대신 공고·직무를 전달 | 동일 저장 문서를 불러오도록 연결. WF-CL-08 |
+| 저장 문서 재열기 | [목록](../apps/web/src/features/application-status/components/MaterialsBoard.tsx)에서 문서 ID 대신 공고·직무를 전달 | 동일 저장 문서를 불러오도록 연결. WF-CL-08 |
 | 자동 지원 | [자동 입력](../apps/web/src/features/auto-apply/components/AutoApplyFlow.tsx)은 데스크톱 안내만 표시 | 서버 실행기·원격 화면·세션 보관과 실제 입력·첨부·승인·저장·접수 결과 연결. WF-AUTO |
 | 개인 이력 | [이력·관심기업 관리](../apps/web/src/features/account/components/CareerManagementForm.tsx)는 경력 구분·총 경력·관심 직무·관심 기업을 인증된 API로 저장·조회(revision 충돌 시 입력 유지). 학력·경력 상세는 지원용 이력에서 저장 | 저장한 관심 정보를 추천·알림에 쓰는 연결은 후속. WF-ACC-06·07 |
 | 기업 추천 | [추천 결과](../apps/web/src/features/company-recommend/components/RecommendBoard.tsx)는 전공 입력 후 고정 목록 표시 | 조건별 결과·근거 데이터 정의. WF-REC |
