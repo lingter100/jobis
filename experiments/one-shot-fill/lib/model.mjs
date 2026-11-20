@@ -213,6 +213,17 @@ async function askBlockRows(resume, groups) {
     '형식: {"B0": ["이력 id", ...], ...}. 위 묶음을 모두 포함하세요.';
   const { answer, seconds } = await askJson({ system: ROWS_SYSTEM, user, schema, maxTokens: 1500 });
   const rowsByBlock = new Map(ids.map((id, at) => [id, [...new Set(answer[`B${at}`] ?? [])]]));
+  // 한 이력은 같은 구역의 한 묶음에만 쓴다. 안내문에 적어도 모델이 같은 이력을 뒤 묶음에 또 주는 일이 있었다
+  // (경력이 1건인데 묶음 3개에 모두 같은 경력). 되풀이 묶음에 이미 쓴 이력이 오면 그 묶음은 비워 둔다.
+  const usedBySection = new Map();
+  for (const id of ids) {
+    const group = groups.get(id);
+    const used = usedBySection.get(group.section) ?? new Set();
+    usedBySection.set(group.section, used);
+    const rows = rowsByBlock.get(id);
+    if (group.single && rows.some((alias) => used.has(alias))) rowsByBlock.set(id, []);
+    else rows.forEach((alias) => used.add(alias));
+  }
   return { rowsByBlock, seconds };
 }
 
