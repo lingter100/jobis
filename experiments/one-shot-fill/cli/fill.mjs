@@ -86,12 +86,12 @@ if (planner === "model") {
     }));
     await form.snapshot.close();
     if (!sections.length) return;
-    const { counts } = await askBlockCounts(resume.outline(), sections);
+    const { counts, rows: pickedRows } = await askBlockCounts(resume, sections);
     for (const [at, section] of sections.entries()) {
       const presses = Math.max(0, counts[at] - section.existing);
       let pressed = 0;
       for (let i = 0; i < presses; i++) if (await pressAddButton(app, section, section.occurrence)) pressed++;
-      blockPlan.push({ section: section.context, button: section.name, existing: section.existing, needed: counts[at], pressed });
+      blockPlan.push({ section: section.context, button: section.name, existing: section.existing, needed: counts[at], rows: pickedRows[at], pressed });
     }
   });
 }
@@ -113,16 +113,17 @@ function uniqueSections(addButtons) {
 function sectionState(fields, button) {
   const context = clean(button.context);
   // 구역 이름이 없는 지원서는 모든 칸의 구역이 빈 글자라서, 이름으로는 단추가 어느 칸들을 늘리는지 알 수 없다.
-  // 그래서 모델에는 단추 바로 위에 있는 칸들의 이름을 보여 준다.
+  // 그래서 모델에는 단추 가까이에 있는 칸들의 이름을 보여 준다. 단추가 묶음 아래에 있는 지원서(그리팅)도,
+  // 묶음 위 머리줄에 있는 지원서(토스)도 있어서 위쪽과 아래쪽을 따로 보여 준다.
   const inSection = fields.filter((field) => (context ? clean(field.context).startsWith(context) : !clean(field.context)));
   const repeats = blockIndexes(inSection).map((info) => info.blocks);
   const frequency = {};
   for (const value of repeats) frequency[value] = (frequency[value] ?? 0) + 1;
   const existing = Number(Object.entries(frequency).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0);
-  const above = inSection.filter((field) => field.y <= button.y);
-  const labels = (above.length ? above : inSection).map((field) => clean(field.label)).filter(Boolean);
-  const sampleLabels = [...new Set(labels.slice(-LABELS_NEAR_BUTTON))];
-  return { existing, sampleLabels };
+  const namesOf = (list) => [...new Set(list.map((field) => clean(field.label)).filter(Boolean))];
+  const labelsAbove = namesOf(inSection.filter((field) => field.y <= button.y)).slice(-LABELS_NEAR_BUTTON);
+  const labelsBelow = namesOf(inSection.filter((field) => field.y > button.y)).slice(0, LABELS_NEAR_BUTTON);
+  return { existing, labelsAbove, labelsBelow };
 }
 
 // ---- 3. 칸 채우기 표 ----

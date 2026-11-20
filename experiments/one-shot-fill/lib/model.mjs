@@ -107,36 +107,54 @@ const KIND_NAME = {
 // ---------------------------------------------------------------- 묶음 수
 
 const COUNT_SYSTEM =
-  "너는 채용 지원서를 채우기 전에, 구역마다 묶음(같은 칸들의 한 벌)이 몇 개 필요한지 세는 도우미다.\n" +
-  "구역 이름에 맞는 종류의 이력이 지원자에게 몇 건 있는지 센다. 맞는 이력이 없으면 0이다.\n" +
-  "예: 지원자에게 대학교 학력이 1건이면 '대학교' 구역은 1, 대학원 학력이 없으면 '대학원' 구역은 0. " +
-  "대학교 한 곳의 전공이 하나면 '대학교 전공' 구역은 1.\n" +
+  "너는 채용 지원서를 채우기 전에, '추가' 단추로 늘릴 수 있는 구역마다 지원자의 어느 이력들을 적게 될지 고르는 도우미다.\n" +
+  "'추가' 단추는 가까이에 있는 칸들의 한 벌(묶음)을 하나 더 만든다. 경력·학력·자격·어학처럼 여러 건을 적을 수 있는 칸들이 그 대상이다. " +
+  "구역 이름이 있으면 그 구역의 칸들이고, 없으면 단추 위쪽이나 아래쪽 칸 가운데 여러 건을 적는 종류의 칸들이다. " +
+  "그 칸들에 적을 종류의 이력을 지원자 이력 목록에서 모두 고른다. " +
+  "한 묶음에 이력 한 건이 들어간다. 맞는 이력이 없으면 빈 목록 []을 낸다.\n" +
+  "예: 칸이 회사명·직무·재직 기간이면 EMPLOYMENT 이력을 모두 고른다. 구역이 대학교이면 대학교 학력만 고르고 고등학교·대학원 학력은 고르지 않는다. " +
+  "구역이 '대학교 전공'이면 전공이 하나인 대학교 학력 한 건만 고른다. 이름·연락처 같은 인적 사항은 묶음을 늘리는 대상이 아니다.\n" +
   "답은 JSON 하나만 낸다.";
 
 const MAX_BLOCKS = 6;
 
 /**
- * '추가' 단추가 있는 구역마다, 지원자의 이력을 적는 데 묶음이 몇 개 필요한지 묻는다.
- * @param {string[]} outline 이력 요약 줄
- * @param {Array<{name: string, context: string, sampleLabels: string[]}>} sections
- * @returns {Promise<{counts: number[], seconds: number}>} sections와 같은 순서의 필요한 묶음 수
+ * '추가' 단추가 있는 구역마다, 그 구역에 적을 이력을 고르게 한다. 고른 이력 수가 필요한 묶음 수다.
+ * 숫자로 "몇 개"를 물었을 때는 구역 이름이 없는 지원서에서 자주 틀렸다(경력 1건에 3, 경력 3건에 1).
+ * 어느 이력인지 짚게 하면 세는 일이 고르는 일로 바뀐다.
+ * @param resume readResume()의 결과
+ * @param {Array<{name: string, context: string, labelsAbove: string[], labelsBelow: string[]}>} sections
+ * @returns {Promise<{counts: number[], rows: string[][], seconds: number}>} sections와 같은 순서
  */
-export async function askBlockCounts(outline, sections) {
+export async function askBlockCounts(resume, sections) {
+  const aliases = resume.rows.map((row) => row.alias);
   const lines = sections.map(
     (section, at) =>
-      `S${at} | 구역: ${section.context || "(이름 없음)"} | 단추: ${section.name} | 칸: ${section.sampleLabels.join(", ") || "-"}`,
+      `S${at} | 구역: ${section.context || "(이름 없음)"} | 단추: ${section.name}` +
+      ` | 단추 위쪽 칸: ${section.labelsAbove.join(", ") || "-"} | 단추 아래쪽 칸: ${section.labelsBelow.join(", ") || "-"}`,
   );
   const schema = {
     type: "object",
-    properties: Object.fromEntries(sections.map((_, at) => [`S${at}`, { type: "integer", minimum: 0, maximum: MAX_BLOCKS }])),
+    properties: Object.fromEntries(
+      sections.map((_, at) => [`S${at}`, { type: "array", items: { enum: aliases }, maxItems: MAX_BLOCKS }]),
+    ),
     required: sections.map((_, at) => `S${at}`),
     additionalProperties: false,
   };
   const user =
-    `[지원자 이력 목록]\n${outline.join("\n")}\n\n[지원서 구역]\n${lines.join("\n")}\n\n` +
-    '형식: {"S0": 필요한 묶음 수, ...}. 위 구역을 모두 포함하세요.';
-  const { answer, seconds } = await askJson({ system: COUNT_SYSTEM, user, schema, maxTokens: 400 });
-  return { counts: sections.map((_, at) => Number(answer[`S${at}`] ?? 0)), seconds };
+    `[지원자 이력 목록]\n${resume.outline().join("\n")}\n\n[지원서 구역]\n${lines.join("\n")}\n\n` +
+    '형식: {"S0": ["이력 id", ...], ...}. 위 구역을 모두 포함하세요.';
+  const { answer, seconds } = await askJson({ system: COUNT_SYSTEM, user, schema, maxTokens: 600 });
+  const rows = sections.map((_, at) => [...new Set(answer[`S${at}`] ?? [])]);
+  // '추가' 단추 하나는 한 종류의 묶음만 늘린다. 모델이 여러 종류를 섞어 고르면(인적 사항 + 경력 3건)
+  // 가장 많이 고른 종류의 건수가 필요한 묶음 수다.
+  const kindOf = Object.fromEntries(resume.rows.map((row) => [row.alias, row.kind]));
+  const counts = rows.map((picked) => {
+    const perKind = {};
+    for (const alias of picked) perKind[kindOf[alias]] = (perKind[kindOf[alias]] ?? 0) + 1;
+    return Math.max(0, ...Object.values(perKind));
+  });
+  return { counts, rows, seconds };
 }
 
 // ---------------------------------------------------------------- 칸 채우기 표
@@ -215,14 +233,20 @@ async function askBlockRows(resume, groups) {
   const rowsByBlock = new Map(ids.map((id, at) => [id, [...new Set(answer[`B${at}`] ?? [])]]));
   // 한 이력은 같은 구역의 한 묶음에만 쓴다. 안내문에 적어도 모델이 같은 이력을 뒤 묶음에 또 주는 일이 있었다
   // (경력이 1건인데 묶음 3개에 모두 같은 경력). 되풀이 묶음에 이미 쓴 이력이 오면 그 묶음은 비워 둔다.
-  const usedBySection = new Map();
-  for (const id of ids) {
-    const group = groups.get(id);
-    const used = usedBySection.get(group.section) ?? new Set();
-    usedBySection.set(group.section, used);
+  // 되풀이 묶음끼리는 먼저 가져간 묶음이 임자다. 여러 종류가 섞인 첫 묶음(구역 이름이 없는 지원서)이
+  // 뒤 묶음의 이력까지 함께 받았으면, 그 이력은 뒤 묶음의 것으로 보고 첫 묶음에서 뺀다.
+  const ownerBySection = new Map();
+  for (const id of ids.filter((blockId) => groups.get(blockId).single)) {
+    const section = groups.get(id).section;
+    const owned = ownerBySection.get(section) ?? new Set();
+    ownerBySection.set(section, owned);
     const rows = rowsByBlock.get(id);
-    if (group.single && rows.some((alias) => used.has(alias))) rowsByBlock.set(id, []);
-    else rows.forEach((alias) => used.add(alias));
+    if (rows.some((alias) => owned.has(alias))) rowsByBlock.set(id, []);
+    else rows.forEach((alias) => owned.add(alias));
+  }
+  for (const id of ids.filter((blockId) => !groups.get(blockId).single)) {
+    const owned = ownerBySection.get(groups.get(id).section);
+    if (owned) rowsByBlock.set(id, rowsByBlock.get(id).filter((alias) => !owned.has(alias)));
   }
   return { rowsByBlock, seconds };
 }
