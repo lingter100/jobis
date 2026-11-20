@@ -2,7 +2,8 @@
 // 저장·제출 요청은 막혀 있어 지원서는 접수되지 않는다.
 //
 // usage: node cli/fill.mjs --url <지원서 주소> --site <이름, 예: greeting-daou> --applicant <id> --out <결과.json>
-//        [--planner model|truth] [--applicants <applicants.json>] [--headed]
+//        [--planner model|truth] [--applicants <applicants.json>] [--headed] [--keep-open]
+//   --keep-open: 다 채운 뒤 창을 닫지 않는다. 사람이 화면을 직접 확인하고 창을 닫으면 끝난다(--headed와 함께 쓴다).
 //   --planner truth: 모델 대신 정답 표를 넣는다. 넣는 코드만 재려는 용도이고 묶음은 늘리지 않는다.
 //   모델 주소는 환경 변수 MODEL_ENDPOINT, 모델 이름은 MODEL_NAME으로 준다.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -214,7 +215,8 @@ const consentChecked = rows.filter((row) => row.kind === "checkbox" && row.shown
 await app.page.evaluate(() => window.scrollTo(0, 0));
 await app.page.screenshot({ path: outFile.replace(/\.json$/, ".png"), fullPage: true }).catch(() => {});
 await last.snapshot.close();
-await app.close();
+const keepOpen = args.includes("--keep-open");
+if (!keepOpen) await app.close();
 
 const graded = rows.filter((row) => row.truth);
 const byMethod = {};
@@ -254,3 +256,9 @@ const summary = {
 const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, surveyed, labelsRead, blockRows: blockRowsLog, modelCalls };
 writeFileSync(outFile, JSON.stringify(output, null, 1));
 console.log(JSON.stringify(summary, null, 1));
+
+if (keepOpen) {
+  // 저장·제출 요청은 이 창이 열려 있는 동안에도 계속 막혀 있다.
+  console.log("\n다 채웠습니다. 화면을 확인한 뒤 브라우저 창을 닫으면 끝납니다.");
+  await app.waitUntilClosed();
+}

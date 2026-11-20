@@ -46,7 +46,13 @@ export async function openApplication(url, { headed = false } = {}) {
 
   /** 그림에서 읽은 칸 이름. 화면에서 읽은 키 → { label, section } */
   const labelOverrides = new Map();
-  return { page, guard, capture, labelOverrides, close: () => browser.close() };
+  // 사람이 창을 닫을 때까지 기다린다. 창(페이지)만 닫아도, 브라우저를 통째로 닫아도 끝난다.
+  const waitUntilClosed = () =>
+    new Promise((resolve) => {
+      page.once("close", resolve);
+      browser.once("disconnected", resolve);
+    }).then(() => browser.close().catch(() => {}));
+  return { page, guard, capture, labelOverrides, waitUntilClosed, close: () => browser.close() };
 }
 
 /**
