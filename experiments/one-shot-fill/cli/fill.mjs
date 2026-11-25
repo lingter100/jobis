@@ -47,6 +47,8 @@ const clock = async (name, work) => {
 const app = await openApplication(url, { headed: args.includes("--headed") });
 /** 한 번 읽은 선택지는 칸 이름으로 기억해 두고, 화면을 다시 읽을 때 붙여 준다. 같은 칸을 두 번 열지 않는다. */
 const knownOptions = new Map();
+/** 선택지를 읽으려고 이미 한 번 열어 본 칸. 목록이 안 나온 칸을 화면을 다시 읽을 때마다 또 열지 않는다. */
+const optionsTriedKeys = new Set();
 
 /** 그림에서 읽은 칸 이름의 기록. */
 const labelsRead = [];
@@ -64,11 +66,17 @@ async function readFormWithOptions() {
   }
   const keys = fieldKeys(form.fields);
   form.fields.forEach((field, at) => {
-    if (!field.options.length && knownOptions.has(keys[at])) field.options = knownOptions.get(keys[at]);
+    if (!field.options.length && knownOptions.has(keys[at])) {
+      const known = knownOptions.get(keys[at]);
+      field.options = known.options;
+      field.optionsMayBePartial = known.partial;
+    }
+    field.optionsTried = optionsTriedKeys.has(keys[at]);
   });
   await readMissingOptions(app, form.fields);
   form.fields.forEach((field, at) => {
-    if (field.options.length) knownOptions.set(keys[at], field.options);
+    if (field.options.length) knownOptions.set(keys[at], { options: field.options, partial: !!field.optionsMayBePartial });
+    optionsTriedKeys.add(keys[at]);
   });
   return { ...form, keys };
 }
@@ -239,6 +247,7 @@ const summary = {
   entered: {
     tried: entered.filter((row) => row.status !== "skipped").length,
     failed: entered.filter((row) => row.status === "failed").length,
+    unverified: entered.filter((row) => row.status === "unverified").length,
     lost: entered.filter((row) => row.status === "lost").length,
     byMethod,
   },
@@ -254,7 +263,7 @@ const summary = {
   blockedSiteRequests: app.guard.blockedSiteRequests(),
   allowedRequests: app.guard.log.allowed.length,
 };
-const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, surveyed, labelsRead, blockRows: blockRowsLog, modelCalls };
+const output = { summary, rows: rows.map(({ truth: _truth, ...row }) => row), lostEntries, enteredLog: entered, surveyed, labelsRead, blockRows: blockRowsLog, modelCalls };
 writeFileSync(outFile, JSON.stringify(output, null, 1));
 console.log(JSON.stringify(summary, null, 1));
 

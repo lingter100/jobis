@@ -309,8 +309,13 @@ function fieldLines(chunk, blocks, rowsByBlock) {
 /** 칸 하나가 받을 수 있는 답의 범위. 글자 칸은 그 묶음에 쓸 이력의 항목 중에서만 고를 수 있다. */
 function answerSchema(field, rows) {
   if (field.kind === "checkbox") return { enum: ["체크", "비움"] };
+  const items = rows.map((alias) => ({ $ref: `#/$defs/${alias}` }));
+  // 눌러서 읽은 선택지는 전부가 아닐 수 있다(학교명 칸의 추천 목록). 그런 칸만 선택지와 이력 항목을 모두 답으로 받는다.
+  // 화면이 처음부터 알려 준 선택지가 있는 칸까지 이력 항목을 받게 했을 때는, 모델이 선택지 대신 이력 항목을 골라
+  // 전에 맞게 고르던 칸(그리팅의 병역사항)이 틀어졌다.
+  if (field.options.length && field.optionsMayBePartial) return { anyOf: [{ enum: field.options }, ...items, { type: "null" }] };
   if (field.options.length) return { anyOf: [{ enum: field.options.slice(0, 40) }, { type: "null" }] };
-  return { anyOf: [...rows.map((alias) => ({ $ref: `#/$defs/${alias}` })), { type: "null" }] };
+  return { anyOf: [...items, { type: "null" }] };
 }
 
 /**
@@ -386,8 +391,9 @@ export async function askFillPlan(resume, fields, allFields, { verify = true } =
         calls.push({ step: "evidence", unsupported: unsupported.length, seconds: Number(seconds.toFixed(2)) });
       } catch (error) {
         // 근거를 확인하지 못한 선택은 넣지 않는다. 고르는 칸은 틀리면 지원자의 뜻과 다른 표시가 된다.
-        for (const field of chunk.filter(isChoice)) {
-          if (answerToText(chunkAnswers.get(field.n), {}) === null) continue;
+        for (const field of chunk) {
+          const answer = chunkAnswers.get(field.n);
+          if (!isOptionAnswer(field, answer) || answerToText(answer, {}) === null) continue;
           rejected.set(field.n, chunkAnswers.get(field.n));
           chunkAnswers.set(field.n, null);
         }
@@ -401,7 +407,8 @@ export async function askFillPlan(resume, fields, allFields, { verify = true } =
 
 // ---------------------------------------------------------------- 선택의 근거
 
-const isChoice = (field) => field.kind === "checkbox" || field.options.length > 0;
+/** 이 답이 선택지를 고른 것인가(이력 항목을 적은 것이 아니라). */
+const isOptionAnswer = (field, answer) => field.kind === "checkbox" || field.options.includes(answer);
 
 const EVIDENCE_SYSTEM =
   "채용 지원서의 고르는 칸·체크 칸에 무엇을 고를지 정해 둔 것을 확인한다. 선택마다, 지원자 이력의 어느 항목이 그 선택의 근거인지 그 항목의 id를 적는다.\n" +
@@ -416,7 +423,10 @@ const EVIDENCE_SYSTEM =
  * @returns {Promise<{unsupported: number[], seconds: number}>} 근거를 대지 못한 칸 번호
  */
 async function askEvidence(resumeText, chunk, chunkAnswers, itemIdsOf) {
-  const chosen = chunk.filter((field) => isChoice(field) && answerToText(chunkAnswers.get(field.n), {}) !== null);
+  const chosen = chunk.filter((field) => {
+    const answer = chunkAnswers.get(field.n);
+    return isOptionAnswer(field, answer) && answerToText(answer, {}) !== null;
+  });
   if (!chosen.length) return { unsupported: [], seconds: 0 };
   const lines = chosen.map((field) => {
     const name = [field.context, field.label].filter(Boolean).join(" · ") || "(이름 없음)";
@@ -456,9 +466,10 @@ const REVIEW_SYSTEM =
 async function askReview(resume, resumeText, chunk, chunkAnswers) {
   // 글자를 적는 칸만 검토한다. 고르는 칸과 체크 칸까지 검토하게 했을 때는 맞는 선택(토스의 "경력")을 8번 빼서,
   // 그 선택에 딸려 나오는 칸들까지 비게 됐다. 고르는 칸은 이미 화면의 선택지 안에서만 답한다.
-  const proposed = chunk.filter(
-    (field) => !field.options.length && field.kind !== "checkbox" && answerToText(chunkAnswers.get(field.n), {}) !== null,
-  );
+  const proposed = chunk.filter((field) => {
+    const answer = chunkAnswers.get(field.n);
+    return !isOptionAnswer(field, answer) && answerToText(answer, {}) !== null;
+  });
   if (!proposed.length) return { refused: [], seconds: 0 };
   const lines = proposed.map((field) => {
     const answer = chunkAnswers.get(field.n);

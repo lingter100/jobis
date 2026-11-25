@@ -108,7 +108,7 @@ const ENTER_ATTEMPTS = 2;
  * 표를 화면 위에서 아래 순서로 넣는다. 값을 넣을 때마다 화면을 다시 읽는다(값에 따라 칸이 새로 생기거나 다시 그려진다).
  * @param app openApplication()의 결과
  * @param {Array<{key: string, text: string}>} entries 칸 이름(fieldKeys)과 넣을 글자
- * @returns {Promise<Array<object>>} 넣은 기록. status: entered | failed | lost(칸을 못 찾음) | skipped(파일) | refused(동의·이름 없는 체크)
+ * @returns {Promise<Array<object>>} 넣은 기록. status: entered | unverified(넣었지만 확인 못 함) | failed | lost(칸을 못 찾음) | skipped(파일) | refused(동의·이름 없는 체크)
  */
 export async function applyPlan(app, entries) {
   const { page, guard } = app;
@@ -167,6 +167,11 @@ export async function applyPlan(app, entries) {
       await form.snapshot.close();
       form = await readForm(app);
       if (form.fields.length !== fieldCount) row.layoutChanged = `${fieldCount}→${form.fields.length}`;
+      // 고른 뒤 입력 칸이 사라지고 고른 글자만 남는 고르는 칸이 있다(그린하우스 표준 게시판).
+      // 넣는 코드는 "고른 값을 확인하지 못했다"고 실패로 알리지만 화면에는 값이 들어가 있다.
+      // 다시 읽은 화면에서 그 칸이 없어졌으면 실패가 아니라 "넣었지만 확인하지 못함"으로 적는다.
+      const vanished = !fieldKeys(form.fields).includes(entry.key);
+      if (row.status === "failed" && /SELECTION_MISMATCH/.test(row.error) && vanished) row.status = "unverified";
     }
   } finally {
     await form.snapshot.close();
